@@ -148,6 +148,42 @@ public final class SkyWorld {
         return false;
     }
 
+    /**
+     * Where the straight segment a-b first enters a pillar (padded by margin), as a fraction 0..1
+     * along it, or -1 if it clears them all. Exact (slabs in each pillar's own frame), so a round
+     * moving 15 m a step or a 900 m sight line cannot slip through.
+     */
+    public float segmentHitsPillar(Vector3 a, Vector3 b, float margin) {
+        float mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2, half = a.dst(b) / 2;
+        float best = -1f;
+        for (Pillar pl : pillars) {
+            float h2 = pl.height / 2;
+            float cx = pl.base.x + pl.up.x * h2 - mx, cy = pl.base.y + pl.up.y * h2 - my, cz = pl.base.z + pl.up.z * h2 - mz;
+            float reach = h2 + pl.halfW + pl.halfD + margin + half;
+            if (cx * cx + cy * cy + cz * cz > reach * reach) continue;
+            float t0 = 0f, t1 = 1f;
+            // Each axis of the pillar's frame is a slab; the segment is inside where all three overlap.
+            for (int axis = 0; axis < 3 && t0 <= t1; axis++) {
+                Vector3 d = axis == 0 ? pl.ax : axis == 1 ? pl.up : pl.az;
+                float lo = axis == 0 ? -pl.halfW - margin : axis == 1 ? -margin : -pl.halfD - margin;
+                float hi = axis == 0 ? pl.halfW + margin : axis == 1 ? pl.height + margin : pl.halfD + margin;
+                float s0 = (a.x - pl.base.x) * d.x + (a.y - pl.base.y) * d.y + (a.z - pl.base.z) * d.z;
+                float s1 = (b.x - pl.base.x) * d.x + (b.y - pl.base.y) * d.y + (b.z - pl.base.z) * d.z;
+                float ds = s1 - s0;
+                if (Math.abs(ds) < 1e-9f) {
+                    if (s0 < lo || s0 > hi) t1 = -1f;
+                    continue;
+                }
+                float ta = (lo - s0) / ds, tb = (hi - s0) / ds;
+                if (ta > tb) { float tmp = ta; ta = tb; tb = tmp; }
+                t0 = Math.max(t0, ta);
+                t1 = Math.min(t1, tb);
+            }
+            if (t0 <= t1 && (best < 0 || t0 < best)) best = t0;
+        }
+        return best;
+    }
+
     /** True if a point (the board's centre, padded by margin) is inside a pillar. */
     public boolean hitsPillar(Vector3 p, float margin) {
         for (Pillar pl : pillars) {

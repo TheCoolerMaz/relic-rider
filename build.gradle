@@ -56,5 +56,9 @@ project(':lwjgl3') {
         if (project.hasProperty('moves'))  systemProperty 'skysurf.script', project.property('moves')
         // -Pplanet=<radius>: override planetRadius (0 = flat) without editing tunables.json
         if (project.hasProperty('planet')) systemProperty 'skysurf.planetRadius', project.property('planet')
+        // -Pdogfight=true|false: override dogfight mode for capture runs
+        if (project.hasProperty('dogfight')) systemProperty 'skysurf.dogfight', project.property('dogfight')
+        // -PspawnHeading=<deg>: turn the free-flight/dogfight spawn (+ = right), for captures
+        if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
     }
 }

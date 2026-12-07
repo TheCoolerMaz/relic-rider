@@ -18,6 +18,10 @@ ln -sf ../../scripts/precommit.sh "$(git rev-parse --git-common-dir)/hooks/pre-c
 Race mode is on by default (`race` in tunables.json; see `race-brief.md`): fly through the green
 gate, in order, around the loop; R restarts the run, crashes respawn you past the last gate.
 
+Dogfight mode (`dogfight` true in tunables.json, wins over race; see `dogfight-brief.md`): hold
+left mouse to fire, shoot the red balloons down the spawn run, then the six flak turrets on pillar
+tops (red dots on the HUD, orange while one is about to fire). R restarts the wave.
+
 Tune while playing: edit `assets/tunables.json`, press F5.
 
 Mouse check (uses /dev/uinput; takes over the pointer ~15 s, hands off the mouse): launch the game
@@ -49,8 +53,11 @@ Capture flags (for checking changes without playing):
   outside `assets/` (the run task fails otherwise); `shots/` is gitignored.
 - `-Pplanet=<radius>` overrides `planetRadius` (0 = flat world) for that run without editing
   `tunables.json`.
-- `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, mx=, my= in px
-  per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
+- `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, F = fire,
+  mx=, my= in px per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
+- `-Pdogfight=true` turns dogfight mode on for that run; `-PspawnHeading=<deg>` turns the spawn
+  (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
 
 Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
-`WindAudio` (noise pitched by speed), `SkySurfGame` (fixed step, render, HUD, capture).
+`WindAudio` (noise pitched by speed, plus the gun and flak sounds), `Dogfight`/`Gun`/`Rounds` (dogfight rules;
+pure, tested in `DogfightTest`), `SkySurfGame` (fixed step, render, HUD, capture).

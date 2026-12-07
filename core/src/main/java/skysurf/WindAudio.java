@@ -6,7 +6,11 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.RandomXS128;
 import com.badlogic.gdx.utils.Disposable;
 
-/** Low-passed noise whose loudness and brightness follow airspeed. The one sound on the verb. */
+/**
+ * Low-passed noise whose loudness and brightness follow airspeed, plus the dogfight's two sounds:
+ * a short gun crack per round and a low boom for flak and explosions, synthesised on the same
+ * stream (one AudioDevice, no voice pool to run out of). Desktop only: the browser has neither.
+ */
 public final class WindAudio implements Disposable {
     private static final int RATE = 22050, CHUNK = 512;
     private static final float GAIN_TIME = 0.09f;   // seconds for the volume to follow speed
@@ -25,11 +29,39 @@ public final class WindAudio implements Disposable {
 
     public void setSpeed(float s) { speed = s; }
 
+    private int pendingShots;
+    private float pendingBoom;
+
+    /** One round leaving the gun. */
+    public synchronized void fire() { pendingShots++; }
+
+    /** A boom, 0..1 (scaled by the caller for distance); overlapping booms keep the loudest. */
+    public synchronized void boom(float volume) { pendingBoom = Math.max(pendingBoom, Math.min(1f, volume)); }
+
+    private synchronized int takeShots() { int n = pendingShots; pendingShots = 0; return n; }
+
+    private synchronized float takeBoom() { float v = pendingBoom; pendingBoom = 0; return v; }
+
     private void loop() {
         float[] buf = new float[CHUNK];
         RandomXS128 rng = new RandomXS128(1);
         float lp1 = 0, lp2 = 0, gain = 0;
+        float crackEnv = 0, crackDecay = 0, crackLp = 0, thumpEnv = 0, thumpLp = 0, boomEnv = 0, boomLp1 = 0, boomLp2 = 0;
+        final float crackA = 1f - (float) Math.exp(-2 * Math.PI * 1800 / RATE);   // high-pass corner for the crack
+        final float thumpA = 1f - (float) Math.exp(-2 * Math.PI * 260 / RATE);
+        final float boomA = 1f - (float) Math.exp(-2 * Math.PI * 120 / RATE);
+        final float thumpDecay = (float) Math.exp(-1.0 / (RATE * 0.05));
+        final float boomDecay = (float) Math.exp(-1.0 / (RATE * 0.45));
         while (running) {
+            // Each new round restarts the crack, its length varied a little so a held trigger
+            // doesn't machine-gun one identical sample (audio-only RNG).
+            if (takeShots() > 0) {
+                crackEnv = 0.9f + rng.nextFloat() * 0.2f;
+                crackDecay = (float) Math.exp(-1.0 / (RATE * (0.018f + rng.nextFloat() * 0.01f)));
+                thumpEnv = crackEnv;
+            }
+            float boom = takeBoom();
+            if (boom > boomEnv) boomEnv = boom;
             float s = speed;
             float targetGain = 0.5f * (float) Math.pow(MathUtils.clamp(s / 180f, 0f, 1f), 1.5);
             float cutoff = 200f + s * 30f;                                 // Hz
@@ -39,7 +71,21 @@ public final class WindAudio implements Disposable {
                 float white = rng.nextFloat() * 2 - 1;
                 lp1 += (white - lp1) * a;
                 lp2 += (lp1 - lp2) * a;
-                buf[i] = lp2 * gain * 2.5f;
+                float out = lp2 * gain * 2.5f;
+                if (crackEnv > 1e-4f || thumpEnv > 1e-4f) {
+                    crackLp += (white - crackLp) * crackA;
+                    thumpLp += (white - thumpLp) * thumpA;
+                    out += (white - crackLp) * crackEnv * 0.35f + thumpLp * thumpEnv * 1.2f;
+                    crackEnv *= crackDecay;
+                    thumpEnv *= thumpDecay;
+                }
+                if (boomEnv > 1e-4f) {
+                    boomLp1 += (white - boomLp1) * boomA;
+                    boomLp2 += (boomLp1 - boomLp2) * boomA;
+                    out += boomLp2 * boomEnv * 6f;
+                    boomEnv *= boomDecay;
+                }
+                buf[i] = MathUtils.clamp(out, -1f, 1f);
             }
             device.writeSamples(buf, 0, CHUNK);   // blocks until the device takes it
         }

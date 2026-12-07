@@ -45,6 +45,34 @@ public final class Tunables {
     public float raceGateRadius = 15f;
     public float raceRespawnSpeed = 100f;// m/s after a crash, just past the last gate passed
 
+    // Dogfight mode, phase A (dogfight-brief.md): a gun, target balloons and flak turrets on pillar
+    // tops. Wins over race when both are on.
+    public boolean dogfight = false;
+    public int dogfightTurrets = 6;      // two clusters, ~1.3 and ~1.6 km from spawn
+    public int dogfightBalloons = 4;     // practice targets down the spawn run; they don't shoot
+    public float playerHp = 100f;
+    public float gunRate = 12f;          // rounds/s, alternating rails (hold left mouse)
+    public float gunMuzzleSpeed = 700f;  // m/s, added to the board's own velocity
+    public float gunRoundLife = 0.9f;    // s; reach (700 + 209) x 0.9 = 818 m at cruise
+    public float gunSpread = 0.3f;       // degrees, cone half-angle
+    public float gunHeatTime = 4f;       // s of continuous fire that overheats the gun
+    public float gunCoolRate = 1f;       // s of heat shed per second while not firing
+    public float gunLockout = 2f;        // s the gun stays locked after overheating
+    public float gunAssistDeg = 0f;      // rounds fly at a target within this cone of the nose; 0 = off
+    public float targetHitRadius = 6f;   // m; balloons and turrets (fattened: hits within this of the centre)
+    public float turretHp = 12f;         // a round does 1
+    public float balloonHp = 12f;
+    public float flakRange = 900f;       // m; beats the gun's reach so turrets can't be sniped
+    public float flakShellSpeed = 550f;  // m/s; ~1.7x the board's 320 m/s cruise (maxThrust 400), as the brief's 350 was to 209
+    public float flakWarn = 0.6f;        // s the turret glows before a burst
+    public float flakBurst = 0.5f;       // s the burst lasts
+    public int flakShells = 5;           // shells per burst
+    public float flakReload = 2.5f;      // s between bursts
+    public float flakSpread = 0.5f;      // degrees
+    public float flakBlastRadius = 8f;   // m; shells burst at the aimed point (a time fuse)
+    public float flakDamage = 8f;        // per shell bursting within the blast radius
+    public float hitShake = 0.6f;        // 0..1 camera shake when flak hits you; 0 = off
+
     // Turn drag: every turn of the path costs speed, speed x e^(-turnDrag x radians turned), from any
     // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
     public float turnDrag = 0.25f;

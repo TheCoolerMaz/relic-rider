@@ -27,9 +27,11 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.SphereShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.CapsuleShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.EllipseShapeBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
@@ -105,6 +107,29 @@ public final class SkySurfGame extends ApplicationAdapter {
     private static final Color GATE_NEXT = new Color(0.2f, 0.95f, 0.3f, 1f), GATE_START = new Color(1f, 0.85f, 0.1f, 1f),
             GATE_AHEAD = new Color(0.95f, 0.95f, 0.95f, 1f), GATE_DONE = new Color(0.45f, 0.45f, 0.5f, 1f);
     private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3();
+    // Dogfight mode (dogfight-brief.md)
+    private Dogfight dogfight;
+    private Model sphereModel, tracerModel, turretModel, barrelModel;
+    private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>();
+    private final Array<ModelInstance> fxDraw = new Array<>(), fxPool = new Array<>();
+    private final Array<Fx> fx = new Array<>();
+    private boolean fireArmed;          // the click that grabs the mouse doesn't fire
+    private float trauma, viewTime, hurtFlash, hurtAge = 99f;
+    private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), tmpV = new Vector3();
+    private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
+            BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
+            TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
+            PUFF = new Color(0.22f, 0.22f, 0.24f, 1f), FIRE = new Color(1f, 0.6f, 0.15f, 1f), SPARK = new Color(1f, 1f, 0.8f, 1f),
+            DUST = new Color(0.55f, 0.52f, 0.45f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f);
+
+    /** A view-only effect: a sphere that grows from r0 to r1 and fades over its life. */
+    private static final class Fx {
+        final Vector3 pos = new Vector3();
+        final Color color = new Color();
+        float age, life, r0, r1, alpha;
+        boolean glow;
+    }
+
     private ModelInstance ground, boardInst, shadow;
     private Texture checker;
     private SpriteBatch batch;
@@ -119,7 +144,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (s != null && !s.isEmpty()) script = new ScriptedInput(s);
 
         reloadTunables();
-        board.reset(tunables);
+        spawnBoard();
         snapshot();
 
         modelBatch = new ModelBatch(new DistanceSorter());   // the default's int maths breaks in the browser
@@ -167,15 +192,17 @@ public final class SkySurfGame extends ApplicationAdapter {
             tunables = json.fromJson(Tunables.class, f);
             String planetOverride = System.getProperty("skysurf.planetRadius");   // capture runs: -Pplanet=<radius>
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
+            String dogfightOverride = System.getProperty("skysurf.dogfight");   // capture runs: -Pdogfight=true
+            if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
             flash("tunables reloaded");
             if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || !raceSignature().equals(builtRace))) {
                 buildWorld();   // flat <-> globe, a new size, race on/off or a new track
-                board.reset(tunables);
+                spawnBoard();
                 if (race != null) spawnAtStart();
                 snapshot();
                 chase.snap();
                 flash((tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world")
-                        + (race != null ? ", race" : ", free flight"));
+                        + (dogfight != null ? ", dogfight" : race != null ? ", race" : ", free flight"));
             }
         } catch (Exception e) {
             flash("tunables.json error: " + e.getMessage());
@@ -220,6 +247,24 @@ public final class SkySurfGame extends ApplicationAdapter {
             m.set(new BlendingAttribute(0.35f));
         }
 
+        // Dogfight: a unit sphere (balloons, effects), a unit box (tracers), a turret and its barrel.
+        sphereModel = mb.createSphere(2f, 2f, 2f, 20, 14, new Material(ColorAttribute.createDiffuse(Color.WHITE),
+                ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(1f)), pn);
+        models.add(sphereModel);
+        tracerModel = mb.createBox(1f, 1f, 1f, new Material(ColorAttribute.createDiffuse(TRACER),
+                ColorAttribute.createEmissive(TRACER)), pn);
+        models.add(tracerModel);
+        mb.begin();
+        MeshPartBuilder tb = mb.part("turret", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(TURRET),
+                ColorAttribute.createEmissive(Color.BLACK)));
+        BoxShapeBuilder.build(tb, 0, -1f, 0, 7f, 3f, 7f);        // squat base on the pillar top (top at -2.5 m)
+        SphereShapeBuilder.build(tb, 4.4f, 3.6f, 4.4f, 12, 8);   // dome
+        turretModel = mb.end();
+        models.add(turretModel);
+        barrelModel = mb.createBox(0.7f, 0.7f, 6f, new Material(ColorAttribute.createDiffuse(TURRET),
+                ColorAttribute.createEmissive(Color.BLACK)), pn);
+        models.add(barrelModel);
+
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
         MeshPartBuilder shp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
@@ -241,7 +286,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         Planet planet = new Planet().set(builtRadius);
         world = new SkyWorld(7L, planet);
         builtRace = raceSignature();
-        track = tunables.race ? new RaceTrack(planet, 11L, tunables) : null;
+        dogfight = tunables.dogfight ? new Dogfight(world, tunables) : null;   // clears pillars round its balloons
+        track = tunables.race && dogfight == null ? new RaceTrack(planet, 11L, tunables) : null;
         race = track != null ? new Race(track) : null;
         if (track != null)   // keep the gates clear
             for (RaceTrack.Gate g : track.gates) world.clearAround(g.centre, g.radius + 20f);
@@ -292,6 +338,14 @@ public final class SkySurfGame extends ApplicationAdapter {
                 Basis.set(inst.transform, x.set(g.up).crs(g.forward).nor(), g.up, g.forward, g.centre);
                 gateInsts.add(inst);
             }
+        }
+        targetInsts.clear();
+        barrelInsts.clear();
+        fx.clear();
+        if (dogfight != null) for (Dogfight.Target g : dogfight.targets) {
+            ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
+            targetInsts.add(inst);
+            barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
         }
         if (track == null) for (Matrix4 m : world.rings) {   // scenery rings only in free flight
             ModelInstance inst = new ModelInstance(ring);
@@ -362,6 +416,21 @@ public final class SkySurfGame extends ApplicationAdapter {
         return mb.end();
     }
 
+    /**
+     * The free-flight / dogfight spawn. Capture runs can turn it with -PspawnHeading=<deg> (+ = right
+     * of the spawn run), e.g. to fly straight at a turret cluster.
+     */
+    private void spawnBoard() {
+        board.reset(tunables);
+        String heading = System.getProperty("skysurf.spawnHeading");
+        if (heading == null) return;
+        Quaternion q = new Quaternion(board.localUp, -Float.parseFloat(heading));   // negative about up = nose right
+        board.rot.mulLeft(q);
+        board.rot.nor();
+        board.vel.mul(q);
+        board.updateAxes();
+    }
+
     private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
 
     private void gatherInput() {
@@ -387,13 +456,23 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void fillLiveInput() {
         input.thrust = Gdx.input.isKeyPressed(Input.Keys.W);
         input.tail = (Gdx.input.isKeyPressed(Input.Keys.D) ? 1 : 0) - (Gdx.input.isKeyPressed(Input.Keys.A) ? 1 : 0);
+        // Left mouse fires, only once the pointer is grabbed and the grabbing click has been let go.
+        boolean caught = Gdx.input.isCursorCatched(), down = Gdx.input.isButtonPressed(Input.Buttons.LEFT);
+        if (!caught) fireArmed = false;
+        else if (!down) fireArmed = true;
+        input.fire = caught && down && fireArmed;
         input.mouseDx = pendingMouseX;   // the whole frame's mouse motion goes into one step
         input.mouseDy = pendingMouseY;
         pendingMouseX = pendingMouseY = 0;
     }
 
     private void resetBoard(String why) {
-        if (race == null) board.reset(tunables);
+        if (dogfight != null) {
+            dogfight.restart(tunables);
+            spawnBoard();
+            fx.clear();
+            why = "wave restarted";
+        } else if (race == null) spawnBoard();
         else if (why.equals("reset")) { race.restart(); spawnAtStart(); why = "race restarted"; }
         else respawnAtLastGate();
         snapshot();
@@ -404,7 +483,8 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     private String raceSignature() {
         Tunables t = tunables;
-        return t.race + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
+        return t.race + "/" + t.dogfight + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
+                + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
                 + "/" + t.raceMaxHeight + "/" + t.raceGateRadius;
     }
 
@@ -429,10 +509,26 @@ public final class SkySurfGame extends ApplicationAdapter {
         while (accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
             snapshot();
             if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
-            board.step(input, tunables, STEP);
             stepCount++;
-            if (board.crashed) resetBoard("crashed into the ground");
-            else if (world.hitsPillarAlong(prevPos, board.pos, 0.6f)) resetBoard("hit a pillar");
+            if (dogfight != null && dogfight.dead) {   // shot down: the wreck waits out the pause
+                dogfight.step(board, false, tunables, STEP);
+                if (dogfight.takeRespawn()) {
+                    spawnBoard();
+                    snapshot();
+                    chase.snap();
+                    fx.clear();
+                    flash("wave restarted");
+                }
+                accumulator -= STEP;
+                continue;
+            }
+            board.step(input, tunables, STEP);
+            boolean crash = board.crashed, pillar = !crash && world.hitsPillarAlong(prevPos, board.pos, 0.6f);
+            if (dogfight != null) {
+                if (crash || pillar) dogfight.die(board.pos);
+                else dogfight.step(board, input.fire, tunables, STEP);
+            } else if (crash) resetBoard("crashed into the ground");
+            else if (pillar) resetBoard("hit a pillar");
             else if (race != null) {
                 String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
                 if (msg != null) flash(msg);
@@ -446,7 +542,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         Planet planet = board.planet;
         planet.upAt(drawPos, lu);
         chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
-        if (wind != null) wind.setSpeed(board.speed);
+        if (wind != null) wind.setSpeed(dogfight != null && dogfight.dead ? 0f : board.speed);
+        viewTime += delta;
+        if (dogfight != null) {
+            takeDogfightEvents();
+            shakeCamera(delta);
+        }
 
         boardInst.transform.set(drawPos, drawRot);
         // Shadow on the ground straight below, along local up, facing the board's heading.
@@ -473,7 +574,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);
         modelBatch.render(visible, env);
-        modelBatch.render(boardInst, env);
+        if (dogfight == null || !dogfight.dead) modelBatch.render(boardInst, env);
+        if (dogfight != null) renderDogfight(delta);
         if (race != null) {
             for (int k = 0; k < gateInsts.size; k++) {
                 Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
@@ -488,9 +590,10 @@ public final class SkySurfGame extends ApplicationAdapter {
                 modelBatch.render(ghostInst, env);
             }
         }
-        modelBatch.render(shadow);
+        if (dogfight == null || !dogfight.dead) modelBatch.render(shadow);
         modelBatch.end();
         if (race != null) drawGateMarker();
+        if (dogfight != null) drawDogfightOverlay(delta);
         drawHud(delta);
 
         if (shotPath != null && stepCount >= shotStep) {
@@ -516,10 +619,21 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     /** A green dot on the next gate, pinned to the screen edge when it is off screen or behind. */
     private void drawGateMarker() {
-        RaceTrack.Gate g = track.gates.get(race.next);
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
-        boolean behind = marker.set(g.centre).sub(chase.cam.position).dot(chase.cam.direction) < 0;
-        chase.cam.project(marker.set(g.centre));
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        drawMarker(track.gates.get(race.next).centre, GATE_NEXT, 8f, 12f);
+        shapes.end();
+    }
+
+    /**
+     * A dot on a world point, pinned to the screen edge when it is off screen or behind (then
+     * drawn at `offSize`). Call between shapes.begin(Filled) and end.
+     */
+    private void drawMarker(Vector3 world, Color c, float size, float offSize) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        boolean behind = marker.set(world).sub(chase.cam.position).dot(chase.cam.direction) < 0;
+        chase.cam.project(marker.set(world));
         float x = marker.x, y = marker.y, cx = w / 2f, cy = h / 2f;
         if (behind) { x = 2 * cx - x; y = 2 * cy - y; }
         float m = 30f;
@@ -530,13 +644,306 @@ public final class SkySurfGame extends ApplicationAdapter {
             x = cx + dx * sc;
             y = cy + dy * sc;
         }
+        float r = off ? offSize : size;
+        shapes.setColor(c);
+        shapes.circle(x, y, r);
+        shapes.setColor(Color.BLACK);
+        shapes.circle(x, y, r * 0.4f);
+    }
+
+    // ---- Dogfight view (dogfight-brief.md) ------------------------------------------------------
+
+    private Fx addFx(Vector3 pos, Color c, float r0, float r1, float life, float alpha, boolean glow) {
+        Fx f = new Fx();
+        f.pos.set(pos);
+        f.color.set(c);
+        f.r0 = r0; f.r1 = r1; f.life = life; f.alpha = alpha; f.glow = glow;
+        fx.add(f);
+        return f;
+    }
+
+    /** Sounds and effects for what the dogfight reported since the last frame. */
+    private void takeDogfightEvents() {
+        for (Dogfight.Event e : dogfight.events) {
+            float dist = e.pos.dst(board.pos);
+            switch (e.type) {
+                case Dogfight.EV_FIRE:
+                    if (wind != null) wind.fire();
+                    break;
+                case Dogfight.EV_HIT:
+                    addFx(e.pos, SPARK, 0.5f, 2.5f, 0.12f, 1f, true);
+                    break;
+                case Dogfight.EV_DOWN:
+                    addFx(e.pos, FIRE, 3f, 20f, 0.7f, 0.95f, true);
+                    addFx(e.pos, PUFF, 5f, 16f, 2f, 0.8f, false);
+                    if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
+                    flash("target down");
+                    break;
+                case Dogfight.EV_BURST:
+                    addFx(e.pos, FIRE, 0.5f, 4f, 0.12f, 1f, true);
+                    addFx(e.pos, PUFF, 1.5f, tunables.flakBlastRadius, 1.4f, 0.85f, false);
+                    if (wind != null && dist < 500f) wind.boom(0.6f * (1f - dist / 500f));
+                    break;
+                case Dogfight.EV_PLAYER_HIT:
+                    // A burst's shells land within ~0.5 s: shake and flash once per burst, not per
+                    // shell (game-feel budget: no more than ~2 flashes a second).
+                    if (hurtAge >= 0.5f) {
+                        trauma = Math.min(1f, trauma + 0.55f);
+                        hurtFlash = 0.35f;
+                    }
+                    hurtAge = 0f;
+                    hurtFrom.set(e.dir);
+                    break;
+                case Dogfight.EV_PLAYER_DOWN:
+                    addFx(e.pos, FIRE, 2f, 24f, 0.9f, 0.95f, true);
+                    addFx(e.pos, PUFF, 4f, 20f, 2.2f, 0.85f, false);
+                    trauma = 1f;
+                    if (wind != null) wind.boom(1f);
+                    flash("shot down - the wave restarts");
+                    break;
+                case Dogfight.EV_STOP:
+                    if (dist < 1500f) addFx(e.pos, DUST, 0.3f, 2.5f, 0.35f, 0.7f, false);
+                    break;
+                case Dogfight.EV_FLAK_FIRE:
+                    addFx(e.pos, FIRE, 0.5f, 3f, 0.1f, 1f, true);
+                    break;
+                case Dogfight.EV_CLEARED:
+                    flash("wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  BEST" : "")
+                            + "   R to fly it again");
+                    break;
+                default:
+                    break;
+            }
+        }
+        dogfight.clearEvents();
+    }
+
+    /**
+     * Flak hits rock the view (game-feel trauma: squared, decaying, smooth sines at unrelated
+     * rates, so the shake speed doesn't follow the frame rate). Rotation only: the camera is
+     * rebuilt from the board each frame, so nothing is left behind. hitShake 0 turns it off.
+     */
+    private void shakeCamera(float delta) {
+        trauma = Math.max(0f, trauma - 1.6f * delta);
+        float k = trauma * trauma * tunables.hitShake;
+        if (k <= 0f) return;
+        float yaw = 2.5f * k * (MathUtils.sin(viewTime * 37f) * 0.6f + MathUtils.sin(viewTime * 23.3f + 1.7f) * 0.4f);
+        float pitch = 2.5f * k * (MathUtils.sin(viewTime * 31f + 0.5f) * 0.6f + MathUtils.sin(viewTime * 19.1f + 2.9f) * 0.4f);
+        tmpV.set(chase.cam.direction).crs(chase.cam.up).nor();   // camera right
+        chase.cam.direction.rotate(chase.cam.up, yaw).rotate(tmpV, pitch).nor();
+        chase.cam.up.rotate(tmpV, pitch).nor();
+        chase.cam.update();
+    }
+
+    /** Targets, rounds, shells and effects. Inside modelBatch.begin/end. */
+    private void renderDogfight(float delta) {
+        for (int i = 0; i < dogfight.targets.size; i++) {
+            Dogfight.Target g = dogfight.targets.get(i);
+            ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
+            Material mat = inst.materials.get(0);
+            Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
+            Color glow = ((ColorAttribute) mat.get(ColorAttribute.Emissive)).color.set(Color.BLACK);
+            if (g.kind == Dogfight.BALLOON) {
+                if (!g.alive) continue;
+                inst.transform.setToTranslationAndScaling(g.pos, tmpV.set(g.radius, g.radius, g.radius));
+                diffuse.set(BALLOON);
+            } else {
+                // Upright on the pillar top; the barrel points where the turret is aiming.
+                hf.set(1, 0, 0);
+                if (Math.abs(hf.dot(g.up)) > 0.9f) hf.set(0, 0, 1);
+                sx.set(g.up).crs(hf).nor();
+                sz.set(sx).crs(g.up).nor();
+                Basis.set(inst.transform, sx, g.up, sz, g.pos);
+                diffuse.set(g.alive ? TURRET : TURRET_DEAD);
+                if (g.alive && g.state == Dogfight.WARN)   // the telegraph: ramps up over the glow
+                    glow.set(WARN).mul(1f - g.timer / Math.max(0.01f, tunables.flakWarn));
+                else if (g.alive && g.state == Dogfight.BURST) glow.set(WARN);
+            }
+            if (g.hitFlash > 0f) glow.set(Color.WHITE);
+            modelBatch.render(inst, env);
+            if (barrel != null && g.alive) {
+                Material bm = barrel.materials.get(0);
+                ((ColorAttribute) bm.get(ColorAttribute.Diffuse)).color.set(TURRET);
+                ((ColorAttribute) bm.get(ColorAttribute.Emissive)).color.set(glow);
+                sz.set(g.aim).scl(-1f);   // the barrel box runs along z; its -z end points out
+                hf.set(Math.abs(sz.dot(g.up)) > 0.95f ? sx : g.up);
+                sx.set(hf).crs(sz).nor();
+                by.set(sz).crs(sx).nor();
+                sp.set(g.pos).mulAdd(g.up, 1.5f).mulAdd(g.aim, 3.5f);
+                Basis.set(barrel.transform, sx, by, sz, sp);
+                modelBatch.render(barrel, env);
+            }
+        }
+
+        // Rounds and shells as streaks along their flight, wider with distance so they stay visible.
+        fxDraw.clear();
+        int used = 0;
+        for (Rounds.Round r : dogfight.rounds.live) {
+            ModelInstance inst = pooled(used++, tracerModel);
+            boolean flak = r.kind == Rounds.FLAK;
+            // 30 m: a round covers ~17 m a frame at 60 fps, so the streaks join up into a line.
+            // The tail stops at the gun (player rounds: the board's position now, not where it fired
+            // from, which the camera has flown into a few frames later).
+            sz.set(r.vel).nor().scl(-1f);
+            float len = Math.min(flak ? 10f : 30f, flak ? r.pos.dst(r.origin) : -tmpV.set(r.pos).sub(board.pos).dot(sz));
+            if (len < 0.5f) { used--; continue; }
+            hf.set(Math.abs(sz.y) > 0.9f ? 1f : 0f, Math.abs(sz.y) > 0.9f ? 0f : 1f, 0f);
+            sx.set(hf).crs(sz).nor();
+            by.set(sz).crs(sx).nor();
+            sp.set(r.pos).mulAdd(sz, len / 2f);
+            float wdt = Math.max(0.03f, sp.dst(chase.cam.position) * (flak ? 0.007f : 0.005f));   // ~2.5 px at 720p, near or far
+            Basis.set(inst.transform, sx, by, sz, sp).scale(wdt, wdt, len);
+            Material m = inst.materials.get(0);
+            Color c = flak ? SHELL : TRACER;
+            ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(c);
+            ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(c);
+            fxDraw.add(inst);
+        }
+        modelBatch.render(fxDraw, env);
+
+        // Effects: grow fast, then fade.
+        fxDraw.clear();
+        for (int i = fx.size - 1; i >= 0; i--) {
+            Fx f = fx.get(i);
+            f.age += delta;
+            if (f.age >= f.life) { fx.removeIndex(i); continue; }
+            float a = f.age / f.life;
+            float rad = f.r0 + (f.r1 - f.r0) * Interpolation.pow3Out.apply(Math.min(1f, a * 3f));
+            ModelInstance inst = pooled(used++, sphereModel);
+            inst.transform.setToTranslationAndScaling(f.pos, tmpV.set(rad, rad, rad));
+            Material m = inst.materials.get(0);
+            ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(f.color);
+            ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(f.glow ? f.color : Color.BLACK);
+            ((BlendingAttribute) m.get(BlendingAttribute.Type)).opacity = f.alpha * (1f - Interpolation.pow2In.apply(a));
+            fxDraw.add(inst);
+        }
+        modelBatch.render(fxDraw, env);
+    }
+
+    /** The i-th pooled instance, re-made if it was last used for another model. */
+    private ModelInstance pooled(int i, Model model) {
+        while (fxPool.size <= i) fxPool.add(new ModelInstance(model));
+        ModelInstance inst = fxPool.get(i);
+        if (inst.model != model) fxPool.set(i, inst = new ModelInstance(model));
+        if (inst.materials.get(0).get(BlendingAttribute.Type) != null)
+            ((BlendingAttribute) inst.materials.get(0).get(BlendingAttribute.Type)).opacity = 1f;
+        return inst;
+    }
+
+    /** Pipper, turret markers, the hit arrow and the red edge. */
+    private void drawDogfightOverlay(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        hurtAge += delta;
+        hurtFlash = Math.max(0f, hurtFlash - delta);
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        // Live turrets: dark red dots, orange and bigger while one is about to fire.
+        for (Dogfight.Target g : dogfight.targets) {
+            if (!g.alive || g.kind != Dogfight.TURRET) continue;
+            boolean firing = g.state == Dogfight.WARN || g.state == Dogfight.BURST;
+            drawMarker(g.pos, firing ? WARN : MARK, firing ? 7f : 5f, firing ? 12f : 9f);
+        }
+        // Where the last hit came from: a red wedge around the centre, fading over a second.
+        if (hurtAge < 1.2f && !dogfight.dead) {
+            float a = 1f - hurtAge / 1.2f;
+            tmpV.set(hurtFrom);
+            float sxv = tmpV.dot(sx.set(chase.cam.direction).crs(chase.cam.up).nor());
+            float syv = tmpV.dot(chase.cam.up);
+            float ang = MathUtils.atan2(syv, sxv);
+            float cx = w / 2f, cy = h / 2f, r0 = Math.min(w, h) * 0.16f;
+            shapes.setColor(0.9f, 0.1f, 0.05f, 0.85f * a);
+            float spread = 0.22f;
+            shapes.triangle(cx + MathUtils.cos(ang) * (r0 + 26), cy + MathUtils.sin(ang) * (r0 + 26),
+                    cx + MathUtils.cos(ang - spread) * r0, cy + MathUtils.sin(ang - spread) * r0,
+                    cx + MathUtils.cos(ang + spread) * r0, cy + MathUtils.sin(ang + spread) * r0);
+        }
+        // Red edge when hit.
+        if (hurtFlash > 0f) {
+            float a = 0.45f * hurtFlash / 0.35f, e = Math.min(w, h) * 0.05f;
+            Color in = new Color(0.8f, 0f, 0f, a), out = new Color(0.8f, 0f, 0f, 0f);
+            shapes.rect(0, 0, w, e, in, in, out, out);
+            shapes.rect(0, h - e, w, e, out, out, in, in);
+            shapes.rect(0, 0, e, h, in, out, out, in);
+            shapes.rect(w - e, 0, e, h, out, in, in, out);
+        }
+        shapes.end();
+
+        // The pipper: where the rounds will be at the nearest target ahead's range (or 400 m).
+        if (!dogfight.dead) {
+            float range = 400f, reach = Dogfight.reach(tunables, board.speed);
+            boolean onTarget = false;
+            Dogfight.pipper(board, tunables, 1f, tmpV).sub(board.pos);   // unit direction of the rounds
+            float bestCos = MathUtils.cosDeg(8f);
+            Dogfight.Target aimed = null;
+            for (Dogfight.Target g : dogfight.targets) {
+                if (!g.alive) continue;
+                hf.set(g.pos).sub(board.pos);
+                float d = hf.len();
+                if (d > reach || d < 1f) continue;
+                float cos = hf.dot(tmpV) / d;
+                if (cos > bestCos) { bestCos = cos; aimed = g; range = d; }
+            }
+            Dogfight.pipper(board, tunables, range, pip);
+            if (aimed != null) onTarget = pip.dst(aimed.pos) <= aimed.radius;
+            boolean behind = hf.set(pip).sub(chase.cam.position).dot(chase.cam.direction) < 0;
+            if (!behind) {
+                chase.cam.project(marker.set(pip));
+                shapes.begin(ShapeRenderer.ShapeType.Line);
+                Color c = dogfight.gun.overheated() ? WARN : onTarget ? GATE_NEXT : Color.WHITE;
+                for (int k = 0; k < 2; k++) {   // a dark ring under a bright one reads on sky and ground
+                    shapes.setColor(k == 0 ? Color.BLACK : c);
+                    float rr = k == 0 ? 13f : 12f;
+                    shapes.circle(marker.x, marker.y, rr, 24);
+                    shapes.line(marker.x - rr - 6, marker.y, marker.x - rr + 3, marker.y);
+                    shapes.line(marker.x + rr - 3, marker.y, marker.x + rr + 6, marker.y);
+                    shapes.line(marker.x, marker.y + rr - 3, marker.x, marker.y + rr + 6);
+                }
+                shapes.end();
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(c);
+                shapes.circle(marker.x, marker.y, 2f);
+                shapes.end();
+            }
+        }
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Wave line and the hull and heat bars, top-left under the flight readout. */
+    private void drawDogfightText(int h) {
+        font.getData().setScale(1.4f);
+        String line;
+        if (dogfight.dead) line = "SHOT DOWN";
+        else if (dogfight.cleared) line = String.format("CLEARED %s    best %s    R to fly it again",
+                clock(dogfight.lastTime), clock(dogfight.best));
+        else line = String.format("TURRETS %d/%d    %s    best %s",
+                dogfight.turretsAlive(), dogfight.turretCount(), clock(dogfight.time), clock(dogfight.best));
+        font.draw(batch, line, 10, h - 75);
+        font.getData().setScale(1f);
+        batch.end();
+        int w = Gdx.graphics.getWidth();
         shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(GATE_NEXT);
-        shapes.circle(x, y, off ? 12f : 8f);
-        shapes.setColor(Color.BLACK);
-        shapes.circle(x, y, off ? 5f : 3f);
+        float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
+        float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
+        bar(60, h - 118, hull, hull > 0.35f ? GATE_NEXT : MARK);
+        bar(60, h - 136, heat, dogfight.gun.overheated() ? MARK : WARN);
         shapes.end();
+        batch.begin();
+        font.setColor(Color.BLACK);
+        font.draw(batch, "hull", 10, h - 106);
+        font.draw(batch, dogfight.gun.overheated() ? "gun  OVERHEATED" : "gun", 10, h - 124);
+    }
+
+    private void bar(float x, float y, float fill, Color c) {
+        float bw = 200f, bh = 10f;
+        shapes.setColor(0f, 0f, 0f, 1f);
+        shapes.rect(x - 1, y - 1, bw + 2, bh + 2);
+        shapes.setColor(0.25f, 0.25f, 0.25f, 1f);
+        shapes.rect(x, y, bw, bh);
+        shapes.setColor(c);
+        shapes.rect(x, y, bw * fill, bh);
     }
 
     private static String clock(float s) {
@@ -558,12 +965,15 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
                 board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   R reset/restart race   F5 reload tunables.json   Esc free mouse"
+        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   "
+                + (dogfight != null ? "left mouse fire   R restart wave" : "R reset/restart race")
+                + "   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;
             font.draw(batch, status, 10, h - 50);
         }
+        if (dogfight != null) drawDogfightText(h);
         if (race != null) {
             RaceTrack.Gate g = track.gates.get(race.next);
             font.getData().setScale(1.4f);

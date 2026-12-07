@@ -1,7 +1,7 @@
 # Prototype: Sky Surf dogfight
 
 Planned: 2026-12-07. Builds on the kept flight toy (`prototype-brief.md`), alongside race mode
-(`race-brief.md`). Nothing below is built yet.
+(`race-brief.md`). Phase A built 2026-12-07 (see "Phase A as built"); phase B not built.
 
 Two questions, so two prototypes, built and played in order. Phase B starts only if phase A
 ends in keep or retune.
@@ -23,6 +23,10 @@ Sustained level turn at full thrust (coordinated mouse-yaw turn, height held, fl
 | 57 deg/s | 158 m/s | 159 m |
 | 86 deg/s | 141 m/s | 94 m |
 | 115 deg/s | 127 m/s | 63 m |
+
+That table is the code defaults (maxThrust 240). The game as played uses the designer's
+maxThrust 400 from tunables.json: cruise 320 m/s, and v = 160 / (0.5 + 0.25 ω): 254 m/s at
+30 deg/s, 213 at 57, 183 at 86, 160 at 115. Phase A's numbers were rechecked at 320 m/s when built.
 
 Instantaneous turns are limited only by how fast the mouse moves. Turn drag charges for them:
 a 180 deg reversal keeps 46% of the speed, and the board needs ~4 s to get back to ~200 m/s.
@@ -116,11 +120,53 @@ because going in is pointless, or they win only by flying straight in and soakin
 | targetHitRadius (m) | 6 | balloons, turrets; boards are 2.4 m long, so hitboxes are fattened |
 | turretHp / balloonHp | 12 / 12 | rounds do 1 |
 | flakRange (m) | 900 | |
-| flakShellSpeed (m/s) | 350 | |
+| flakShellSpeed (m/s) | 550 | planned 350 against a 209 m/s board; 550 keeps the ~1.7x ratio at the live 320 |
 | flakWarn / flakBurst / flakReload (s) | 0.6 / 0.5 / 2.5 | 5 shells per burst |
 | flakSpread (deg) / flakBlastRadius (m) / flakDamage | 0.5 / 8 / 8 | |
 | playerHp | 100 | |
 | dogfightTurrets | 6 | two clusters of three |
+
+### Phase A as built (2026-12-07)
+
+`Dogfight` (targets, flak, hull, wave), `Gun` (rate, heat), `Rounds` (pool), tested in
+`DogfightTest`; `SkySurfGame` draws it. Turn it on with `dogfight` true (F5), or
+`-Pdogfight=true` for a capture run.
+
+Changes from the plan, each found while building:
+- **The game flies at 320 m/s, not 209.** The designer's maxThrust 400 makes cruise 320. With
+  350 m/s shells a passing board was barely slower than the flak: intercepts landed 900-1170 m out,
+  and the last shells of a burst missed by 30-60 m. `flakShellSpeed` is now 550 (the plan's ~1.7x
+  ratio), and a turret holds fire when the intercept is out of range.
+- **The gun can't outrange the flak at any speed.** At 320 m/s the plain 0.9 s round life reached
+  918 m against flak's 900. Round life is now capped so the reach stays 50 m inside `flakRange`
+  (850 m); the 209 m/s figure of 818 m is unchanged.
+- **Each burst is aimed from one read.** Re-aiming every shell let shells 2-5 catch a board that
+  changed its turn after the glow. The turret now reads the board when the glow ends and aims the
+  whole burst from that read, so the brief's rule holds: a change after the glow dodges all five.
+- **Shells fired this step move from the next step.** Moving them on the step they were fired put
+  every burst one step (~5 m at 320 m/s) behind its aim.
+- **One shake and red edge per burst, not per shell.** Five shells landing within 0.5 s had made
+  ten flashes a second. The game-feel budget check now passes: shaking 13% of play time at the
+  worst hit rate (a burst landing every ~3 s).
+
+Measured (headless, `DogfightTest`), against the predictions:
+
+| Prediction | Measured |
+|---|---|
+| ~32 damage from a burst on steady flight | 40 (all five shells) at 320 m/s and at 209; 40 in a steady 20 deg/s turn |
+| a turn-rate change of ≥ 1.6 deg/s after the glow dodges | 1 deg/s: 32 taken, 2 deg/s: 8, 5 and 20 deg/s: 0; rolling out of a 20 deg/s turn: 0 |
+| a clean pass kills a 12 HP turret | yes, with perfect aim: a straight dive from 700 m at 320 m/s kills it after 1.2 s of fire, and the pass costs one burst (40 hull) |
+| gun reach 818 m at 209 m/s | 818 m; capped at 850 m from 320 m/s up |
+
+Open for the playtest: at 320 m/s the firing window from 600 m to 100 m is 1.6 s, ~19 rounds, so a
+12 HP turret needs ~63% of them on target. A human at ~50% won't kill one in a single pass. The
+levers are `turretHp`, `gunAssistDeg`, or flying the pass slower (off W).
+
+Frames checked with `-Pshot` (globe, `-PspawnHeading=34/40` straight at a cluster): tracers
+from both rails, flak streaks, turret markers turning orange before a burst, the hit wedge
+pointing at the shooter, dust where rounds hit a pillar, the hull and heat bars. Not yet seen
+up close: the turret model and its barrel, a turret explosion. The web build compiles (checked
+2026-12-07); its pointer-lock fire path and the gun sound (desktop only) were not tried in a browser.
 
 ### Faked or left out
 
