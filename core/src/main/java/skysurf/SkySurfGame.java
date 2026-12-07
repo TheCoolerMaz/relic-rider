@@ -261,7 +261,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         chase.update(drawPos, drawRot, board.speed, tunables, delta);
         if (wind != null) wind.setSpeed(board.speed);
 
-        boardInst.transform.set(drawPos, drawRot);
+        boardInst.transform.set(drawPos, drawRot).rotate(Vector3.Z, -board.lean * MathUtils.radDeg);   // lean into the slide
         shadow.transform.setToTranslation(drawPos.x, 0.05f, drawPos.z)
                 .rotate(Vector3.Y, yawDeg(drawRot));
         ((BlendingAttribute) shadow.materials.get(0).get(BlendingAttribute.Type)).opacity =
@@ -299,10 +299,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.setColor(Color.BLACK);
         String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
-        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   resets %d   fps %d%s",
-                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
+        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slide %+.0f   resets %d   fps %d%s",
+                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slide,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch   A/D carve left/right   R reset   F5 reload tunables.json   Esc free mouse"
+        font.draw(batch, "W thrust   mouse roll/pitch   A/D slide (hold to carve)   R reset   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;

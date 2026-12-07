@@ -80,16 +80,46 @@ public class FlightModelTest {
         assertTrue(m.fwd.y < -0.05f);
     }
 
-    @Test public void dSwingsNoseRightAroundTheNose() {
+    float headingDeg() { return (float) Math.toDegrees(Math.atan2(m.fwd.x, -m.fwd.z)); }   // + = right of -Z
+
+    @Test public void tappingDSidestepsRightWithLittleTurn() {
         noForces();
-        Vector3 noseBefore = new Vector3(m.fwd).scl(t.boardLength / 2).add(m.pos);
         in.tail = 1;
-        run(0.5f);
-        Vector3 noseAfter = new Vector3(m.fwd).scl(t.boardLength / 2).add(m.pos);
-        Vector3 tail = new Vector3(m.fwd).scl(-t.boardLength / 2).add(m.pos);
-        assertEquals(0f, noseAfter.dst(noseBefore), 1e-3f);
-        assertTrue("tail should swing left (-x), x=" + tail.x, tail.x < -0.5f);
-        assertTrue("nose should point right (+x), fwd=" + m.fwd, m.fwd.x > 0.5f);
+        run(0.15f);
+        in.tail = 0;
+        run(1.5f);
+        assertTrue("should have moved right, x=" + m.pos.x, m.pos.x > 0.5f);
+        assertTrue("heading should barely change, " + headingDeg(), headingDeg() > 0f && headingDeg() < 10f);
+        assertEquals("slide should die out", 0f, m.slide, 0.1f);
+        assertEquals("turn should stop", 0f, m.carveYawVel, 0.01f);
+    }
+
+    @Test public void holdingDCurvesIntoATurnThatEasesIn() {
+        noForces();
+        in.tail = 1;
+        run(0.1f);
+        float early = m.carveYawVel;
+        run(1.4f);
+        assertTrue("turn rate should build up: " + early + " -> " + m.carveYawVel, m.carveYawVel > early * 3f);
+        assertTrue("held, the nose should turn well right, " + headingDeg(), headingDeg() > 60f);
+        assertEquals(t.maxStrafeSpeed, m.slide, 0.01f);
+        assertEquals("board leans into the slide", t.maxLean, (float) Math.toDegrees(m.lean), 0.1f);
+    }
+
+    @Test public void aMirrorsD() {
+        noForces();
+        in.tail = -1;
+        run(1);
+        assertTrue(headingDeg() < -30f);
+        assertTrue(m.pos.x < -1f);
+    }
+
+    @Test public void slideNeverAddsForwardSpeed() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
+        float before = m.vel.len();
+        in.tail = 1;
+        run(2);
+        assertEquals(before, m.vel.len(), 0.01f);
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {

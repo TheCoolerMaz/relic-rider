@@ -8,7 +8,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (see README). Write shots outside `assets/`.
 - Every feel number lives in `Tunables.java` with the same defaults in `assets/tunables.json`;
   change both together.
-- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = nose right.
+- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = slide right (carves right when held).
 - The flight model ports Do a Barrel Roll (vanilla elytra glide + the mod's thrust, banking,
   righting). Its source is cloned, gitignored, in `reference/do-a-barrel-roll`
   (`git clone --depth 1 https://codeberg.org/enjarai/do-a-barrel-roll.git reference/do-a-barrel-roll`);

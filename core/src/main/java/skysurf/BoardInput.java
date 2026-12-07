@@ -3,7 +3,7 @@ package skysurf;
 /** Input for one simulation step. Mouse deltas are pixels (distances, never scaled by dt). */
 public final class BoardInput {
     public boolean thrust;
-    public int tail;          // +1 = D (tail swings left, nose right), -1 = A, 0 = neither
+    public int tail;          // +1 = D (slide right, carving right), -1 = A, 0 = neither
     public float mouseDx;     // + = right
     public float mouseDy;     // + = up on screen
 

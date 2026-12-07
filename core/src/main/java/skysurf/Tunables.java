@@ -40,9 +40,17 @@ public final class Tunables {
     public float mouseRollSens = 0.5f;   // degrees of roll per pixel of mouse X
     public float mousePitchSens = 1.05f; // degrees of pitch per pixel of mouse Y
     public boolean invertPitch = false;  // false: mouse up = nose up
-    public float tailYawRate = 108f;     // degrees/s while A or D is held (D = nose right); mod's rudder keys: 1800 * 0.4 * 0.15
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
-    public float boardLength = 2.4f;     // metres; A/D swing the board around its nose
+    public float boardLength = 2.4f;     // metres
+
+    // A/D: slide that curves. A tap sidesteps; holding it, the nose turns toward the slide.
+    public float strafeAccel = 40f;      // m/s^2 sideways (board's right) while A or D is held
+    public float maxStrafeSpeed = 15f;   // m/s sideways cap
+    public float slideDamping = 4f;      // 1/s; how fast the sidestep dies once released (or reversed)
+    public float carveTurnRate = 120f;   // deg/s of turn at full slide speed, scaling with slide^2 (D = nose right)
+    public float carveEase = 10f;        // 1/s; how quickly the turn rate eases in and out
+    public float maxLean = 30f;          // degrees the board leans into the slide (visual only)
+    public float yawPivot = 1f;          // where the carve turns the board: 1 = around the nose (original design), 0 = centre
 
     // Ground and spawn
     public float crashSpeed = 15f;       // vertical m/s into the ground that resets you

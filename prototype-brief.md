@@ -15,7 +15,7 @@ for two minutes over an empty world with no goal?
 | W (hold) | Thrust along the nose | forward |
 | Mouse X | Roll the board about its nose-to-tail line (rail up, rail down) | roll |
 | Mouse Y | Tip the nose up or down | pitch |
-| A / D | Swing the tail out so the nose carves left / right around the nose | yaw, with sideslip |
+| A / D | Slide left / right; hold to curve into a carve (nose turns toward the slide), board leans | strafe into yaw |
 | R | Reset to spawn, F5 reload tunables | |
 
 Lift acts along the board's deck normal, so rolling tilts the lift and bends the flight path
@@ -43,8 +43,14 @@ per-second metres (see `Tunables.java`).
 - **Righting (mod, off by default as in the mod):** rolls back to upright inside +-105 deg only.
 - **Camera (since round 3):** locked to the board like the mod's: rolls fully with it
   (`camLevelPull 0`), sits behind and above in the board's own frame, barely lags (`camRate 25`).
-- **Input (ours):** mouse roll/pitch momentum and A/D swinging the board round its nose,
-  as tuned in round 1.
+- **Input (ours):** mouse roll/pitch momentum as tuned in round 1.
+- **A/D slide that curves (since round 4):** holding a key builds sideways speed along the
+  board's right (`strafeAccel` 40 up to `maxStrafeSpeed` 15), kept apart from the main velocity
+  so it never becomes forward speed. The nose turns toward the slide at `carveTurnRate` x
+  (slide share)^2, easing in and out at `carveEase`: a tap sidesteps (~1 m, a few degrees), a
+  hold carves at up to 120 deg/s. Released, the slide dies at `slideDamping` 4/s. The model
+  leans up to `maxLean` 30 deg into the slide (visual only). Turns pivot on the nose
+  (`yawPivot` 1, the original design; 0 = centre).
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -82,7 +88,9 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | bankingStrength | 20 | mod default, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
 | mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | round 1 |
-| tailYawRate (deg/s) | 108 | mod's rudder keys (1800 x 0.4 x 0.15) |
+| strafeAccel / maxStrafeSpeed / slideDamping | 40 / 15 / 4 | round 4 |
+| carveTurnRate (deg/s) / carveEase | 120 / 10 | round 4; turn scales with slide^2 |
+| maxLean (deg) / yawPivot | 30 / 1 | round 4; yawPivot 0 = turn about the centre |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 6 / 2 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
@@ -119,7 +127,11 @@ enough to the mod; suspects lift is in the way and that thrust plus looking up i
 intuitive. Made point-and-thrust the default (no lift, velocity follows the nose in 3D, slow
 board drops), locked the camera to the board like the mod's. Vanilla glide kept as tunables.
 
-**Round 4:** TODO
+**Round 4 (2026-12-06, the designer):** point-and-thrust "feels a lot better". A/D rotation too
+slow and clunky, pure strafe not enough like flying; wants something between. Chose "slide that
+curves" over "lean to turn". Replaced the fixed 108 deg/s tail swing with it.
+
+**Round 5:** TODO
 
 ## Decision
 
