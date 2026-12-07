@@ -30,6 +30,10 @@ public final class Tunables {
     public float dragH = 0.1f;           // 1/s; horizontal drag (vanilla x0.99 per tick = 0.2)
     public float dragV = 0.1f;           // 1/s; vertical drag (vanilla x0.98 per tick = 0.4)
 
+    // Turn drag: every turn of the path costs speed, speed x e^(-turnDrag x radians turned), from any
+    // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
+    public float turnDrag = 0.25f;
+
     // Thrust (Do a Barrel Roll): accel * (1 - speed / maxThrust) along the nose while W is held
     public float maxThrust = 240f;       // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200); past the slider for 2x speed
     public float thrustAccel = 160f;     // m/s^2; mod default 0.1 blocks/tick^2 = 40, slider 0.1-1 (40-400)

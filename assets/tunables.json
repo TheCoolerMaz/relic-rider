@@ -11,6 +11,7 @@
   "followFullSpeed": 30.0,
   "dragH": 0.1,
   "dragV": 0.1,
+  "turnDrag": 0.25,
   "maxThrust": 240.0,
   "thrustAccel": 160.0,
   "bankingStrength": 34.5,

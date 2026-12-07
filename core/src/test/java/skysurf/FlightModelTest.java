@@ -126,6 +126,7 @@ public class FlightModelTest {
     /** Level flight at a held speed (thrust and drag off, gravity off) with D held for `seconds`. */
     void holdDAt(float speed, float seconds) {
         t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
+        t.turnDrag = 0;   // these measure slip at a held speed
         m.vel.set(0, 0, -speed);
         in.tail = 1;
         run(seconds);
@@ -298,7 +299,7 @@ public class FlightModelTest {
     }
 
     @Test public void slipStraightensOutAndKeepsSpeed() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.turnDrag = 0;
         m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
         run(3);
         assertTrue("nose and path should line up, slip " + m.slipDeg, m.slipDeg < 5f);
@@ -320,7 +321,8 @@ public class FlightModelTest {
         run(1);
         assertTrue("a slow board should drop, climb " + m.vel.y, m.vel.y < -6f);
         run(5);
-        assertTrue("then pull out into forward flight, vel " + m.vel, -m.vel.z > 15f);
+        // Pulling out turns the path up to 90 deg, which turn drag charges for.
+        assertTrue("then pull out into forward flight, vel " + m.vel, -m.vel.z > 10f);
     }
 
     @Test public void divingWithoutThrustGainsSpeed() {
@@ -328,6 +330,51 @@ public class FlightModelTest {
         m.vel.set(0, -30 * 0.7071f, -30 * 0.7071f);
         run(3);
         assertTrue("speed " + m.speed, m.speed > 45f);
+    }
+
+    // --- Turn drag ----------------------------------------------------------------
+
+    void noSpeedSources() { t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0; }
+
+    @Test public void straightFlightCostsNothing() {
+        noSpeedSources();
+        run(5);
+        assertEquals(t.spawnSpeed, m.speed, 0.01f);
+    }
+
+    @Test public void aNinetyDegreeTurnShedsAboutAThird() {
+        noSpeedSources();
+        t.mouseRollSens = 0;                      // a pure flat turn from mouse yaw
+        in.mouseDx = 90f / t.mouseYawSens;
+        run(3);
+        assertEquals(90f, headingDeg(), 1f);
+        float expected = t.spawnSpeed * (float) Math.exp(-t.turnDrag * Math.PI / 2);   // ~67.5%
+        assertEquals(expected, m.speed, 0.3f);
+    }
+
+    @Test public void aThirtyDegreePullUpAt200CostsAbout25() {
+        noSpeedSources();
+        m.vel.set(0, 0, -200);
+        in.mouseDy = 30f / t.mousePitchSens;
+        run(2);
+        float loss = 200f - m.speed;
+        assertTrue("predicted ~26 m/s (exactly 24.6), lost " + loss, loss > 22f && loss < 28f);
+    }
+
+    @Test public void turnDragZeroTurnsItOff() {
+        noSpeedSources();
+        t.turnDrag = 0;
+        t.mouseRollSens = 0;
+        in.mouseDx = 90f / t.mouseYawSens;
+        run(3);
+        assertEquals(t.spawnSpeed, m.speed, 0.05f);
+    }
+
+    @Test public void aHeldSlideAtFullThrustSettlesSlower() {
+        in.thrust = true;
+        in.tail = 1;
+        run(15);
+        assertTrue("predicted ~180 m/s, got " + m.speed, m.speed > 160f && m.speed < 195f);
     }
 
     // --- Glide (vanilla elytra, liftScale 1 / follow3d false) ---------------------
@@ -367,7 +414,7 @@ public class FlightModelTest {
 
     @Test public void vanillaHorizontalVelocityFollowsTheNose() {
         vanilla();
-        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.turnDrag = 0;
         // Vanilla blends the velocity vector toward the heading, so a small offset keeps
         // nearly all its speed and a 90 degree slide loses a lot of it.
         m.vel.set(40 * (float) Math.sin(Math.toRadians(15)), 0, -40 * (float) Math.cos(Math.toRadians(15)));
@@ -378,7 +425,7 @@ public class FlightModelTest {
 
         m.reset(t);
         vanilla();
-        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.turnDrag = 0;
         m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
         run(2);
         assertTrue("path and nose should line up, slip " + m.slipDeg, m.slipDeg < 20f);

@@ -30,7 +30,8 @@ public final class FlightModel {
     public boolean onGround, crashed;
 
     public final Vector3 fwd = new Vector3(), up = new Vector3(), right = new Vector3();
-    private final Vector3 tmp = new Vector3(), nose = new Vector3();
+    private final Vector3 tmp = new Vector3(), nose = new Vector3(), dir0 = new Vector3(), cross = new Vector3();
+    private float turnAccum;        // radians the path turned this step (gravity excluded), for turn drag
     private final Quaternion q = new Quaternion();
 
     public void reset(Tunables t) {
@@ -61,9 +62,12 @@ public final class FlightModel {
 
     public void step(BoardInput in, Tunables t, float dt) {
         updateAxes();
+        turnAccum = 0;
         rotate(in, t, dt);
         bankAndRight(t, dt);
         glide(t, dt);
+        // Turn drag: speed lost for how far the path turned this step (like a wing's induced drag).
+        if (t.turnDrag > 0 && turnAccum > 0) vel.scl((float) Math.exp(-t.turnDrag * turnAccum));
 
         float h = (float) Math.exp(-t.dragH * dt);
         vel.x *= h;
@@ -106,6 +110,7 @@ public final class FlightModel {
             q.setFromAxisRad(Vector3.Y, -mouseYawVel * up.y * dt);   // negative = nose right
             rot.mulLeft(q);
             rot.nor();
+            countRotation(Vector3.Y, mouseYawVel * up.y * dt);
             vel.mul(q);   // a coordinated turn: the path turns with the nose, so it creates no slip
             updateAxes();
         }
@@ -146,6 +151,24 @@ public final class FlightModel {
         pos.set(fwd).scl(-arm).add(nose);
     }
 
+    /** Adds the angle a rotation of `angle` about unit `axis` turns the velocity's direction through. */
+    private void countRotation(Vector3 axis, float angle) {
+        float s = vel.len();
+        if (s < 1e-3f) return;
+        turnAccum += Math.abs(angle) * cross.set(vel).scl(1f / s).crs(axis).len();
+    }
+
+    /** Angle, radians, between the velocity's direction now and unit direction `before`. */
+    private float angleTo(Vector3 before) {
+        float s = vel.len();
+        if (s < 1e-3f) return 0f;
+        // atan2 of |cross| and dot stays accurate for the tiny angles of one step (acos does not).
+        cross.set(vel).scl(1f / s);
+        float dot = before.dot(cross);
+        float sin = cross.crs(before).len();
+        return (float) Math.atan2(sin, dot);
+    }
+
     /** sin of the slip in the board's yaw plane, + = nose right of the path. */
     public float sinYawSlip() {
         float s = vel.len();
@@ -175,6 +198,7 @@ public final class FlightModel {
             // coordinated: the path turns with the nose, so they create no slip.
             q.setFromAxisRad(Vector3.Y, -k * cosP * MathUtils.sin(r) * dt);
             rot.mulLeft(q);
+            countRotation(Vector3.Y, k * cosP * MathUtils.sin(r) * dt);
             vel.mul(q);
             tmp.set(fwd).crs(Vector3.Y);                         // horizontal right
             if (tmp.len2() > 1e-6f) {
@@ -182,6 +206,7 @@ public final class FlightModel {
                 // A positive angle about the horizontal right raises the nose; banking lowers it.
                 q.setFromAxisRad(tmp, -k * cosP * (1f - MathUtils.cos(r)) * dt);
                 rot.mulLeft(q);
+                countRotation(tmp, k * cosP * (1f - MathUtils.cos(r)) * dt);
                 vel.mul(q);
             }
             rot.nor();
@@ -232,6 +257,7 @@ public final class FlightModel {
                 // sideways at sideGrip (scaling with speed, like the side force of a slipping
                 // board), up/down at headingFollow. Speed is kept: the path turns, it is not braked.
                 tmp.set(vel).scl(1f / s);
+                dir0.set(tmp);
                 float vf = tmp.dot(fwd), vr = tmp.dot(right), vu = tmp.dot(up);
                 if (vf > 0.05f) {
                     vr *= (float) Math.exp(-t.sideGrip * (s / 100f) * grip * dt);
@@ -245,6 +271,7 @@ public final class FlightModel {
                     if (tmp.len2() < 1e-6f) tmp.set(fwd);
                     vel.set(tmp.nor()).scl(s);
                 }
+                turnAccum += angleTo(dir0);
             }
         }
 
@@ -270,8 +297,11 @@ public final class FlightModel {
             // Vanilla: horizontal velocity blends toward the heading at the old horizontal speed.
             float lx = fwd.x / horizLook, lz = fwd.z / horizLook;
             float k = 1f - (float) Math.exp(-t.headingFollow * dt);
+            float sv = vel.len();
+            if (sv > 1e-3f) dir0.set(vel).scl(1f / sv);
             vel.x += (lx * horizSpeed - vel.x) * k;
             vel.z += (lz * horizSpeed - vel.z) * k;
+            if (sv > 1e-3f) turnAccum += angleTo(dir0);
         }
     }
 

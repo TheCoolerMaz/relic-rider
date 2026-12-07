@@ -61,6 +61,11 @@ per-second metres (see `Tunables.java`).
   30 m/s 60 deg (slow boards can spin out). Release: under 1 deg slip in 0.2 s at 200 m/s, 0.5 s
   at 100. Mouse yaw and banking turns are coordinated (they turn the path with the nose), so only
   A/D slide. Camera leans toward the travel (`camTravelBlend` 0.6); HUD shows slip.
+- **Turn drag (since round 15):** every turn of the path costs speed: speed x e^(-`turnDrag` x
+  radians turned), counted from coordinated mouse-yaw and banking turns and from the path
+  catching the nose (pitch, A/D slip); gravity's bending is not counted. `turnDrag` 0.25: a 90 deg
+  turn sheds ~32%, a 30 deg pull-up at 200 m/s ~25 m/s. Measured at full thrust: held A/D slide
+  settles at 182 m/s, held 45 deg bank holding height at 149 m/s (straight: 209).
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -94,6 +99,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | followFullSpeed (m/s) | 30 | ours; grip fades with speed^2 below it |
 | glideLift / sinkToSpeed / climbCost / climbGain | 0.75 / 2 / 0.8 / 3.2 | vanilla; only act with liftScale > 0 |
 | dragH / dragV | 0.1 / 0.1 | vanilla 0.2 / 0.4 (x0.99 / x0.98 per tick) |
+| turnDrag | 0.25 | round 15; 0 = turns cost no speed |
 | maxThrust (m/s) | 240 | mod default 40, mod slider 2–200 (past it since round 7) |
 | thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
 | bankingStrength | 34.5 | mod default 20, slider 0–100 |
@@ -200,7 +206,12 @@ the centre and its nose 11.8 deg, so the deck drew as a stripe rising 5.6 deg to
 vanishing point. Predicted 1.2 deg at 0.4 m up, 7 m back; camera moved there, and the
 before/after frames show a level sliver instead of a climbing trapezoid.
 
-**Round 15:** TODO
+**Round 15 (2026-12-06, the designer):** speed should drop in turns (banking + pitching adding
+friction). Added turn drag. Predicted vs measured: 90 deg turn keeps 67.5% (exact); 30 deg pull-up
+at 200 m/s ~26 vs 25 m/s lost; held slide ~180 vs 182 m/s; held 45 deg bank ~170 vs 149 m/s (holding
+height while banked turns the path more than estimated); 2 s 60 deg bank at 200 m/s lost 80.
+
+**Round 16:** TODO
 
 ## Decision
 
