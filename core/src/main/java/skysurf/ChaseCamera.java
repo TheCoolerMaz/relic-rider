@@ -38,7 +38,9 @@ public final class ChaseCamera {
             smoothFwd.lerp(fwd, k).nor();
             smoothUp.lerp(upTarget, k).nor();
         }
-        smoothPos.set(smoothFwd).scl(-t.camDistance).add(boardPos).add(0, t.camHeight, 0);
+        // Behind and "above" in the camera's own frame, so with camLevelPull 0 the view is
+        // locked to the board through rolls and loops, like the mod's camera.
+        smoothPos.set(smoothFwd).scl(-t.camDistance).add(boardPos).mulAdd(smoothUp, t.camHeight);
         if (smoothPos.y < 0.8f) smoothPos.y = 0.8f;
 
         look.set(fwd).scl(t.lookAhead).add(boardPos);

@@ -8,8 +8,9 @@ import com.badlogic.gdx.math.Vector3;
  * The flying surfboard. Local axes: nose = -Z, deck normal = +Y, right rail = +X.
  * Plain maths only (no Gdx.* calls) so it runs in unit tests.
  *
- * Glide follows vanilla Minecraft's elytra rules; thrust, banking and righting follow
- * Do a Barrel Roll. See Tunables for the unit conversions.
+ * Thrust, banking and righting follow Do a Barrel Roll. By default the board flies where it
+ * points (velocity turns toward the nose in 3D, no lift); with liftScale 1 and follow3d off it
+ * glides by vanilla Minecraft's elytra rules instead. See Tunables for the unit conversions.
  */
 public final class FlightModel {
     public static final float GROUND_CLEARANCE = 0.3f;
@@ -132,35 +133,55 @@ public final class FlightModel {
         }
     }
 
-    /** Vanilla elytra gliding, per second instead of per tick. */
+    /** Gravity, vanilla elytra lift (scaled by liftScale), and the velocity following the nose. */
     private void glide(Tunables t, float dt) {
         float pitch = pitchAngle();
         float cos2 = MathUtils.cos(pitch);
         cos2 *= cos2;
         float horizLook = (float) Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
         float horizSpeed = (float) Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+        float lift = t.liftScale;
 
-        // Gravity, partly cancelled the flatter the board flies.
-        vel.y += t.gravity * (-1f + cos2 * t.glideLift) * dt;
+        // Gravity, partly cancelled the flatter the board flies (vanilla lift).
+        vel.y += t.gravity * (-1f + cos2 * t.glideLift * lift) * dt;
 
-        if (horizLook > 1e-4f) {
+        if (t.follow3d) {
+            // Point and fly: the velocity's direction turns toward the nose, keeping its speed,
+            // so turns cost nothing and only gravity, drag and thrust change the speed.
+            float s = vel.len();
+            if (s > 1e-3f) {
+                // Needs airflow: grip fades with the square of speed below followFullSpeed, so a
+                // slow board drops until it has built speed, then pulls out.
+                float grip = t.followFullSpeed > 0 ? Math.min(1f, s / t.followFullSpeed) : 1f;
+                grip *= grip;
+                float k = 1f - (float) Math.exp(-t.headingFollow * grip * dt);
+                tmp.set(vel).scl(1f / s).lerp(fwd, k);
+                if (tmp.len2() < 1e-6f) tmp.set(fwd);
+                vel.set(tmp.nor()).scl(s);
+            }
+        }
+
+        if (horizLook > 1e-4f && lift > 0) {
             float lx = fwd.x / horizLook, lz = fwd.z / horizLook;   // horizontal heading
 
             // Falling: some of the sink speed becomes forward speed.
             if (vel.y < 0) {
-                float lift = -vel.y * (1f - (float) Math.exp(-t.sinkToSpeed * cos2 * dt));
-                vel.y += lift;
-                vel.x += lx * lift;
-                vel.z += lz * lift;
+                float gain = -vel.y * (1f - (float) Math.exp(-t.sinkToSpeed * lift * cos2 * dt));
+                vel.y += gain;
+                vel.x += lx * gain;
+                vel.z += lz * gain;
             }
             // Nose up: horizontal speed is spent to climb, at a 3.2x exchange.
             if (pitch > 0) {
-                float climb = horizSpeed * MathUtils.sin(pitch) * t.climbCost * dt;
+                float climb = horizSpeed * MathUtils.sin(pitch) * t.climbCost * lift * dt;
                 vel.y += climb * t.climbGain;
                 vel.x -= lx * climb;
                 vel.z -= lz * climb;
             }
-            // Horizontal velocity swings toward the heading, keeping its speed.
+        }
+        if (!t.follow3d && horizLook > 1e-4f) {
+            // Vanilla: horizontal velocity blends toward the heading at the old horizontal speed.
+            float lx = fwd.x / horizLook, lz = fwd.z / horizLook;
             float k = 1f - (float) Math.exp(-t.headingFollow * dt);
             vel.x += (lx * horizSpeed - vel.x) * k;
             vel.z += (lz * horizSpeed - vel.z) * k;

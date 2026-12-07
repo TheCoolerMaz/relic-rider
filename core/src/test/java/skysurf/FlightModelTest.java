@@ -35,6 +35,11 @@ public class FlightModelTest {
         m.vel.setZero();
     }
 
+    /** The round-2 vanilla elytra glide setup. */
+    void vanilla() {
+        t.liftScale = 1; t.follow3d = false; t.gravity = 32; t.headingFollow = 2.1f; t.dragH = 0.2f; t.dragV = 0.4f;
+    }
+
     void pitchTo(float deg) {
         m.rot.setFromAxis(Vector3.X, deg);   // + = nose up (nose is -Z)
         m.updateAxes();
@@ -152,9 +157,61 @@ public class FlightModelTest {
         assertEquals(30f, m.rollDeg, 0.5f);
     }
 
-    // --- Glide (vanilla elytra) --------------------------------------------------
+    // --- Point and thrust (default) ----------------------------------------------
+
+    @Test public void lookingUpWithThrustClimbs() {
+        in.thrust = true;
+        in.mouseDy = 30f / t.mousePitchSens;
+        run(3);
+        assertTrue("climb rate " + m.vel.y, m.vel.y > 15f);
+        float offNose = (float) Math.toDegrees(Math.acos(Math.min(1f, m.fwd.dot(new Vector3(m.vel).nor()))));
+        assertTrue("velocity should be near the nose, off by " + offNose, offNose < 10f);
+    }
+
+    @Test public void levelThrustHoldsRoughlyLevel() {
+        in.thrust = true;
+        run(10);
+        assertTrue("altitude change " + (m.pos.y - t.spawnAltitude), Math.abs(m.pos.y - t.spawnAltitude) < 25f);
+        assertTrue("speed " + m.speed, m.speed > 55f);
+    }
+
+    @Test public void turningKeepsSpeed() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
+        run(2);
+        assertTrue("velocity should swing to the nose, vel=" + m.vel, -m.vel.z > 39f);
+        assertEquals(40f, m.speed, 0.1f);
+    }
+
+    @Test public void coastingWithoutThrustSlowsAndSinks() {
+        // No lift: only the velocity following the nose holds a fast board up, so coasting
+        // level it bleeds speed and sinks more and more.
+        run(4);
+        float sinkEarly = m.vel.y;
+        run(8);
+        assertTrue("speed " + m.speed, m.speed < t.spawnSpeed * 0.6f);
+        assertTrue("sink should grow as it slows: " + sinkEarly + " then " + m.vel.y, m.vel.y < sinkEarly - 1f);
+    }
+
+    @Test public void slowBoardStallsAndDrops() {
+        m.vel.set(0, 0, -5);
+        run(1);
+        assertTrue("a slow board should drop, climb " + m.vel.y, m.vel.y < -8f);
+        run(5);
+        assertTrue("then pull out into forward flight, vel " + m.vel, -m.vel.z > 15f);
+    }
+
+    @Test public void divingWithoutThrustGainsSpeed() {
+        pitchTo(-45);
+        m.vel.set(0, -30 * 0.7071f, -30 * 0.7071f);
+        run(3);
+        assertTrue("speed " + m.speed, m.speed > 45f);
+    }
+
+    // --- Glide (vanilla elytra, liftScale 1 / follow3d false) ---------------------
 
     @Test public void levelGlideSinksFarSlowerThanFreeFall() {
+        vanilla();
         t.maxThrust = 0;
         run(3);
         float drop = t.spawnAltitude - m.pos.y;
@@ -164,11 +221,13 @@ public class FlightModelTest {
     }
 
     @Test public void divingTradesHeightForSpeed() {
+        vanilla();
         pitchTo(-45);
         m.vel.set(0, 0, -30);
         run(3);
         assertTrue("45 deg dive, speed " + m.speed, m.speed > 40f);
         m.reset(t);
+        vanilla();
         pitchTo(-75);
         m.vel.set(0, 0, -30);
         run(3);
@@ -176,6 +235,7 @@ public class FlightModelTest {
     }
 
     @Test public void nosingUpTradesSpeedForClimb() {
+        vanilla();
         m.vel.set(0, 0, -60);
         pitchTo(30);
         run(1);
@@ -183,7 +243,8 @@ public class FlightModelTest {
         assertTrue("horizontal speed spent, " + horizSpeed(), horizSpeed() < 50f);
     }
 
-    @Test public void horizontalVelocityFollowsTheNoseAndKeepsItsSpeed() {
+    @Test public void vanillaHorizontalVelocityFollowsTheNose() {
+        vanilla();
         t.gravity = 0; t.dragH = 0; t.dragV = 0;
         // Vanilla blends the velocity vector toward the heading, so a small offset keeps
         // nearly all its speed and a 90 degree slide loses a lot of it.
@@ -193,6 +254,8 @@ public class FlightModelTest {
         assertEquals(40f, horizSpeed(), 1f);
 
         m.reset(t);
+        vanilla();
+        t.gravity = 0; t.dragH = 0; t.dragV = 0;
         m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
         run(2);
         assertTrue("velocity should swing to the nose, vel=" + m.vel, -m.vel.z > 15f && Math.abs(m.vel.x) < 2f);

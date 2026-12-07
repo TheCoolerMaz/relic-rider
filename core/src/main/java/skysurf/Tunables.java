@@ -10,15 +10,23 @@ package skysurf;
  * multiplier m becomes the rate -ln(m) * 20 per second.
  */
 public final class Tunables {
-    // Glide (vanilla elytra)
-    public float gravity = 32f;          // 0.08 blocks/tick^2
+    // Flight mode. Default "point and thrust": no lift, the velocity turns toward wherever the
+    // nose points (3D), gravity is gentle, so looking up with W climbs and diving speeds you up.
+    // Round-2 vanilla elytra glide: liftScale 1, follow3d false, gravity 32, headingFollow 2.1, dragH 0.2, dragV 0.4.
+    public float liftScale = 0f;         // multiplies the vanilla glide terms below (glideLift, sinkToSpeed, climb)
+    public boolean follow3d = true;      // true: velocity turns toward the nose in 3D, keeping its speed;
+                                         // false: vanilla, horizontal velocity blends toward the heading
+    public float gravity = 14f;          // vanilla elytra uses 32 (0.08 blocks/tick^2)
+
+    // Glide (vanilla elytra), scaled by liftScale
     public float glideLift = 0.75f;      // fraction of gravity cancelled when level (scaled by cos^2 pitch)
     public float sinkToSpeed = 2f;       // 1/s; sink speed turned into forward speed (0.1 per tick)
     public float climbCost = 0.8f;       // 1/s; horizontal speed spent climbing (0.04 per tick)
     public float climbGain = 3.2f;       // vertical speed gained per unit of horizontal speed spent
-    public float headingFollow = 2.1f;   // 1/s; horizontal velocity swings toward the nose (10% per tick)
-    public float dragH = 0.2f;           // 1/s; horizontal drag (x0.99 per tick)
-    public float dragV = 0.4f;           // 1/s; vertical drag (x0.98 per tick)
+    public float headingFollow = 8f;     // 1/s; how fast the velocity turns toward the nose (vanilla: 2.1, horizontal only)
+    public float followFullSpeed = 30f;  // m/s; below this the velocity follows the nose less (with speed^2, follow3d), so a slow board drops
+    public float dragH = 0.1f;           // 1/s; horizontal drag (vanilla x0.99 per tick = 0.2)
+    public float dragV = 0.1f;           // 1/s; vertical drag (vanilla x0.98 per tick = 0.4)
 
     // Thrust (Do a Barrel Roll): accel * (1 - speed / maxThrust) along the nose while W is held
     public float maxThrust = 80f;        // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200)
@@ -45,8 +53,8 @@ public final class Tunables {
     // Chase camera
     public float camDistance = 6f;
     public float camHeight = 2f;
-    public float camRate = 8f;           // 1/s exponential follow rate
-    public float camLevelPull = 1f;      // 0 = camera rolls fully with the board; higher keeps the horizon flatter when upright
+    public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod
+    public float camLevelPull = 0f;      // 0 = camera rolls fully with the board, as in the mod; higher keeps the horizon flatter when upright
     public float lookAhead = 4f;
     public float fovBase = 70f;
     public float fovSpeedGain = 0.35f;   // extra degrees per m/s
