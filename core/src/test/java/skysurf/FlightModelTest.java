@@ -14,6 +14,7 @@ public class FlightModelTest {
 
     @Before public void setUp() {
         t = new Tunables();
+        t.planetRadius = 0;   // these tests are for the flat world; globe tests set their own
         m = new FlightModel();
         m.reset(t);
         in = new BoardInput();
@@ -455,6 +456,68 @@ public class FlightModelTest {
         run(20);
         assertTrue("cruise speed " + m.speed, m.speed > 55f);
         assertFalse(m.crashed);
+    }
+
+    // --- Globe -------------------------------------------------------------------
+
+    void globe() { t.planetRadius = 5000; m.reset(t); }
+
+    @Test public void globeGravityPointsAtTheCentre() {
+        globe();
+        t.sagCancel = 0; t.headingFollow = 0; t.sideGrip = 0; t.bankingStrength = 0;   // pure gravity
+        // Hover still, a quarter of the way round (on the +X side of the planet).
+        Vector3 dir = new Vector3(1, 0, 0);
+        m.planet.pointAbove(dir, 100, m.pos);
+        m.vel.setZero();
+        run(1);
+        Vector3 toCentre = new Vector3(m.planet.centre).sub(m.pos).nor();
+        assertTrue("falling toward the centre, vel=" + m.vel, new Vector3(m.vel).nor().dot(toCentre) > 0.999f);
+    }
+
+    @Test public void globeLevelFlightFollowsTheCurve() {
+        globe();
+        in.thrust = true;
+        float minAlt = Float.MAX_VALUE, maxAlt = -Float.MAX_VALUE;
+        Vector3 start = new Vector3(m.pos);
+        for (int i = 0; i < 60 * 60; i++) {
+            m.step(in, t, DT);
+            if (i > 120) { minAlt = Math.min(minAlt, m.altitude); maxAlt = Math.max(maxAlt, m.altitude); }
+        }
+        float arc = (float) (t.planetRadius * Math.acos(new Vector3(start).sub(m.planet.centre).nor()
+                .dot(new Vector3(m.pos).sub(m.planet.centre).nor())));
+        assertTrue("altitude held within +-5 m of 80, got " + minAlt + ".." + maxAlt, minAlt > 75f && maxAlt < 85f);
+        assertTrue("covered over 12 km of arc in a minute (straight-line chord can't tell), arc " + arc, arc > 12000f || m.pos.dst(start) > 9000f);
+        assertFalse(m.crashed);
+    }
+
+    @Test public void globeWithoutCurveFollowingClimbsAway() {
+        globe();
+        t.followCurve = false;
+        in.thrust = true;
+        run(20);
+        assertTrue("straight flight leaves the curving ground, altitude " + m.altitude, m.altitude > 280f);
+    }
+
+    @Test public void globePitchAndRollAreRelativeToLocalUp() {
+        globe();
+        // Level on the +X side: local up is +X there, so turn the board's up (Y) onto X.
+        m.planet.pointAbove(new Vector3(1, 0, 0), 100, m.pos);
+        m.rot.setFromCross(Vector3.Y, Vector3.X);
+        m.vel.set(0, 0, -50).mul(m.rot);
+        in.clear();
+        m.step(in, t, DT);
+        assertEquals(0f, m.pitchDeg, 0.5f);
+        assertEquals(0f, m.rollDeg, 0.5f);
+        assertEquals(100f, m.altitude, 1f);
+    }
+
+    @Test public void globeHardLandingCrashesAnywhere() {
+        globe();
+        Vector3 dir = new Vector3(0, 0, 1);   // a quarter of the way round, on the +Z side
+        m.planet.pointAbove(dir, 0.5f, m.pos);
+        m.vel.set(dir).scl(-25);
+        run(0.1f);
+        assertTrue(m.crashed);
     }
 
     // --- Ground ------------------------------------------------------------------

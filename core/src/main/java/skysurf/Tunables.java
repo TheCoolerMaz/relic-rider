@@ -10,6 +10,11 @@ package skysurf;
  * multiplier m becomes the rate -ln(m) * 20 per second.
  */
 public final class Tunables {
+    // World shape. planetRadius 0 = the infinite flat plane; > 0 = a globe of that radius (metres),
+    // spawn at its north pole, gravity toward its centre.
+    public float planetRadius = 5000f;
+    public boolean followCurve = true;   // globe: level flight follows the curve (off: straight flight climbs away)
+
     // Flight mode. Default "point and thrust": no lift, the velocity turns toward wherever the
     // nose points (3D), gravity is gentle, so looking up with W climbs and diving speeds you up.
     // Round-2 vanilla elytra glide: liftScale 1, follow3d false, gravity 32, headingFollow 2.1, dragH 0.2, dragV 0.4.

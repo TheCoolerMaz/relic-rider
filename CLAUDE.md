@@ -26,3 +26,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   ~13 deg, path turns ~40 deg/s, straight within ~0.5 s of release") and name the force that
   limits it (airflow alignment, grip, drag). Show the designer for a new mechanic, then make the
   numbers tests. Round 12 built a tail push with nothing limiting it and it spun out at 100 m/s.
+- World shape: `planetRadius` 0 = flat plane, > 0 = globe (centre (0, -R, 0), spawn at the north
+  pole). Never use world +Y as up in the flight model, camera or world: use `Planet.upAt` /
+  `FlightModel.localUp`. Small per-step rotations must be built with atan2(|cross|, dot), not
+  acos or `Quaternion.setFromCross` (float acos near 1 made the globe's pitch wander).

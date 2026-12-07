@@ -1,4 +1,6 @@
 {
+  "planetRadius": 5000.0,
+  "followCurve": true,
   "liftScale": 0.0,
   "follow3d": true,
   "gravity": 14.0,

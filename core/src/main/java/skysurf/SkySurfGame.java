@@ -33,7 +33,6 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Json;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -65,8 +64,12 @@ public final class SkySurfGame extends ApplicationAdapter {
     private ModelBatch modelBatch;
     private Environment env;
     private ChaseCamera chase;
-    private final Array<Model> models = new Array<>();
-    private final Array<ModelInstance> scenery = new Array<>();
+    private final Array<Model> models = new Array<>();        // board and shadow
+    private final Array<Model> worldModels = new Array<>();   // ground and scenery, rebuilt with the planet
+    private final Array<ModelInstance> scenery = new Array<>(), visible = new Array<>();
+    private final Array<Vector3> sceneryCentres = new Array<>();
+    private float builtRadius = -1f;
+    private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3();
     private ModelInstance ground, boardInst, shadow;
     private Texture checker;
     private SpriteBatch batch;
@@ -81,7 +84,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (s != null && !s.isEmpty()) script = new ScriptedInput(s);
 
         reloadTunables();
-        world = new SkyWorld(7L);
         board.reset(tunables);
         snapshot();
 
@@ -92,6 +94,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         env.add(new DirectionalLight().set(0.75f, 0.75f, 0.7f, -0.4f, -1f, -0.3f));
         chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         buildModels();
+        buildWorld();
 
         batch = new SpriteBatch();
         font = new BitmapFont();
@@ -120,7 +123,13 @@ public final class SkySurfGame extends ApplicationAdapter {
             Json json = new Json();
             json.setIgnoreUnknownFields(true);
             tunables = json.fromJson(Tunables.class, f);
+            String planetOverride = System.getProperty("skysurf.planetRadius");   // capture runs: -Pplanet=<radius>
+            if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             flash("tunables reloaded");
+            if (builtRadius >= 0 && tunables.planetRadius != builtRadius) {   // flat <-> globe, or a new size
+                buildWorld();
+                resetBoard(tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world");
+            }
         } catch (Exception e) {
             flash("tunables.json error: " + e.getMessage());
             Gdx.app.error("SkySurf", "tunables", e);
@@ -144,50 +153,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         checker.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         checker.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
         checker.setAnisotropicFilter(8f);
-        // A grid, not one quad: DefaultShader fogs per vertex, so a 4-corner plane would be
-        // fully fogged everywhere. UVs are in tiles so the texture lines up across cells.
-        float g = 2000f, cell = 50f;
-        mb.begin();
-        MeshPartBuilder gp = mb.part("ground", GL20.GL_TRIANGLES, pn | Usage.TextureCoordinates,
-                new Material(TextureAttribute.createDiffuse(checker), noCull));
-        for (float x = -g; x < g; x += cell) {
-            for (float z = -g; z < g; z += cell) {
-                gp.setUVRange(x / TILE, (z + cell) / TILE, (x + cell) / TILE, z / TILE);
-                gp.rect(x, 0, z + cell, x + cell, 0, z + cell, x + cell, 0, z, x, 0, z, 0, 1, 0);
-            }
-        }
-        Model groundModel = mb.end();
-        models.add(groundModel);
-        ground = new ModelInstance(groundModel);
-
-        // Pillars: one unit box, scaled per instance, slightly varied in colour.
-        Model box = mb.createBox(1, 1, 1, new Material(ColorAttribute.createDiffuse(Color.WHITE)), pn);
-        models.add(box);
-        Vector3 c = new Vector3(), d = new Vector3();
-        int i = 0;
-        for (BoundingBox b : world.pillars) {
-            ModelInstance inst = new ModelInstance(box);
-            b.getCenter(c); b.getDimensions(d);
-            inst.transform.setToTranslation(c).scale(d.x, d.y, d.z);
-            float v = 0.55f + 0.15f * MathUtils.sin(i++ * 2.39f);
-            inst.materials.get(0).set(ColorAttribute.createDiffuse(v, v * 0.95f, v * 1.05f, 1f));
-            scenery.add(inst);
-        }
-
-        // Rings: flat annuli, visible from both sides.
-        mb.begin();
-        MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
-                new Material(ColorAttribute.createDiffuse(1f, 0.55f, 0.15f, 1f), noCull));
-        EllipseShapeBuilder.build(rp, SkyWorld.RING_OUTER * 2, SkyWorld.RING_OUTER * 2,
-                SkyWorld.RING_INNER * 2, SkyWorld.RING_INNER * 2, 40, Vector3.Zero, Vector3.Z);
-        Model ring = mb.end();
-        models.add(ring);
-        for (Matrix4 m : world.rings) {
-            ModelInstance inst = new ModelInstance(ring);
-            inst.transform.set(m);
-            scenery.add(inst);
-        }
-
         // Board: deck, red nose, fin, and a capsule rider.
         mb.begin();
         MeshPartBuilder deck = mb.part("deck", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.95f, 0.95f, 0.9f, 1f)));
@@ -204,13 +169,122 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
-        MeshPartBuilder sp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
+        MeshPartBuilder shp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
                 ColorAttribute.createDiffuse(Color.BLACK), new BlendingAttribute(0.4f),
                 new DepthTestAttribute(GL20.GL_LEQUAL, false), noCull));
-        EllipseShapeBuilder.build(sp, 1.26f, 2.64f, 24, Vector3.Zero, Vector3.Y);
+        EllipseShapeBuilder.build(shp, 1.26f, 2.64f, 24, Vector3.Zero, Vector3.Y);
         Model shadowModel = mb.end();
         models.add(shadowModel);
         shadow = new ModelInstance(shadowModel);
+    }
+
+    /** Ground and scenery for the current planetRadius: the flat plane, or a globe. */
+    private void buildWorld() {
+        for (Model m : worldModels) m.dispose();
+        worldModels.clear();
+        scenery.clear();
+        sceneryCentres.clear();
+        builtRadius = tunables.planetRadius;
+        Planet planet = new Planet().set(builtRadius);
+        world = new SkyWorld(7L, planet);
+
+        ModelBuilder mb = new ModelBuilder();
+        long pn = Usage.Position | Usage.Normal;
+        IntAttribute noCull = IntAttribute.createCullFace(GL20.GL_NONE);
+        Material groundMat = new Material(TextureAttribute.createDiffuse(checker), noCull);
+        Model groundModel = planet.isGlobe() ? buildPlanetMesh(mb, planet, groundMat, pn | Usage.TextureCoordinates)
+                : buildFlatGround(mb, groundMat, pn | Usage.TextureCoordinates);
+        worldModels.add(groundModel);
+        ground = new ModelInstance(groundModel);
+
+        // Pillars: one unit box, placed and scaled per instance, slightly varied in colour.
+        Model box = mb.createBox(1, 1, 1, new Material(ColorAttribute.createDiffuse(Color.WHITE)), pn);
+        worldModels.add(box);
+        int i = 0;
+        for (SkyWorld.Pillar p : world.pillars) {
+            ModelInstance inst = new ModelInstance(box);
+            p.transform(inst.transform);
+            float v = 0.55f + 0.15f * MathUtils.sin(i++ * 2.39f);
+            inst.materials.get(0).set(ColorAttribute.createDiffuse(v, v * 0.95f, v * 1.05f, 1f));
+            scenery.add(inst);
+            sceneryCentres.add(new Vector3(p.base));
+        }
+
+        // Rings: flat annuli, visible from both sides.
+        mb.begin();
+        MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
+                new Material(ColorAttribute.createDiffuse(1f, 0.55f, 0.15f, 1f), noCull));
+        EllipseShapeBuilder.build(rp, SkyWorld.RING_OUTER * 2, SkyWorld.RING_OUTER * 2,
+                SkyWorld.RING_INNER * 2, SkyWorld.RING_INNER * 2, 40, Vector3.Zero, Vector3.Z);
+        Model ring = mb.end();
+        worldModels.add(ring);
+        for (Matrix4 m : world.rings) {
+            ModelInstance inst = new ModelInstance(ring);
+            inst.transform.set(m);
+            scenery.add(inst);
+            sceneryCentres.add(m.getTranslation(new Vector3()));
+        }
+
+        // The globe's horizon hides the far side, so the view can reach much further than the
+        // flat world's fogged 1.6 km.
+        chase.cam.far = planet.isGlobe() ? 30000f : 1600f;
+        Gdx.app.log("SkySurf", (planet.isGlobe() ? "globe r=" + (int) builtRadius : "flat") + ": "
+                + world.pillars.size + " pillars, " + world.rings.size + " rings");
+    }
+
+    // A grid, not one quad: DefaultShader fogs per vertex, so a 4-corner plane would be fully
+    // fogged everywhere. UVs are in tiles so the texture lines up across cells. Re-centred under
+    // the board in whole tiles each frame so it never ends.
+    private Model buildFlatGround(ModelBuilder mb, Material mat, long attrs) {
+        float g = 2000f, cell = 50f;
+        mb.begin();
+        MeshPartBuilder gp = mb.part("ground", GL20.GL_TRIANGLES, attrs, mat);
+        for (float x = -g; x < g; x += cell) {
+            for (float z = -g; z < g; z += cell) {
+                gp.setUVRange(x / TILE, (z + cell) / TILE, (x + cell) / TILE, z / TILE);
+                gp.rect(x, 0, z + cell, x + cell, 0, z + cell, x + cell, 0, z, x, 0, z, 0, 1, 0);
+            }
+        }
+        return mb.end();
+    }
+
+    /**
+     * A cube-sphere: each cube face is a 128 x 128 grid pushed out onto the sphere (cells ~60 m
+     * on a 5 km planet, so the facets sit within ~0.1 m of the true surface). Each face is split
+     * into 2 x 2 parts to stay under the 16-bit vertex limit. UVs per face, in checker tiles.
+     */
+    private Model buildPlanetMesh(ModelBuilder mb, Planet planet, Material mat, long attrs) {
+        final int n = 128, tiles = 2, per = n / tiles;
+        float repeat = planet.radius * MathUtils.PI / 2f / TILE;   // tiles across one face
+        Vector3[][] faces = {
+                {new Vector3(1, 0, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0)},
+                {new Vector3(-1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 1, 0)},
+                {new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1)},
+                {new Vector3(0, -1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, 1)},
+                {new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0)},
+                {new Vector3(0, 0, -1), new Vector3(-1, 0, 0), new Vector3(0, 1, 0)}};
+        MeshPartBuilder.VertexInfo[] v = new MeshPartBuilder.VertexInfo[4];
+        for (int k = 0; k < 4; k++) v[k] = new MeshPartBuilder.VertexInfo();
+        Vector3 dir = new Vector3(), pos = new Vector3();
+        int[][] corner = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        mb.begin();
+        for (int f = 0; f < 6; f++) {
+            Vector3 nrm = faces[f][0], a = faces[f][1], b = faces[f][2];
+            for (int ty = 0; ty < tiles; ty++) for (int tx = 0; tx < tiles; tx++) {
+                MeshPartBuilder part = mb.part("planet" + f + "_" + tx + "_" + ty, GL20.GL_TRIANGLES, attrs, mat);
+                for (int j = 0; j < per; j++) for (int i = 0; i < per; i++) {
+                    for (int k = 0; k < 4; k++) {
+                        int gi = tx * per + i + corner[k][0], gj = ty * per + j + corner[k][1];
+                        float u = 2f * gi / n - 1f, w = 2f * gj / n - 1f;
+                        dir.set(nrm).mulAdd(a, u).mulAdd(b, w).nor();
+                        planet.pointAbove(dir, 0, pos);
+                        v[k].setPos(pos).setNor(dir).setUV((float) gi / n * repeat, (float) gj / n * repeat);
+                    }
+                    part.rect(v[0], v[1], v[2], v[3]);
+                }
+            }
+        }
+        return mb.end();
     }
 
     private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
@@ -258,21 +332,36 @@ public final class SkySurfGame extends ApplicationAdapter {
         drawPos.set(prevPos).lerp(board.pos, alpha);
         drawRot.set(prevRot).slerp(board.rot, alpha);
 
-        chase.update(drawPos, drawRot, board.vel, board.speed, tunables, delta);
+        Planet planet = board.planet;
+        planet.upAt(drawPos, lu);
+        chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) wind.setSpeed(board.speed);
 
         boardInst.transform.set(drawPos, drawRot);
-        shadow.transform.setToTranslation(drawPos.x, 0.05f, drawPos.z)
-                .rotate(Vector3.Y, yawDeg(drawRot));
+        // Shadow on the ground straight below, along local up, facing the board's heading.
+        float alt = planet.altitude(drawPos);
+        sp.set(drawPos).mulAdd(lu, 0.15f - alt);
+        hf.set(0, 0, -1).mul(drawRot);
+        hf.mulAdd(lu, -hf.dot(lu));
+        if (hf.len2() < 1e-6f) hf.set(1, 0, 0).mul(drawRot).crs(lu);
+        sz.set(hf).nor().scl(-1f);
+        sx.set(lu).crs(sz);
+        shadow.transform.set(sx, lu, sz, sp);
         ((BlendingAttribute) shadow.materials.get(0).get(BlendingAttribute.Type)).opacity =
-                0.45f * MathUtils.clamp(1f - drawPos.y / 150f, 0f, 1f);
-        ground.transform.setToTranslation(MathUtils.floor(drawPos.x / TILE) * TILE, 0,
+                0.45f * MathUtils.clamp(1f - alt / 150f, 0f, 1f);
+        if (!planet.isGlobe()) ground.transform.setToTranslation(MathUtils.floor(drawPos.x / TILE) * TILE, 0,
                 MathUtils.floor(drawPos.z / TILE) * TILE);
+
+        // Only draw scenery near the board (the globe has thousands of pillars).
+        visible.clear();
+        float cull = planet.isGlobe() ? 4000f : Float.MAX_VALUE;
+        for (int k = 0; k < scenery.size; k++)
+            if (sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
 
         ScreenUtils.clear(SKY, true);
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);
-        modelBatch.render(scenery, env);
+        modelBatch.render(visible, env);
         modelBatch.render(boardInst, env);
         modelBatch.render(shadow);
         modelBatch.end();
@@ -285,12 +374,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
     }
 
-    private final Vector3 yawTmp = new Vector3();
-    private float yawDeg(Quaternion q) {
-        yawTmp.set(0, 0, -1).mul(q);
-        return MathUtils.atan2(-yawTmp.x, -yawTmp.z) * MathUtils.radDeg;
-    }
-
     private void drawHud(float delta) {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         hudMatrix.setToOrtho2D(0, 0, w, h);
@@ -300,7 +383,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
-                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
+                board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
         font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   R reset   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
@@ -343,6 +426,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (wind != null) wind.dispose();
         modelBatch.dispose();
         for (Model m : models) m.dispose();
+        for (Model m : worldModels) m.dispose();
         checker.dispose();
         batch.dispose();
         font.dispose();

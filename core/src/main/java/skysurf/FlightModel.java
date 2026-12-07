@@ -12,6 +12,10 @@ import com.badlogic.gdx.math.Vector3;
  * points (velocity turns toward the nose in 3D, no lift); with liftScale 1 and follow3d off it
  * glides by vanilla Minecraft's elytra rules instead (checked against the 1.21.10 client's
  * bytecode). See Tunables for the unit conversions.
+ *
+ * "Up" is local: world +Y on the flat world, away from the centre on a globe (planetRadius > 0).
+ * With followCurve the board and its path are turned with local up as it moves, so level flight
+ * follows the planet's curve.
  */
 public final class FlightModel {
     public static final float GROUND_CLEARANCE = 0.3f;
@@ -26,21 +30,28 @@ public final class FlightModel {
     public float tailSpin;          // rad/s about the deck normal from the tail push, + = nose right
 
     // Read-outs for the HUD
-    public float speed, pitchDeg, rollDeg, climbRate, slipDeg;
+    public float speed, pitchDeg, rollDeg, climbRate, slipDeg, altitude;
     public boolean onGround, crashed;
 
     public final Vector3 fwd = new Vector3(), up = new Vector3(), right = new Vector3();
+    /** Away from the ground here: +Y when flat, from the planet's centre on a globe. */
+    public final Vector3 localUp = new Vector3(0, 1, 0);
+    public final Planet planet = new Planet();
+    private final Vector3 newUp = new Vector3(), hr = new Vector3();
     private final Vector3 tmp = new Vector3(), nose = new Vector3(), dir0 = new Vector3(), cross = new Vector3();
     private float turnAccum;        // radians the path turned this step (gravity excluded), for turn drag
     private final Quaternion q = new Quaternion();
 
     public void reset(Tunables t) {
-        pos.set(0, t.spawnAltitude, 0);
+        planet.set(t.planetRadius);
+        pos.set(0, t.spawnAltitude, 0);   // the flat origin, or the globe's north pole
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = mouseYawVel = 0;
         tailSpin = 0;
         crashed = onGround = false;
+        planet.upAt(pos, localUp);
+        altitude = planet.altitude(pos);
         updateAxes();
     }
 
@@ -52,15 +63,17 @@ public final class FlightModel {
 
     /** Roll about the nose relative to upright, radians, + = right rail down. */
     public float rollAngle() {
-        return MathUtils.atan2(-right.y, up.y);
+        return MathUtils.atan2(-right.dot(localUp), up.dot(localUp));
     }
 
     /** Nose angle above the horizon, radians. */
     public float pitchAngle() {
-        return (float) Math.asin(MathUtils.clamp(fwd.y, -1f, 1f));
+        return (float) Math.asin(MathUtils.clamp(fwd.dot(localUp), -1f, 1f));
     }
 
     public void step(BoardInput in, Tunables t, float dt) {
+        planet.set(t.planetRadius);
+        planet.upAt(pos, localUp);
         updateAxes();
         turnAccum = 0;
         rotate(in, t, dt);
@@ -69,16 +82,41 @@ public final class FlightModel {
         // Turn drag: speed lost for how far the path turned this step (like a wing's induced drag).
         if (t.turnDrag > 0 && turnAccum > 0) vel.scl((float) Math.exp(-t.turnDrag * turnAccum));
 
-        float h = (float) Math.exp(-t.dragH * dt);
-        vel.x *= h;
-        vel.z *= h;
-        vel.y *= (float) Math.exp(-t.dragV * dt);
+        // Drag, horizontal and vertical relative to local up.
+        float vy = vel.dot(localUp);
+        float h = (float) Math.exp(-t.dragH * dt), v = (float) Math.exp(-t.dragV * dt);
+        vel.mulAdd(localUp, -vy).scl(h).mulAdd(localUp, vy * v);
         thrust(in, t, dt);   // after drag, as the mod adds it to vanilla's already-dragged velocity
+        float altBefore = planet.altitude(pos), climbBefore = vel.dot(localUp);
         pos.mulAdd(vel, dt);
+
+        // Follow the curve: turn the board and its path with local up as it moves over the globe,
+        // so level stays level (otherwise straight flight climbs away from a curving ground).
+        if (planet.isGlobe()) {
+            planet.upAt(pos, newUp);
+            if (t.followCurve) {
+                // The rotation from old to new up, built with atan2: one step turns ~0.04 deg and
+                // Quaternion.setFromCross's acos of a dot product that close to 1 is badly off in float.
+                float sin = cross.set(localUp).crs(newUp).len();
+                if (sin > 1e-9f) {
+                    float angle = (float) Math.atan2(sin, localUp.dot(newUp));
+                    q.setFromAxisRad(cross.scl(1f / sin), angle);
+                    rot.mulLeft(q);
+                    rot.nor();
+                    vel.mul(q);
+                }
+                // Step along the surface: altitude changes only by the vertical speed, not by the
+                // straight step drifting off the curve.
+                planet.pointAbove(newUp, altBefore + climbBefore * dt, pos);
+            }
+            localUp.set(newUp);
+            updateAxes();
+        }
 
         ground(t, dt);
         speed = vel.len();
-        climbRate = vel.y;
+        climbRate = vel.dot(localUp);
+        altitude = planet.altitude(pos);
         pitchDeg = pitchAngle() * MathUtils.radDeg;
         rollDeg = rollAngle() * MathUtils.radDeg;
         slipDeg = speed > 1f ? (float) Math.toDegrees(Math.acos(MathUtils.clamp(fwd.dot(vel) / speed, -1f, 1f))) : 0f;
@@ -103,14 +141,15 @@ public final class FlightModel {
         rot.nor();
         updateAxes();
 
-        // Mouse X also swings the nose toward the mouse: a flat turn about world up, scaled by
-        // up.y so it goes the way the mouse went on screen upright or inverted, and fades out at
-        // knife edge instead of dragging the nose up or down.
+        // Mouse X also swings the nose toward the mouse: a flat turn about local up, scaled by
+        // how upright the board is so it goes the way the mouse went on screen upright or
+        // inverted, and fades out at knife edge instead of dragging the nose up or down.
         if (mouseYawVel != 0f) {
-            q.setFromAxisRad(Vector3.Y, -mouseYawVel * up.y * dt);   // negative = nose right
+            float upright = up.dot(localUp);
+            q.setFromAxisRad(localUp, -mouseYawVel * upright * dt);   // negative = nose right
             rot.mulLeft(q);
             rot.nor();
-            countRotation(Vector3.Y, mouseYawVel * up.y * dt);
+            countRotation(localUp, mouseYawVel * upright * dt);
             vel.mul(q);   // a coordinated turn: the path turns with the nose, so it creates no slip
             updateAxes();
         }
@@ -196,17 +235,17 @@ public final class FlightModel {
             float k = 1.5f * t.bankingStrength * MathUtils.degRad;
             // Right roll (r > 0) turns right: a negative angle about world up. Banking turns are
             // coordinated: the path turns with the nose, so they create no slip.
-            q.setFromAxisRad(Vector3.Y, -k * cosP * MathUtils.sin(r) * dt);
+            q.setFromAxisRad(localUp, -k * cosP * MathUtils.sin(r) * dt);
             rot.mulLeft(q);
-            countRotation(Vector3.Y, k * cosP * MathUtils.sin(r) * dt);
+            countRotation(localUp, k * cosP * MathUtils.sin(r) * dt);
             vel.mul(q);
-            tmp.set(fwd).crs(Vector3.Y);                         // horizontal right
-            if (tmp.len2() > 1e-6f) {
-                tmp.nor();
+            hr.set(fwd).crs(localUp);                            // horizontal right
+            if (hr.len2() > 1e-6f) {
+                hr.nor();
                 // A positive angle about the horizontal right raises the nose; banking lowers it.
-                q.setFromAxisRad(tmp, -k * cosP * (1f - MathUtils.cos(r)) * dt);
+                q.setFromAxisRad(hr, -k * cosP * (1f - MathUtils.cos(r)) * dt);
                 rot.mulLeft(q);
-                countRotation(tmp, k * cosP * (1f - MathUtils.cos(r)) * dt);
+                countRotation(hr, k * cosP * (1f - MathUtils.cos(r)) * dt);
                 vel.mul(q);
             }
             rot.nor();
@@ -225,16 +264,17 @@ public final class FlightModel {
         float pitch = pitchAngle();
         float cos2 = MathUtils.cos(pitch);
         cos2 *= cos2;
-        float horizLook = (float) Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
-        float horizSpeed = (float) Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+        // Horizontal heading and speed relative to local up.
+        hr.set(fwd).mulAdd(localUp, -fwd.dot(localUp));             // nose projected on the horizon
+        float horizLook = hr.len();
+        float horizSpeed = tmp.set(vel).mulAdd(localUp, -vel.dot(localUp)).len();
         float lift = t.liftScale;
 
         // Gravity, partly cancelled the flatter the board flies (vanilla lift).
-        vel.y += t.gravity * (-1f + cos2 * t.glideLift * lift) * dt;
+        vel.mulAdd(localUp, t.gravity * (-1f + cos2 * t.glideLift * lift) * dt);
 
         if (t.follow3d) {
-            // Point and fly: the velocity's direction turns toward the nose, keeping its speed,
-            // so turns cost nothing and only gravity, drag and thrust change the speed.
+            // Point and fly: the velocity's direction turns toward the nose, keeping its speed.
             float s = vel.len();
             if (s > 1e-3f) {
                 // Needs airflow: grip fades with the square of speed below followFullSpeed, so a
@@ -245,12 +285,10 @@ public final class FlightModel {
                 // sideways pull is cancelled so the path does not sag below the nose.
                 if (t.sagCancel > 0) {
                     tmp.set(vel).scl(1f / s);
-                    float along = -t.gravity * tmp.y;                 // gravity . direction
-                    // perpendicular part = g - dir * along; cancel it: vel -= perp * dt * share
+                    float along = -t.gravity * tmp.dot(localUp);       // gravity . direction
+                    // perpendicular part = g - dir * along, g = -localUp * gravity; cancel it.
                     float share = t.sagCancel * grip * dt;
-                    vel.x -= (0f - tmp.x * along) * share;
-                    vel.y -= (-t.gravity - tmp.y * along) * share;
-                    vel.z -= (0f - tmp.z * along) * share;
+                    vel.mulAdd(localUp, t.gravity * share).mulAdd(tmp, along * share);
                     s = vel.len();
                 }
                 // Slip across the deck (yaw plane) and through it (pitch plane) decay separately:
@@ -276,31 +314,28 @@ public final class FlightModel {
         }
 
         if (horizLook > 1e-4f && lift > 0) {
-            float lx = fwd.x / horizLook, lz = fwd.z / horizLook;   // horizontal heading
-
+            hr.scl(1f / horizLook);                                  // unit horizontal heading
             // Falling: some of the sink speed becomes forward speed.
-            if (vel.y < 0) {
-                float gain = -vel.y * (1f - (float) Math.exp(-t.sinkToSpeed * lift * cos2 * dt));
-                vel.y += gain;
-                vel.x += lx * gain;
-                vel.z += lz * gain;
+            float vy = vel.dot(localUp);
+            if (vy < 0) {
+                float gain = -vy * (1f - (float) Math.exp(-t.sinkToSpeed * lift * cos2 * dt));
+                vel.mulAdd(localUp, gain).mulAdd(hr, gain);
             }
             // Nose up: horizontal speed is spent to climb, at a 3.2x exchange.
             if (pitch > 0) {
                 float climb = horizSpeed * MathUtils.sin(pitch) * t.climbCost * lift * dt;
-                vel.y += climb * t.climbGain;
-                vel.x -= lx * climb;
-                vel.z -= lz * climb;
+                vel.mulAdd(localUp, climb * t.climbGain).mulAdd(hr, -climb);
             }
+            hr.scl(horizLook);                                       // restore for the block below
         }
         if (!t.follow3d && horizLook > 1e-4f) {
             // Vanilla: horizontal velocity blends toward the heading at the old horizontal speed.
-            float lx = fwd.x / horizLook, lz = fwd.z / horizLook;
+            hr.scl(1f / horizLook);
             float k = 1f - (float) Math.exp(-t.headingFollow * dt);
             float sv = vel.len();
             if (sv > 1e-3f) dir0.set(vel).scl(1f / sv);
-            vel.x += (lx * horizSpeed - vel.x) * k;
-            vel.z += (lz * horizSpeed - vel.z) * k;
+            tmp.set(vel).mulAdd(localUp, -vel.dot(localUp));         // current horizontal velocity
+            vel.mulAdd(hr, horizSpeed * k).mulAdd(tmp, -k);
             if (sv > 1e-3f) turnAccum += angleTo(dir0);
         }
     }
@@ -315,13 +350,15 @@ public final class FlightModel {
 
     private void ground(Tunables t, float dt) {
         onGround = false;
-        if (pos.y < GROUND_CLEARANCE) {
-            if (-vel.y > t.crashSpeed) {
+        float alt = planet.altitude(pos);
+        if (alt < GROUND_CLEARANCE) {
+            float vy = vel.dot(localUp);
+            if (-vy > t.crashSpeed) {
                 crashed = true;
             } else {
                 onGround = true;
-                pos.y = GROUND_CLEARANCE;
-                if (vel.y < 0) vel.y = 0;
+                pos.mulAdd(localUp, GROUND_CLEARANCE - alt);
+                if (vy < 0) vel.mulAdd(localUp, -vy);
                 vel.scl((float) Math.exp(-t.groundFriction * dt));
             }
         }

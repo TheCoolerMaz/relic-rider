@@ -12,8 +12,10 @@ Tune while playing: edit `assets/tunables.json`, press F5.
 
 Capture flags (for checking changes without playing):
 - `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits.
+- `-Pplanet=<radius>` overrides `planetRadius` (0 = flat world) for that run without editing
+  `tunables.json`.
 - `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, mx=, my= in px
   per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
 
-Layout: `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
+Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
 `WindAudio` (noise pitched by speed), `SkySurfGame` (fixed step, render, HUD, capture).

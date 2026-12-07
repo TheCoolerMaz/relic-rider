@@ -66,6 +66,12 @@ per-second metres (see `Tunables.java`).
   catching the nose (pitch, A/D slip); gravity's bending is not counted. `turnDrag` 0.25: a 90 deg
   turn sheds ~32%, a 30 deg pull-up at 200 m/s ~25 m/s. Measured at full thrust: held A/D slide
   settles at 182 m/s, held 45 deg bank holding height at 149 m/s (straight: 209).
+- **Globe (since round 16):** `planetRadius` 5000 (0 = the flat plane, switchable live with F5).
+  Spawn at the north pole; "up" is local (away from the centre) everywhere in the flight model;
+  with `followCurve` the board and its path are turned with local up each step and moved along
+  the surface, so level flight follows the curve (measured: a full lap in ~152 s at 209 m/s,
+  altitude 79.97-80.02 m the whole way). Planet: a 6 x 128 x 128 cube-sphere (~60 m cells, within
+  ~0.1 m of the true sphere); ~2800 pillars and ~350 rings spread over it, drawn within 4 km.
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -99,6 +105,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | followFullSpeed (m/s) | 30 | ours; grip fades with speed^2 below it |
 | glideLift / sinkToSpeed / climbCost / climbGain | 0.75 / 2 / 0.8 / 3.2 | vanilla; only act with liftScale > 0 |
 | dragH / dragV | 0.1 / 0.1 | vanilla 0.2 / 0.4 (x0.99 / x0.98 per tick) |
+| planetRadius / followCurve | 5000 / true | round 16; 0 = flat world; followCurve off = straight flight climbs away |
 | turnDrag | 0.25 | round 15; 0 = turns cost no speed |
 | maxThrust (m/s) | 240 | mod default 40, mod slider 2–200 (past it since round 7) |
 | thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
@@ -211,7 +218,14 @@ friction). Added turn drag. Predicted vs measured: 90 deg turn keeps 67.5% (exac
 at 200 m/s ~26 vs 25 m/s lost; held slide ~180 vs 182 m/s; held 45 deg bank ~170 vs 149 m/s (holding
 height while banked turns the path more than estimated); 2 s 60 deg bank at 200 m/s lost 80.
 
-**Round 16:** TODO
+**Round 16 (2026-12-06, the designer):** wanted to try flying round a globe instead of the flat
+plane. Built behind planetRadius (0 = flat, F5 switches live). Predictions held: level flight
+holds altitude (79.97-80.02 m over a lap vs +-5 m predicted), lap ~152 s (~2.5 min), gravity
+points at the centre, flat world unchanged (all earlier tests pass with radius 0). Two
+precision fixes on the way: Quaternion.setFromCross's acos is too coarse for a 0.04 deg step
+(pitch wandered, 40 m climb per minute), and straight steps drift off the curve (~4 m/min).
+
+**Round 17:** TODO
 
 ## Decision
 
