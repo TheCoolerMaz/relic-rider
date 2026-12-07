@@ -15,5 +15,5 @@ Capture flags (for checking changes without playing):
 - `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, mx=, my= in px
   per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
 
-Layout: `FlightModel` (pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
+Layout: `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
 `WindAudio` (noise pitched by speed), `SkySurfGame` (fixed step, render, HUD, capture).

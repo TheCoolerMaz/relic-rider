@@ -24,17 +24,23 @@ One full mouse swipe (~720 px) is a barrel roll.
 
 ## Flight model (fixed 60 Hz step, `core/src/main/java/skysurf/FlightModel.java`)
 
-- Deck force = `liftCoeff * speed^2 * sin(aoa)` along the deck normal; past `stallAoa` it
-  drops to `stallLiftFrac` of peak.
-- Drag = `dragCoeff * speed^2` against the velocity, plus `sideslipDrag * vSide^2` against
-  rail-to-rail motion (the cost of an A/D slide).
-- Fin: the nose swings into the direction of travel at `finStrength`, so banked turns carry
-  the board round. Without it the board slid sideways and turns died (found in testing).
-- Mouse adds roll/pitch momentum, scaled so one pixel is always `sens` degrees whatever
-  `angularDamping` is; `selfLevel` pulls back toward upright from any roll angle, so it
-  resists the first half of a barrel roll and helps finish the second.
-- A/D swing the board around its nose at `tailYawRate` (D = nose right); the fin pulls back,
-  so holding D gives a steady ~20 degree slide that bleeds speed.
+Since 2026-12-06 round 2: modelled on Do a Barrel Roll (enjarai, GPL-3.0, source in
+`reference/do-a-barrel-roll`, gitignored). The mod keeps vanilla Minecraft's elytra glide and
+adds thrust, banking and righting; both are ported, converted from per-tick blocks to per-second
+metres (see `Tunables.java`).
+
+- **Glide (vanilla elytra):** gravity 32 m/s^2, of which `glideLift` x cos^2(pitch) is cancelled;
+  while sinking, part of the sink speed becomes forward speed; nose up spends horizontal
+  speed to climb at 3.2x; horizontal velocity swings toward the nose at 2.1/s; drag 0.2/s
+  horizontal, 0.4/s vertical. No lift-from-speed, so the board no longer balloons.
+- **Thrust (mod):** `thrustAccel * (1 - speed / maxThrust)` along the nose while W is held.
+- **Banking (mod):** rolled, the nose turns toward the low rail at 1.5 x `bankingStrength` deg/s
+  x sin(roll) and drops by the same rate x (1 - cos(roll)). Pull the mouse back while banked
+  to turn without losing height.
+- **Righting (mod, off by default as in the mod):** rolls back to upright inside +-105 deg only.
+- **Input (ours):** mouse roll/pitch momentum and A/D swinging the board round its nose,
+  as tuned in round 1. The mod's own default mouse scale (0.15 deg/px) is the one round 1
+  found too slow.
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -58,26 +64,27 @@ No menus, no score, no tricks system, no waves/terrain, no animation, no audio b
 
 Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-left).
 
-| Name | Start | Range to try |
+| Name | Start | Source / range |
 |---|---|---|
-| thrust | 30 | 15–60 |
-| liftCoeff | 0.15 | 0.05–0.4 |
-| dragCoeff | 0.005 | 0.002–0.02 |
-| sideslipDrag | 0.3 | 0–1.0 |
-| finStrength | 6 | 0–12 |
-| stallAoa (deg) / stallLiftFrac | 18 / 0.4 | 10–30 / 0–1 |
-| gravity | 9.8 | 6–20 |
-| mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | 0.2–2.0 |
-| tailYawRate (deg/s, D = nose right; negative flips) | 120 | 60–240 |
+| gravity | 32 | vanilla 0.08 b/t^2 |
+| glideLift | 0.75 | vanilla |
+| sinkToSpeed / climbCost / climbGain | 2 / 0.8 / 3.2 | vanilla 0.1, 0.04 per tick, 3.2 |
+| headingFollow | 2.1 | vanilla 10% per tick |
+| dragH / dragV | 0.2 / 0.4 | vanilla x0.99 / x0.98 per tick |
+| maxThrust (m/s) | 80 | mod default 40, mod slider 2–200 |
+| thrustAccel (m/s^2) | 80 | mod default 40, mod slider 40–400 |
+| bankingStrength | 20 | mod default, slider 0–100 |
+| rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
+| mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | round 1 |
+| tailYawRate (deg/s) | 108 | mod's rudder keys (1800 x 0.4 x 0.15) |
 | angularDamping | 6 | 2–12 |
-| selfLevel | 2 | 0–6 |
-| spawnSpeed | 50 | |
-| camDistance / camHeight / camRate / camLevelPull | 6 / 2 / 8 / 1 | camLevelPull 0 = camera rolls fully |
+| crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
+| camDistance / camHeight / camRate / camLevelPull | 6 / 2 / 8 / 1 | |
 | fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
 
-With the defaults: cruise with W held is about 77 m/s (sqrt(thrust/dragCoeff)) at under a
-degree of nose-up, so small pitch inputs pull hard turns; best glide without thrust is about
-2.7:1 (1 / (2·sqrt(dragCoeff/liftCoeff))).
+Thrust is doubled from the mod's default (still inside its slider) to keep the speed asked for
+in round 1. Measured in capture runs: level cruise with W ~64 m/s climbing gently at +4 deg; a
+47 deg dive reaches 75 m/s; pulling up to +9 deg then climbs at 23 m/s while speed falls to 65.
 
 ## Build order (steps 1–4 done 2026-12-06)
 
@@ -98,7 +105,10 @@ any roll angle and the camera no longer flips when inverted, thrust 15 → 30 an
 Follow-up the same day: rider pill 1/4 as tall (0.4 m), board 20% longer and 40% wider
 (0.84 × 2.43 m, `boardLength` 2.4), pitch sensitivity tripled to 1.05 deg/px for easier control.
 
-**Round 2:** TODO
+**Round 2 (2026-12-06, the designer):** too much lift, not enough thrust. Replaced the
+lift/stall/drag/fin model with the Do a Barrel Roll port above.
+
+**Round 3:** TODO
 
 ## Decision
 

@@ -297,10 +297,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         batch.setProjectionMatrix(hudMatrix);
         batch.begin();
         font.setColor(Color.BLACK);
-        String flags = (board.stalled ? "  STALL" : "") + (board.onGround ? "  GROUND" : "")
+        String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
-        font.draw(batch, String.format("speed %.0f m/s   alt %.0f m   aoa %.1f deg   deck %.2f g   resets %d   fps %d%s",
-                board.speed, board.pos.y - FlightModel.GROUND_CLEARANCE, board.aoaDeg, board.deckAccel / tunables.gravity,
+        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   resets %d   fps %d%s",
+                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
         font.draw(batch, "W thrust   mouse roll/pitch   A/D carve left/right   R reset   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);

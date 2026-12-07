@@ -28,35 +28,49 @@ public class FlightModelTest {
         }
     }
 
-    void noForces() { t.gravity = 0; t.thrust = 0; t.liftCoeff = 0; t.dragCoeff = 0; t.selfLevel = 0; m.vel.setZero(); }
+    /** Rotation only: no gravity, glide, thrust, drag or banking. */
+    void noForces() {
+        t.gravity = 0; t.sinkToSpeed = 0; t.climbCost = 0; t.headingFollow = 0;
+        t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
+        m.vel.setZero();
+    }
+
+    void pitchTo(float deg) {
+        m.rot.setFromAxis(Vector3.X, deg);   // + = nose up (nose is -Z)
+        m.updateAxes();
+    }
+
+    float horizSpeed() { return (float) Math.hypot(m.vel.x, m.vel.z); }
+
+    // --- Input -------------------------------------------------------------------
 
     @Test public void mouseRightRollsRightRailDown() {
         noForces();
-        in.mouseDx = 100;
+        in.mouseDx = 20f / t.mouseRollSens;
         run(2);
-        assertTrue("right rail should dip, right.y=" + m.right.y, m.right.y < -0.1f);
+        assertEquals(20f, m.rollDeg, 0.5f);
+        assertTrue(m.right.y < -0.1f);
     }
 
     @Test public void mousePixelGivesSensDegreesWhateverTheDamping() {
         noForces();
-        for (float damping : new float[] {1f, 4f, 10f}) {
+        for (float damping : new float[] {1f, 6f, 12f}) {
             m.reset(t); m.vel.setZero();
             t.angularDamping = damping;
-            in.mouseDy = 30f / t.mousePitchSens;   // pixels for 30 degrees of pitch
+            in.mouseDy = 30f / t.mousePitchSens;
             run(15);
-            float pitchDeg = (float) Math.toDegrees(Math.asin(m.fwd.y));
-            assertEquals("damping " + damping, 30f, pitchDeg, 0.5f);
+            assertEquals("damping " + damping, 30f, m.pitchDeg, 0.5f);
         }
     }
 
-    @Test public void mouseUpRaisesNose() {
+    @Test public void mouseUpRaisesNoseUnlessInverted() {
         noForces();
-        in.mouseDy = 50;
+        in.mouseDy = 10;
         run(2);
         assertTrue(m.fwd.y > 0.05f);
         m.reset(t); m.vel.setZero();
         t.invertPitch = true;
-        in.mouseDy = 50;
+        in.mouseDy = 10;
         run(2);
         assertTrue(m.fwd.y < -0.05f);
     }
@@ -73,79 +87,14 @@ public class FlightModelTest {
         assertTrue("nose should point right (+x), fwd=" + m.fwd, m.fwd.x > 0.5f);
     }
 
-    @Test public void selfLevelReturnsRailsToTheHorizon() {
-        t.gravity = 0; t.thrust = 0; t.liftCoeff = 0; t.dragCoeff = 0; m.vel.setZero();
-        t.selfLevel = 4;
-        in.mouseDx = 120f / t.mouseRollSens;   // 120 degrees of roll, past knife edge
-        run(0.5f);
-        assertTrue(Math.abs(m.right.y) > 0.3f);
-        run(12);
-        assertEquals(0f, m.right.y, 0.05f);
-    }
-
-    @Test public void deckLiftSlowsTheFallComparedWithFreeFall() {
-        run(3);   // no thrust, flat board at spawn speed
-        float freeFallDrop = 0.5f * t.gravity * 9f;
-        float drop = t.spawnAltitude - m.pos.y;
-        assertTrue("drop " + drop + " vs free fall " + freeFallDrop, drop < freeFallDrop * 0.8f);
-    }
-
-    @Test public void thrustSpeedLevelsOffBelowTerminal() {
-        in.thrust = true;
-        in.mouseDy = 30;   // a few degrees nose up
-        run(30);
-        float terminal = (float) Math.sqrt(t.thrust / t.dragCoeff);
-        assertTrue("speed " + m.speed, m.speed < terminal * 1.1f && m.speed > 10f);
-    }
-
-    @Test public void rollingRightTurnsRight() {
-        t.selfLevel = 0;
-        in.thrust = true;
-        in.mouseDx = 40f / t.mouseRollSens;   // 40 degrees bank right
-        run(0.5f);
-        in.mouseDy = 6f / t.mousePitchSens;   // then pull back 6 degrees, as a pilot would
-        run(4);
-        assertTrue("velocity should swing to +x, vel=" + m.vel, m.vel.x > 3f);
-    }
-
-    @Test public void stallPastStallAngle() {
-        noForces();
-        t.finStrength = 0;
-        in.mouseDy = 30f / t.mousePitchSens;   // 30 degrees nose up while nothing moves
-        run(2);
-        m.vel.set(0, 0, -30);
-        t.liftCoeff = 0.15f;
-        m.step(in.clear(), t, DT);
-        assertTrue("aoa " + m.aoaDeg, m.stalled);
-    }
-
-    @Test public void finTurnsTheNoseIntoTheDirectionOfTravel() {
-        t.gravity = 0; t.thrust = 0; t.liftCoeff = 0; t.dragCoeff = 0; t.sideslipDrag = 0;
-        m.vel.set(20, 0, -20);   // travelling 45 degrees right of the nose
-        run(3);
-        assertTrue("nose should point along +x/-z, fwd=" + m.fwd, m.fwd.x > 0.6f);
-    }
-
-    @Test public void holdingDGivesASteadyBleedingSlide() {
-        in.thrust = false;
-        t.gravity = 0; t.liftCoeff = 0; t.dragCoeff = 0;
-        in.tail = 1;
-        run(3);
-        float slipDeg = (float) Math.toDegrees(Math.acos(Math.min(1f, m.fwd.dot(new Vector3(m.vel).nor()))));
-        assertTrue("slip " + slipDeg, slipDeg > 5f && slipDeg < 60f);
-        assertTrue("speed should bleed, " + m.speed, m.speed < t.spawnSpeed * 0.9f);
-    }
-
-    @Test public void oneMouseSwipeDoesABarrelRollAndEndsUpright() {
+    @Test public void oneMouseSwipeDoesABarrelRoll() {
         in.thrust = true;
         float travelled = 0, last = m.rollAngle();
         float swipe = 360f / t.mouseRollSens;   // pixels for one full roll, over a quarter second
-        int steps = Math.round(4f / DT);
-        for (int i = 0; i < steps; i++) {
+        for (int i = 0; i < Math.round(2f / DT); i++) {
             if (i < 15) in.mouseDx = swipe / 15f;
             m.step(in, t, DT);
             in.mouseDx = 0;
-            m.updateAxes();
             float a = m.rollAngle();
             float d = a - last;
             if (d > Math.PI) d -= 2 * Math.PI;
@@ -158,14 +107,127 @@ public class FlightModelTest {
         assertFalse(m.crashed);
     }
 
-    @Test public void cruiseIsFast() {
-        in.thrust = true;
-        run(20);
-        assertTrue("cruise speed " + m.speed, m.speed > 65f);
+    // --- Banking and righting (Do a Barrel Roll) ---------------------------------
+
+    @Test public void bankingRightTurnsRightAtTheModsRate() {
+        noForces();
+        t.bankingStrength = 20;
+        // Knife edge, level: 1.5 * 20 = 30 deg/s of turn, and the nose drops at the same rate.
+        m.rot.setFromAxis(Vector3.Z, -90);   // roll right 90 about the nose
+        m.updateAxes();
+        assertEquals(90f, (float) Math.toDegrees(m.rollAngle()), 0.5f);
+        m.step(in, t, DT);
+        float turned = (float) Math.toDegrees(Math.atan2(m.fwd.x, -m.fwd.z));
+        assertEquals(30f * DT, turned, 0.05f);
+        assertEquals(-30f * DT, m.pitchDeg, 0.05f);
     }
 
+    @Test public void uprightBoardDoesNotBank() {
+        noForces();
+        t.bankingStrength = 20;
+        run(2);
+        assertEquals(0f, m.fwd.x, 1e-4f);
+        assertEquals(0f, m.fwd.y, 1e-4f);
+    }
+
+    @Test public void rightingLevelsSmallRollsButNotInverted() {
+        noForces();
+        t.rightingStrength = 50;
+        in.mouseDx = 45f / t.mouseRollSens;
+        run(4);
+        assertEquals(0f, m.rollDeg, 3f);
+
+        m.reset(t); m.vel.setZero();
+        in.mouseDx = 150f / t.mouseRollSens;   // past the ~105 degree cutoff
+        run(0.6f);
+        float rolled = Math.abs(m.rollDeg);
+        run(3);
+        assertTrue("inverted flight should be left alone, roll " + m.rollDeg, Math.abs(m.rollDeg) >= rolled - 1f);
+    }
+
+    @Test public void rightingIsOffByDefaultLikeTheMod() {
+        noForces();
+        in.mouseDx = 30f / t.mouseRollSens;
+        run(4);
+        assertEquals(30f, m.rollDeg, 0.5f);
+    }
+
+    // --- Glide (vanilla elytra) --------------------------------------------------
+
+    @Test public void levelGlideSinksFarSlowerThanFreeFall() {
+        t.maxThrust = 0;
+        run(3);
+        float drop = t.spawnAltitude - m.pos.y;
+        float freeFall = 0.5f * t.gravity * 9f;
+        assertTrue("drop " + drop + " vs free fall " + freeFall, drop < freeFall * 0.4f);
+        assertTrue("still flying forward, " + horizSpeed(), horizSpeed() > 30f);
+    }
+
+    @Test public void divingTradesHeightForSpeed() {
+        pitchTo(-45);
+        m.vel.set(0, 0, -30);
+        run(3);
+        assertTrue("45 deg dive, speed " + m.speed, m.speed > 40f);
+        m.reset(t);
+        pitchTo(-75);
+        m.vel.set(0, 0, -30);
+        run(3);
+        assertTrue("75 deg dive, speed " + m.speed, m.speed > 50f);
+    }
+
+    @Test public void nosingUpTradesSpeedForClimb() {
+        m.vel.set(0, 0, -60);
+        pitchTo(30);
+        run(1);
+        assertTrue("climbing, vy " + m.vel.y, m.vel.y > 10f);
+        assertTrue("horizontal speed spent, " + horizSpeed(), horizSpeed() < 50f);
+    }
+
+    @Test public void horizontalVelocityFollowsTheNoseAndKeepsItsSpeed() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        // Vanilla blends the velocity vector toward the heading, so a small offset keeps
+        // nearly all its speed and a 90 degree slide loses a lot of it.
+        m.vel.set(40 * (float) Math.sin(Math.toRadians(15)), 0, -40 * (float) Math.cos(Math.toRadians(15)));
+        run(2);
+        assertTrue("velocity should swing to the nose, vel=" + m.vel, Math.abs(m.vel.x) < 1f);
+        assertEquals(40f, horizSpeed(), 1f);
+
+        m.reset(t);
+        m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
+        run(2);
+        assertTrue("velocity should swing to the nose, vel=" + m.vel, -m.vel.z > 15f && Math.abs(m.vel.x) < 2f);
+        assertTrue("and lose speed doing it, " + horizSpeed(), horizSpeed() < 30f);
+    }
+
+    // --- Thrust (Do a Barrel Roll) -----------------------------------------------
+
+    @Test public void thrustFadesToNothingAtMaxThrust() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        in.thrust = true;
+        run(20);
+        assertTrue("speed " + m.speed, m.speed <= t.maxThrust + 0.01f && m.speed > t.maxThrust * 0.95f);
+    }
+
+    @Test public void thrustIsStrongestFromRest() {
+        noForces();
+        t.thrustAccel = 80;
+        in.thrust = true;
+        m.step(in, t, DT);
+        assertEquals(80f * DT, m.speed, 1e-3f);
+    }
+
+    @Test public void cruiseWithThrustIsFast() {
+        in.thrust = true;
+        in.mouseDy = 4f / t.mousePitchSens;   // a few degrees nose up to hold height
+        run(20);
+        assertTrue("cruise speed " + m.speed, m.speed > 55f);
+        assertFalse(m.crashed);
+    }
+
+    // --- Ground ------------------------------------------------------------------
+
     @Test public void hardLandingCrashesSoftLandingSlides() {
-        m.pos.set(0, 0.5f, 0); m.vel.set(0, -20, -10);
+        m.pos.set(0, 0.5f, 0); m.vel.set(0, -25, -10);
         run(0.1f);
         assertTrue(m.crashed);
         m.reset(t);

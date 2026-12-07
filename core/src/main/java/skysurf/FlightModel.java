@@ -7,9 +7,14 @@ import com.badlogic.gdx.math.Vector3;
 /**
  * The flying surfboard. Local axes: nose = -Z, deck normal = +Y, right rail = +X.
  * Plain maths only (no Gdx.* calls) so it runs in unit tests.
+ *
+ * Glide follows vanilla Minecraft's elytra rules; thrust, banking and righting follow
+ * Do a Barrel Roll. See Tunables for the unit conversions.
  */
 public final class FlightModel {
     public static final float GROUND_CLEARANCE = 0.3f;
+    /** Do a Barrel Roll only rights the board within this roll angle (radians, ~104.6 deg). */
+    public static final float RIGHTING_CUTOFF = (float) Math.sqrt(10.0 / 3.0);
 
     public final Vector3 pos = new Vector3();
     public final Vector3 vel = new Vector3();
@@ -17,11 +22,11 @@ public final class FlightModel {
     public float rollVel, pitchVel; // rad/s about the nose axis and the rail axis
 
     // Read-outs for the HUD
-    public float speed, aoaDeg, deckAccel;
-    public boolean stalled, onGround, crashed;
+    public float speed, pitchDeg, rollDeg, climbRate;
+    public boolean onGround, crashed;
 
     public final Vector3 fwd = new Vector3(), up = new Vector3(), right = new Vector3();
-    private final Vector3 acc = new Vector3(), tmp = new Vector3(), nose = new Vector3();
+    private final Vector3 tmp = new Vector3(), nose = new Vector3();
     private final Quaternion q = new Quaternion();
 
     public void reset(Tunables t) {
@@ -29,7 +34,7 @@ public final class FlightModel {
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = 0;
-        crashed = onGround = stalled = false;
+        crashed = onGround = false;
         updateAxes();
     }
 
@@ -44,10 +49,33 @@ public final class FlightModel {
         return MathUtils.atan2(-right.y, up.y);
     }
 
+    /** Nose angle above the horizon, radians. */
+    public float pitchAngle() {
+        return (float) Math.asin(MathUtils.clamp(fwd.y, -1f, 1f));
+    }
+
     public void step(BoardInput in, Tunables t, float dt) {
         updateAxes();
+        rotate(in, t, dt);
+        bankAndRight(t, dt);
+        glide(t, dt);
+        thrust(in, t, dt);
 
-        // --- Rotation ---------------------------------------------------------------
+        float h = (float) Math.exp(-t.dragH * dt);
+        vel.x *= h;
+        vel.z *= h;
+        vel.y *= (float) Math.exp(-t.dragV * dt);
+        pos.mulAdd(vel, dt);
+
+        ground(t, dt);
+        speed = vel.len();
+        climbRate = vel.y;
+        pitchDeg = pitchAngle() * MathUtils.radDeg;
+        rollDeg = rollAngle() * MathUtils.radDeg;
+    }
+
+    /** Player input: mouse roll/pitch momentum, A/D swinging the board around its nose. */
+    private void rotate(BoardInput in, Tunables t, float dt) {
         // Mouse adds angular momentum. The impulse is scaled so one pixel always ends up as
         // exactly `sens` degrees of rotation; damping only sets how long the motion smears.
         float damp = (float) Math.exp(-t.angularDamping * dt);
@@ -55,11 +83,6 @@ public final class FlightModel {
         float pitchSign = t.invertPitch ? -1f : 1f;
         rollVel += in.mouseDx * t.mouseRollSens * impulse;
         pitchVel += in.mouseDy * pitchSign * t.mousePitchSens * impulse;
-
-        // Self-level toward upright from any roll angle (-180..180, + = rolled right), so
-        // it resists the first half of a barrel roll and helps the second half finish.
-        rollVel -= t.selfLevel * rollAngle() * dt;
-
         rollVel *= damp;
         pitchVel *= damp;
 
@@ -68,23 +91,6 @@ public final class FlightModel {
         rot.nor();
         updateAxes();
 
-        // Fin: yaws the nose toward the direction of travel across the deck, like a
-        // surfboard fin or a plane's tail, so banked turns carry the board round.
-        if (t.finStrength > 0) {
-            tmp.set(up).scl(-vel.dot(up)).add(vel);               // velocity in the deck plane
-            float vDeck = tmp.len();
-            if (vDeck > 1f) {
-                tmp.scl(1f / vDeck);
-                float err = MathUtils.atan2(nose.set(fwd).crs(tmp).dot(up), fwd.dot(tmp));
-                float grip = Math.min(1f, vDeck / 10f);           // fins need flow to bite
-                float yaw = err * (1f - (float) Math.exp(-t.finStrength * grip * dt));
-                rot.mulLeft(q.setFromAxisRad(up, yaw));
-                rot.nor();
-                updateAxes();
-            }
-        }
-
-        // A/D push the tail sideways: the board swings around its nose.
         if (in.tail != 0) {
             float half = t.boardLength * 0.5f;
             nose.set(fwd).scl(half).add(pos);
@@ -94,46 +100,82 @@ public final class FlightModel {
             updateAxes();
             pos.set(fwd).scl(-half).add(nose);
         }
+    }
 
-        // --- Forces -----------------------------------------------------------------
-        acc.set(0, -t.gravity, 0);
-        if (in.thrust) acc.mulAdd(fwd, t.thrust);
-
-        speed = vel.len();
-        deckAccel = 0;
-        aoaDeg = 0;
-        stalled = false;
-        if (speed > 1e-3f) {
-            tmp.set(vel).scl(1f / speed);                         // velocity direction
-            float sinAoa = MathUtils.clamp(-tmp.dot(up), -1f, 1f); // >0 = air hits the underside
-            float aoa = (float) Math.asin(sinAoa);
-            float absAoa = Math.abs(aoa);
-            float stall = t.stallAoa * MathUtils.degRad;
-            float curve;
-            if (absAoa <= stall) {
-                curve = (float) Math.sin(absAoa);
-            } else {
-                curve = (float) Math.sin(stall) * t.stallLiftFrac;
-                stalled = true;
+    /**
+     * Do a Barrel Roll's banking: rolled, the nose turns toward the low rail at
+     * K cos(pitch) sin(roll) and drops at K cos(pitch) (1 - cos(roll)), K = 1.5 * strength deg/s
+     * (its 10 * strength formula times the 0.15 deg-per-unit look scale). Righting pulls the
+     * roll back at 0.15 * 10 * strength * (r - r^3/3) deg/s, only inside the cutoff.
+     */
+    private void bankAndRight(Tunables t, float dt) {
+        float r = rollAngle();
+        float cosP = MathUtils.cos(pitchAngle());
+        if (t.bankingStrength > 0) {
+            float k = 1.5f * t.bankingStrength * MathUtils.degRad;
+            // Right roll (r > 0) turns right: a negative angle about world up.
+            rot.mulLeft(q.setFromAxisRad(Vector3.Y, -k * cosP * MathUtils.sin(r) * dt));
+            tmp.set(fwd).crs(Vector3.Y);                         // horizontal right
+            if (tmp.len2() > 1e-6f) {
+                tmp.nor();
+                // A positive angle about the horizontal right raises the nose; banking lowers it.
+                rot.mulLeft(q.setFromAxisRad(tmp, -k * cosP * (1f - MathUtils.cos(r)) * dt));
             }
-            deckAccel = Math.signum(aoa) * t.liftCoeff * speed * speed * curve;
-            acc.mulAdd(up, deckAccel);
-            aoaDeg = aoa * MathUtils.radDeg;
-
-            acc.mulAdd(tmp, -t.dragCoeff * speed * speed);
-
-            // Sideways motion is resisted hard (the rails bite); clamp so it never overshoots.
-            float vSide = vel.dot(right);
-            float sideAcc = t.sideslipDrag * vSide * Math.abs(vSide);
-            float maxSide = Math.abs(vSide) / dt;
-            sideAcc = MathUtils.clamp(sideAcc, -maxSide, maxSide);
-            acc.mulAdd(right, -sideAcc);
+            rot.nor();
+            updateAxes();
         }
+        if (t.rightingStrength > 0 && Math.abs(r) < RIGHTING_CUTOFF) {
+            float rate = 1.5f * t.rightingStrength * (r - r * r * r / 3f) * MathUtils.degRad;
+            rot.mulLeft(q.setFromAxisRad(fwd, -rate * dt));     // negative about the nose undoes a right roll
+            rot.nor();
+            updateAxes();
+        }
+    }
 
-        vel.mulAdd(acc, dt);
-        pos.mulAdd(vel, dt);
+    /** Vanilla elytra gliding, per second instead of per tick. */
+    private void glide(Tunables t, float dt) {
+        float pitch = pitchAngle();
+        float cos2 = MathUtils.cos(pitch);
+        cos2 *= cos2;
+        float horizLook = (float) Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
+        float horizSpeed = (float) Math.sqrt(vel.x * vel.x + vel.z * vel.z);
 
-        // --- Ground -----------------------------------------------------------------
+        // Gravity, partly cancelled the flatter the board flies.
+        vel.y += t.gravity * (-1f + cos2 * t.glideLift) * dt;
+
+        if (horizLook > 1e-4f) {
+            float lx = fwd.x / horizLook, lz = fwd.z / horizLook;   // horizontal heading
+
+            // Falling: some of the sink speed becomes forward speed.
+            if (vel.y < 0) {
+                float lift = -vel.y * (1f - (float) Math.exp(-t.sinkToSpeed * cos2 * dt));
+                vel.y += lift;
+                vel.x += lx * lift;
+                vel.z += lz * lift;
+            }
+            // Nose up: horizontal speed is spent to climb, at a 3.2x exchange.
+            if (pitch > 0) {
+                float climb = horizSpeed * MathUtils.sin(pitch) * t.climbCost * dt;
+                vel.y += climb * t.climbGain;
+                vel.x -= lx * climb;
+                vel.z -= lz * climb;
+            }
+            // Horizontal velocity swings toward the heading, keeping its speed.
+            float k = 1f - (float) Math.exp(-t.headingFollow * dt);
+            vel.x += (lx * horizSpeed - vel.x) * k;
+            vel.z += (lz * horizSpeed - vel.z) * k;
+        }
+    }
+
+    /** Do a Barrel Roll's thrust: full acceleration from rest, fading to nothing at maxThrust. */
+    private void thrust(BoardInput in, Tunables t, float dt) {
+        if (!in.thrust || t.maxThrust <= 0) return;
+        float s = vel.len() * Math.signum(fwd.dot(vel));
+        float increase = Math.max(t.maxThrust - s, 0f) / t.maxThrust;
+        vel.mulAdd(fwd, t.thrustAccel * increase * dt);
+    }
+
+    private void ground(Tunables t, float dt) {
         onGround = false;
         if (pos.y < GROUND_CLEARANCE) {
             if (-vel.y > t.crashSpeed) {
@@ -145,6 +187,5 @@ public final class FlightModel {
                 vel.scl((float) Math.exp(-t.groundFriction * dt));
             }
         }
-        speed = vel.len();
     }
 }
