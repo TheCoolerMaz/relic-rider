@@ -51,8 +51,15 @@ public final class SkySurfGame extends ApplicationAdapter {
     private Tunables tunables = new Tunables();
     /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
     private final MouseMotion mouse;
+    /** Log the mouse readout and zero it (R, F8). */
+    private void reportMouse() {
+        mouse.report(String.format("mouse readout x=%.0f y=%.0f mode=%s, applied x=%.0f",
+                mouseTravel, mouseTravelY, mouse.mode(), mouseApplied));
+        mouseTravel = mouseTravelY = mouseApplied = 0;
+    }
+
     /** Mouse distance received since R, in the backend's raw units: compare desktop and web. */
-    private float mouseTravel, mouseTravelY;
+    private float mouseTravel, mouseTravelY, mouseApplied;
 
     public SkySurfGame() {
         this(new MouseMotion() {
@@ -359,15 +366,17 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     private void gatherInput() {
         if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) reloadTunables();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) { resetBoard("reset"); mouseTravel = mouseTravelY = 0; }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) { reportMouse(); resetBoard("reset"); }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F8)) { reportMouse(); mouse.toggleRaw(); }
         float mx = mouse.takeX(), my = mouse.takeY();   // always taken, so motion while released is dropped
         if (Gdx.input.isCursorCatched()) {
             mouseTravel += Math.abs(mx);   // raw counts, before any scaling: the HUD calibration readout
             mouseTravelY += Math.abs(my);
-            if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL) {
+            if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL && !mouse.isRaw()) {
                 mx *= tunables.webMouseScale;
                 my *= tunables.webMouseScale;
             }
+            mouseApplied += Math.abs(mx);   // what the board gets, after any scaling
             pendingMouseX += mx;
             pendingMouseY -= my;   // screen y grows downward
         }
@@ -542,7 +551,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.setColor(Color.BLACK);
         String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
-        font.draw(batch, String.format("mouse since R: x %.0f  y %.0f", mouseTravel, mouseTravelY), w - 260, h - 10);
+        font.draw(batch, String.format("mouse since R: x %.0f  y %.0f  (to the board: x %.0f)", mouseTravel, mouseTravelY, mouseApplied), w - 420, h - 10);
+        font.draw(batch, mouse.mode() + "  [F8 switch]", w - 420, h - 30);
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
                 board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);

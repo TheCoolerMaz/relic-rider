@@ -20,6 +20,16 @@ gate, in order, around the loop; R restarts the run, crashes respawn you past th
 
 Tune while playing: edit `assets/tunables.json`, press F5.
 
+Mouse check (uses /dev/uinput; takes over the pointer ~15 s, hands off the mouse): launch the game
+with its output in a file, then
+
+```
+python3 scripts/mouse_probe.py --title '^Sky Surf \(prototype\)' --log <desktop game log>
+python3 scripts/mouse_probe.py --title '^Sky Surf - ' --class chromium --web --log <web server log>
+```
+
+Each line shows the counts sent and what the game received ("applied" is what reaches the board).
+
 Web build (gdx-teavm 1.6.2; Gradle must run on JDK 17+, desktop builds still work on 11):
 
 ```

@@ -4,7 +4,11 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
+import com.badlogic.gdx.Gdx;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWCursorPosCallback;
+import skysurf.MotionAccumulator;
+import skysurf.MouseMotion;
 import skysurf.SkySurfGame;
 
 /** ./gradlew lwjgl3:run   (flags: -Pshot, -PshotAt, -Pmoves, -Pplanet; see build.gradle) */
@@ -18,14 +22,47 @@ public class Lwjgl3Launcher {
         config.setSamples(4);
         if (System.getProperty("skysurf.shot") != null) config.setInitialVisible(false);
         // Raw (unaccelerated) mouse motion while the cursor is grabbed, as the web build requests
-        // from the browser: otherwise desktop got the OS's accelerated motion and the browser the
-        // unaccelerated one, and fast flicks turned the board far further on desktop.
+        // from the browser. F8 switches to accelerated motion to compare on the HUD readout.
+        final long[] handle = new long[1];
+        // libGDX keeps only the last cursor event's delta per frame (~7% of a 1000 Hz mouse);
+        // a callback chained in front of libGDX's adds up every event instead.
+        final MotionAccumulator motion = new MotionAccumulator();
+        final boolean[] wasCaught = new boolean[1];
+        MouseMotion mouse = new MouseMotion() {
+            private void checkGrab() {
+                boolean caught = Gdx.input.isCursorCatched();
+                if (caught != wasCaught[0]) { motion.restart(); wasCaught[0] = caught; }
+            }
+            @Override public float takeX() { checkGrab(); return motion.takeX(); }
+            @Override public float takeY() { return motion.takeY(); }
+            @Override public String mode() {
+                if (handle[0] == 0) return "";
+                boolean raw = GLFW.glfwGetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION) == GLFW.GLFW_TRUE;
+                String p = GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND ? "Wayland" : "X11";
+                return "desktop GLFW " + p + ": " + (raw ? "raw (device counts)" : "accelerated (cursor pixels)");
+            }
+            @Override public void toggleRaw() {
+                if (handle[0] == 0 || !GLFW.glfwRawMouseMotionSupported()) return;
+                boolean raw = GLFW.glfwGetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION) == GLFW.GLFW_TRUE;
+                GLFW.glfwSetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION, raw ? GLFW.GLFW_FALSE : GLFW.GLFW_TRUE);
+            }
+        };
         config.setWindowListener(new Lwjgl3WindowAdapter() {
             @Override public void created(Lwjgl3Window window) {
-                if (GLFW.glfwRawMouseMotionSupported())
-                    GLFW.glfwSetInputMode(window.getWindowHandle(), GLFW.GLFW_RAW_MOUSE_MOTION, GLFW.GLFW_TRUE);
+                handle[0] = window.getWindowHandle();
+                final GLFWCursorPosCallback[] libgdx = new GLFWCursorPosCallback[1];
+                libgdx[0] = GLFW.glfwSetCursorPosCallback(handle[0], (w, x, y) -> {
+                    motion.position(x, y);
+                    if (libgdx[0] != null) libgdx[0].invoke(w, x, y);   // libGDX still gets its events
+                });
+                boolean supported = GLFW.glfwRawMouseMotionSupported();
+                if (supported) GLFW.glfwSetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION, GLFW.GLFW_TRUE);
+                int p = GLFW.glfwGetPlatform();
+                System.out.println("[SkySurf] mouse input: GLFW " + GLFW.glfwGetVersionString() + ", platform "
+                        + (p == GLFW.GLFW_PLATFORM_WAYLAND ? "Wayland" : p == GLFW.GLFW_PLATFORM_X11 ? "X11 (XWayland under Hyprland)" : String.valueOf(p))
+                        + ", raw motion supported " + supported);
             }
         });
-        new Lwjgl3Application(new SkySurfGame(), config);
+        new Lwjgl3Application(new SkySurfGame(mouse), config);
     }
 }

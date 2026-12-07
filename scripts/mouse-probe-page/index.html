@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sky Surf mouse probe page</title>
+<style>html,body{margin:0;height:100%;background:#9cc}canvas{width:100%;height:100%;display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script>
+// A bare page for scripts/mouse_probe.py: sums pointer-locked movementX/Y and counts events, with
+// no game code involved, so the browser's own numbers can be compared with the game's.
+var c = document.getElementById('c'), sx = 0, sy = 0, n = 0, coalesced = 0;
+c.addEventListener('mousedown', function () { if (document.pointerLockElement !== c) c.requestPointerLock(); });
+document.addEventListener('mousemove', function (e) {
+  if (document.pointerLockElement !== c) return;
+  sx += Math.abs(e.movementX); sy += Math.abs(e.movementY); n++;
+  if (e.getCoalescedEvents) coalesced += e.getCoalescedEvents().length;
+});
+document.addEventListener('keydown', function (e) {
+  if (e.code !== 'KeyR' && e.code !== 'F8') return;
+  var line = 'mouse readout x=' + sx + ' y=' + sy + ' mode=bare page, events ' + n + ', coalesced ' + coalesced
+      + ', dpr ' + devicePixelRatio + ', ' + navigator.userAgent.match(/Chrom\w+\/[\d.]+/);
+  fetch('__probe?' + encodeURIComponent(line)).catch(function () {});
+  sx = sy = n = coalesced = 0;
+});
+</script></body></html>

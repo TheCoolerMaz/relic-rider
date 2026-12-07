@@ -42,13 +42,17 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its
-  int maths wraps in JavaScript past ~1.5 km and the sort throws); the web launcher adds up
-  `mousemove` movement itself (gdx-teavm keeps only the last event per frame, so the mouse felt
-  several times slower than desktop) and grabs the mouse itself on click with pointer lock
-  `unadjustedMovement` (raw), while the desktop launcher turns on GLFW raw mouse motion, so both
-  read unaccelerated motion (desktop used to get the OS's accelerated motion, Chrome on Wayland
-  the unaccelerated one). Pointer lock is refused in the extension-driven Chrome test tab
-  (WrongDocumentError); test it in a normal tab; no wind audio (AudioDevice + thread) and no pointer lock
+  int maths wraps in JavaScript past ~1.5 km and the sort throws). Mouse, measured 2026-12-07 with
+  `scripts/mouse_probe.py` (a uinput virtual mouse: identical counts into both builds, readout
+  logged on R/F8; `scripts/mouse-probe-page/` is a bare browser page for the same test):
+  libGDX's desktop backend AND gdx-teavm keep only the last cursor event's delta per frame (1000 Hz
+  mouse at 60 fps: ~7% got through), so both launchers feed `MotionAccumulator` themselves (desktop:
+  a GLFW cursor callback chained in front of libGDX's, raw motion on; web: every `mousemove`).
+  Chromium 158 on Linux/Wayland refuses `unadjustedMovement` (NotSupportedError) and reports exactly
+  2x the device counts at every speed, on a bare page too, so the web build multiplies by
+  `webMouseScale` 0.5 only when raw lock was refused. Result: 600/6000 counts in -> desktop 600/6000,
+  web 598/5992. The HUD shows the readout and mode; F8 switches raw/plain. Pointer lock is refused
+  in the extension-driven Chrome test tab (WrongDocumentError): probe in a normal browser window; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `skysurf.Tunables`).
 
