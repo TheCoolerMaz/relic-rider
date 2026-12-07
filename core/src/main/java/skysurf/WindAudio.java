@@ -31,7 +31,7 @@ public final class WindAudio implements Disposable {
         float lp1 = 0, lp2 = 0, gain = 0;
         while (running) {
             float s = speed;
-            float targetGain = 0.5f * (float) Math.pow(MathUtils.clamp(s / 90f, 0f, 1f), 1.5);
+            float targetGain = 0.5f * (float) Math.pow(MathUtils.clamp(s / 180f, 0f, 1f), 1.5);
             float cutoff = 200f + s * 30f;                                 // Hz
             float a = 1f - (float) Math.exp(-2 * Math.PI * cutoff / RATE);
             for (int i = 0; i < CHUNK; i++) {

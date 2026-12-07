@@ -23,7 +23,7 @@ public final class Tunables {
     public float sinkToSpeed = 2f;       // 1/s; sink speed turned into forward speed (0.1 per tick)
     public float climbCost = 0.8f;       // 1/s; horizontal speed spent climbing (0.04 per tick)
     public float climbGain = 3.2f;       // vertical speed gained per unit of horizontal speed spent
-    public float headingFollow = 8f;     // 1/s; how fast the velocity turns toward the nose (vanilla: 2.1, horizontal only)
+    public float headingFollow = 9.2f;   // 1/s; how fast the velocity turns toward the nose (vanilla: 2.1, horizontal only)
     public float sagCancel = 1f;         // follow3d: share of gravity's sideways pull on the path cancelled while the
                                          // board has grip, so it flies exactly where it points (0 = path sags below the nose)
     public float followFullSpeed = 30f;  // m/s; below this the velocity follows the nose less (with speed^2, follow3d), so a slow board drops
@@ -31,22 +31,22 @@ public final class Tunables {
     public float dragV = 0.1f;           // 1/s; vertical drag (vanilla x0.98 per tick = 0.4)
 
     // Thrust (Do a Barrel Roll): accel * (1 - speed / maxThrust) along the nose while W is held
-    public float maxThrust = 120f;       // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200)
-    public float thrustAccel = 80f;      // m/s^2; mod default 0.1 blocks/tick^2 = 40, slider 0.1-1 (40-400)
+    public float maxThrust = 240f;       // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200); past the slider for 2x speed
+    public float thrustAccel = 160f;     // m/s^2; mod default 0.1 blocks/tick^2 = 40, slider 0.1-1 (40-400)
 
     // Banking and righting (Do a Barrel Roll)
-    public float bankingStrength = 20f;  // turn into the bank at 1.5 * strength deg/s at knife edge; nose drops when banked
+    public float bankingStrength = 23f;  // mod default 20; turn into the bank at 1.5 * strength deg/s at knife edge; nose drops when banked
     public float rightingStrength = 0f;  // roll back to upright, only within +-105 deg; mod default off (50 when on)
 
     // Rotation input (ours, tuned in playtests)
-    public float mouseRollSens = 0.5f;   // degrees of roll per pixel of mouse X
-    public float mousePitchSens = 1.05f; // degrees of pitch per pixel of mouse Y
+    public float mouseRollSens = 0.575f; // degrees of roll per pixel of mouse X
+    public float mousePitchSens = 1.21f; // degrees of pitch per pixel of mouse Y
     public boolean invertPitch = false;  // false: mouse up = nose up
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres
 
     // A/D: Do a Barrel Roll's rudder. Yaw about the deck normal (the board's own frame), smoothed.
-    public float rudderRate = 108f;      // deg/s while held (D = nose right); mod: 1800 * yaw sens 0.4 * 0.15
+    public float rudderRate = 124f;      // deg/s while held (D = nose right); mod: 1800 * yaw sens 0.4 * 0.15 = 108
     public float rudderSmoothing = 0.4f; // s; time constant of the ease in and out (0 = instant). The mod
                                          // smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s
     public float yawPivot = 0f;          // 0 = turn about the centre, as the mod does; 1 = about the nose

@@ -89,7 +89,7 @@ public class FlightModelTest {
         float early = m.rudderVel;
         run(2.9f);
         assertTrue("rate should build: " + early + " -> " + m.rudderVel, m.rudderVel > early * 2f);
-        assertEquals("settles at the mod's 108 deg/s", 108f, (float) Math.toDegrees(m.rudderVel), 1f);
+        assertEquals("settles at rudderRate", t.rudderRate, (float) Math.toDegrees(m.rudderVel), 1f);
     }
 
     @Test public void releasedRudderEasesOutAndTurnsWhatWasAsked() {
@@ -99,8 +99,8 @@ public class FlightModelTest {
         in.tail = 0;
         run(4f);
         assertEquals(0f, m.rudderVel, 1e-3f);
-        // A first-order ease delays the turn but keeps its total: 0.5 s x 108 deg/s = 54 deg.
-        assertEquals(54f, headingDeg(), 1f);
+        // A first-order ease delays the turn but keeps its total: 0.5 s x rudderRate.
+        assertEquals(0.5f * t.rudderRate, headingDeg(), 1f);
     }
 
     @Test public void aMirrorsD() {
@@ -131,7 +131,7 @@ public class FlightModelTest {
         t.rudderSmoothing = 0;
         in.tail = 1;
         m.step(in, t, DT);
-        assertEquals(108f, (float) Math.toDegrees(m.rudderVel), 1e-3f);
+        assertEquals(t.rudderRate, (float) Math.toDegrees(m.rudderVel), 1e-3f);
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {
@@ -158,7 +158,7 @@ public class FlightModelTest {
 
     @Test public void bankingRightTurnsRightAtTheModsRate() {
         noForces();
-        t.bankingStrength = 20;
+        t.bankingStrength = 20;   // the mod's default
         // Knife edge, level: 1.5 * 20 = 30 deg/s of turn, and the nose drops at the same rate.
         m.rot.setFromAxis(Vector3.Z, -90);   // roll right 90 about the nose
         m.updateAxes();

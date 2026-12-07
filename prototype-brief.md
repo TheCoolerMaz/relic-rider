@@ -84,17 +84,17 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | liftScale | 0 | 1 = vanilla elytra lift |
 | follow3d | true | false = vanilla horizontal heading blend |
 | gravity | 14 | vanilla 32 (0.08 b/t^2) |
-| headingFollow | 8 | vanilla 2.1 (10% per tick, horizontal only) |
+| headingFollow | 9.2 | vanilla 2.1 (10% per tick, horizontal only) |
 | sagCancel | 1 | round 6; 0 = path sags below the nose |
 | followFullSpeed (m/s) | 30 | ours; grip fades with speed^2 below it |
 | glideLift / sinkToSpeed / climbCost / climbGain | 0.75 / 2 / 0.8 / 3.2 | vanilla; only act with liftScale > 0 |
 | dragH / dragV | 0.1 / 0.1 | vanilla 0.2 / 0.4 (x0.99 / x0.98 per tick) |
-| maxThrust (m/s) | 120 | mod default 40, mod slider 2–200 |
-| thrustAccel (m/s^2) | 80 | mod default 40, mod slider 40–400 |
-| bankingStrength | 20 | mod default, slider 0–100 |
+| maxThrust (m/s) | 240 | mod default 40, mod slider 2–200 (past it since round 7) |
+| thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
+| bankingStrength | 23 | mod default 20, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
-| mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | round 1 |
-| rudderRate (deg/s) / rudderSmoothing (s) | 108 / 0.4 | mod's rudder keys; 0 = instant |
+| mouseRollSens / mousePitchSens (deg/px) | 0.575 / 1.21 | round 1, +15% in round 7 |
+| rudderRate (deg/s) / rudderSmoothing (s) | 124 / 0.4 | mod's rudder keys 108, +15%; 0 = instant |
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
@@ -102,7 +102,9 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
 
 Thrust is raised from the mod's default (still inside its slider) to give the speed asked for
-in rounds 1 and 6. Measured headless (round 6 defaults): level with W 104 m/s, path exactly on
+in rounds 1, 6 and 7. Round 7 doubled thrustAccel and maxThrust, which doubles cruise exactly
+(cruise = A·M / (A + drag·M)) and keeps the time to reach it: level with W now 209 m/s, ~200
+within 4 s. Round 6 figures, before the doubling: level with W 104 m/s, path exactly on
 the nose; held 20 deg climb 98 m/s at +34 m/s; 20 deg dive 110 m/s; coasting holds height until
 slower than ~30 m/s, then sinks.
 
@@ -148,7 +150,12 @@ board read nose-up), the path sagged 1.3 deg below the nose at cruise (up to 8 d
 thrust faded out at 73 m/s. Camera now looks along the nose, sag cancelled with grip,
 maxThrust 80 -> 120.
 
-**Round 7:** TODO
+**Round 7 (2026-12-06, the designer):** "this feels good"; asked for double top speed and +15%
+handling. thrustAccel 80 -> 160 and maxThrust 120 -> 240 (cruise 104 -> 209 m/s); mouse roll/pitch
+sensitivity, rudderRate, headingFollow and bankingStrength all x1.15. Wind audio now reaches
+full volume at 180 m/s instead of 90.
+
+**Round 8:** TODO
 
 ## Decision
 
