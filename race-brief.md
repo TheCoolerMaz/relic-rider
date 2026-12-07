@@ -55,7 +55,7 @@ stretched edge-of-screen rings into ellipses in the wide view, so they face the 
 | raceGates | 20 |
 | raceLoopRadius (m) | 1500 |
 | raceWobble (m) | 250 |
-| raceMinHeight / raceMaxHeight (m) | 20 / 70 |
+| raceMinHeight / raceMaxHeight (m) | 30 / 105 (was 20 / 70; +50%, designer 2026-12-07) |
 | raceGateRadius (m) | 15 |
 | raceRespawnSpeed (m/s) | 100 |
 

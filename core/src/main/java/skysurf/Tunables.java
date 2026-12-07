@@ -40,8 +40,8 @@ public final class Tunables {
     public int raceGates = 20;
     public float raceLoopRadius = 1500f; // metres from the spawn point (north pole on the globe)
     public float raceWobble = 250f;      // metres each gate strays in or out from the loop
-    public float raceMinHeight = 20f;
-    public float raceMaxHeight = 70f;
+    public float raceMinHeight = 30f;
+    public float raceMaxHeight = 105f;
     public float raceGateRadius = 15f;
     public float raceRespawnSpeed = 100f;// m/s after a crash, just past the last gate passed
 
