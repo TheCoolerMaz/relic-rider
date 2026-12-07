@@ -16,7 +16,7 @@
   "bankingStrength": 34.5,
   "rightingStrength": 0.0,
   "mouseRollSens": 0.8625,
-  "mousePitchSens": 1.815,
+  "mousePitchSens": 0.9,
   "mouseYawSens": 0.2,
   "invertPitch": false,
   "angularDamping": 6.0,

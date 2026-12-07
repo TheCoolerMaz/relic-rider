@@ -96,7 +96,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
 | bankingStrength | 34.5 | mod default 20, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
-| mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 1.815 | round 1, x1.15 in round 7, x1.5 in round 8 |
+| mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 0.9 | round 1, x1.15 in round 7, x1.5 in round 8; pitch halved in round 10 |
 | mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
 | rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
@@ -168,7 +168,11 @@ where you want to go should take the nose there a bit too, like a little A/D. Ad
 yaw mixed with the roll. (This turn also overwrote uncommitted tuning in tunables.json by
 regenerating it; `scripts/sync_tunables.py` now adds/drops keys without touching values.)
 
-**Round 10:** TODO
+**Round 10 (2026-12-06, the designer):** handling too easy, vertical movement too fast, unsure
+which parameter. Cause: mousePitchSens had reached 1.815 deg/px (5x round 1, 2x roll); at 209 m/s
+each degree of pitch is ~3.6 m/s of climb, so a 10 px twitch was ~65 m/s vertical. Halved to 0.9.
+
+**Round 11:** TODO
 
 ## Decision
 
