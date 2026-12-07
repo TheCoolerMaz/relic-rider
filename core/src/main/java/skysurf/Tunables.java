@@ -16,13 +16,13 @@ public final class Tunables {
 
     // Rotation
     public float mouseRollSens = 0.5f;   // degrees of roll per pixel of mouse X
-    public float mousePitchSens = 0.35f; // degrees of pitch per pixel of mouse Y
+    public float mousePitchSens = 1.05f; // degrees of pitch per pixel of mouse Y
     public boolean invertPitch = false;  // false: mouse up = nose up
     public float tailYawRate = 120f;     // degrees/s while A or D is held (D = nose right); negative flips
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float selfLevel = 2f;         // 1/s^2; pull back to upright, from any roll angle (0 = off)
     public float finStrength = 6f;       // 1/s; how fast the nose swings into the direction of travel
-    public float boardLength = 2f;       // metres; A/D swing the board around its nose
+    public float boardLength = 2.4f;     // metres; A/D swing the board around its nose
 
     // Ground and spawn
     public float crashSpeed = 12f;       // vertical m/s into the ground that resets you

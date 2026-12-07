@@ -191,13 +191,13 @@ public final class SkySurfGame extends ApplicationAdapter {
         // Board: deck, red nose, fin, and a capsule rider.
         mb.begin();
         MeshPartBuilder deck = mb.part("deck", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.95f, 0.95f, 0.9f, 1f)));
-        BoxShapeBuilder.build(deck, 0, 0, 0.1f, 0.6f, 0.1f, 1.8f);
+        BoxShapeBuilder.build(deck, 0, 0, 0.12f, 0.84f, 0.1f, 2.16f);   // 2.43 m nose to tail incl. nose
         MeshPartBuilder noseP = mb.part("nose", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.9f, 0.2f, 0.15f, 1f)));
-        BoxShapeBuilder.build(noseP, 0, 0, -0.9f, 0.5f, 0.1f, 0.25f);
-        BoxShapeBuilder.build(noseP, 0, -0.17f, 0.8f, 0.04f, 0.25f, 0.3f);
-        mb.node().translation.set(0, 0.85f, 0.1f);
+        BoxShapeBuilder.build(noseP, 0, 0, -1.08f, 0.7f, 0.1f, 0.3f);
+        BoxShapeBuilder.build(noseP, 0, -0.17f, 0.96f, 0.04f, 0.25f, 0.36f);
+        mb.node().translation.set(0, 0.25f, 0.12f);   // stands on the deck top (y 0.05)
         MeshPartBuilder rider = mb.part("rider", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.2f, 0.3f, 0.6f, 1f)));
-        CapsuleShapeBuilder.build(rider, 0.22f, 1.6f, 12);
+        CapsuleShapeBuilder.build(rider, 0.15f, 0.4f, 12);
         Model boardModel = mb.end();
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
@@ -207,7 +207,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         MeshPartBuilder sp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
                 ColorAttribute.createDiffuse(Color.BLACK), new BlendingAttribute(0.4f),
                 new DepthTestAttribute(GL20.GL_LEQUAL, false), noCull));
-        EllipseShapeBuilder.build(sp, 0.9f, 2.2f, 24, Vector3.Zero, Vector3.Y);
+        EllipseShapeBuilder.build(sp, 1.26f, 2.64f, 24, Vector3.Zero, Vector3.Y);
         Model shadowModel = mb.end();
         models.add(shadowModel);
         shadow = new ModelInstance(shadowModel);

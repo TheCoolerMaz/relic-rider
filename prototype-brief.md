@@ -67,7 +67,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | finStrength | 6 | 0–12 |
 | stallAoa (deg) / stallLiftFrac | 18 / 0.4 | 10–30 / 0–1 |
 | gravity | 9.8 | 6–20 |
-| mouseRollSens / mousePitchSens (deg/px) | 0.5 / 0.35 | 0.2–1.0 |
+| mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | 0.2–2.0 |
 | tailYawRate (deg/s, D = nose right; negative flips) | 120 | 60–240 |
 | angularDamping | 6 | 2–12 |
 | selfLevel | 2 | 0–6 |
@@ -94,6 +94,9 @@ barrel roll; wants more control and more speed ("that's what makes this fun").
 Retune: mouse 0.15/0.12 → 0.5/0.35 deg/px, D now turns the nose right, self-level works from
 any roll angle and the camera no longer flips when inverted, thrust 15 → 30 and drag 0.008 →
 0.005 (cruise ~40 → ~77 m/s), fin 3 → 6, tail rate 90 → 120, damping 4 → 6, spawn 30 → 50 m/s.
+
+Follow-up the same day: rider pill 1/4 as tall (0.4 m), board 20% longer and 40% wider
+(0.84 × 2.43 m, `boardLength` 2.4), pitch sensitivity tripled to 1.05 deg/px for easier control.
 
 **Round 2:** TODO
 
