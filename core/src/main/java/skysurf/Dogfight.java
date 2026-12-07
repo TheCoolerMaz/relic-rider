@@ -134,6 +134,7 @@ public final class Dogfight {
         hp = t.playerHp;
         time = 0;
         dead = cleared = false;
+        locked = null;
         rounds.clear();
         gun.reset();
         havePrev = false;
@@ -195,6 +196,7 @@ public final class Dogfight {
         // at the end of this step and first move next step (moving them now put flak one step
         // behind its aim, ~5 m at 320 m/s).
         moveRounds(board, t, dt);
+        updateLock(board, t);
         int shots = dead ? 0 : gun.update(trigger, t, dt);
         for (int i = 0; i < shots; i++) fireRound(board, t);
         for (Target g : targets) {
@@ -257,27 +259,71 @@ public final class Dogfight {
     }
 
     /**
-     * Aim help (gunAssistDeg > 0): if a live target lies within that cone of the nose, the round
-     * leaves in the direction that, added to the board's own velocity, flies straight at it.
+     * Aim help on the locked target. With the nose within gunAssistDeg of the direction that hits
+     * it, the round leaves in that direction (added to the board's own velocity it flies straight
+     * at the target); further off, the round is bent gunAssistDeg toward it, so the tracers lean
+     * at the target but still miss.
      */
     private void assist(FlightModel board, Vector3 muzzle, Vector3 dir, Tunables t) {
-        if (t.gunAssistDeg <= 0f) return;
-        float cosCone = MathUtils.cosDeg(t.gunAssistDeg), bestCos = cosCone;
-        Target pick = null;
-        for (Target g : targets) {
-            if (!g.alive) continue;
-            d.set(g.pos).sub(muzzle);
-            float dist = d.len();
-            if (dist > reach(t, board.speed) || dist < 1f) continue;
-            float cos = d.scl(1f / dist).dot(board.fwd);
-            if (cos > bestCos) { bestCos = cos; pick = g; }
-        }
-        if (pick == null) return;
-        Vector3 u = d.set(pick.pos).sub(muzzle).nor();
-        float m = t.gunMuzzleSpeed, uv = u.dot(board.vel), disc = uv * uv - board.vel.len2() + m * m;
-        if (disc < 0) return;
+        if (t.gunAssistDeg <= 0f || locked == null) return;
+        if (!hitDirection(locked.pos, muzzle, board.vel, t.gunMuzzleSpeed, d)) return;
+        e.set(dir).crs(d);
+        float cross = e.len(), off = (float) Math.atan2(cross, dir.dot(d)), max = t.gunAssistDeg * MathUtils.degRad;
+        if (off <= max) dir.set(d);
+        else if (cross > 1e-6f) dir.rotateRad(e.scl(1f / cross), max).nor();
+    }
+
+    /**
+     * The unit direction a round must leave the muzzle in so that, added to the board's velocity
+     * `vel`, it flies straight at `target`. False if the muzzle speed can't make it.
+     */
+    static boolean hitDirection(Vector3 target, Vector3 muzzle, Vector3 vel, float m, Vector3 out) {
+        out.set(target).sub(muzzle);
+        if (out.len2() < 1e-6f) return false;
+        out.nor();
+        float uv = out.dot(vel), disc = uv * uv - vel.len2() + m * m;
+        if (disc < 0) return false;
         float s = uv + (float) Math.sqrt(disc);   // closing speed along u: (s u - vel) has length m
-        dir.set(u).scl(s).sub(board.vel).scl(1f / m);
+        out.scl(s).sub(vel).scl(1f / m);
+        return true;
+    }
+
+    // ---- Target lock ----------------------------------------------------------------------------
+
+    /**
+     * Degrees between the nose and the direction that hits the locked target (the angle the assist
+     * compares with gunAssistDeg), or -1 with no lock. The HUD turns the pipper green from this.
+     */
+    public float lockedOffDeg(FlightModel board, Tunables t) {
+        if (locked == null || !hitDirection(locked.pos, board.pos, board.vel, t.gunMuzzleSpeed, d)) return -1f;
+        return (float) Math.atan2(e.set(board.fwd).crs(d).len(), board.fwd.dot(d)) * MathUtils.radDeg;
+    }
+
+    /** The target the gun is locked on, or null. */
+    public Target locked;
+
+    /**
+     * Lock the live target nearest the rounds' path within lockCone and inside the gun's reach;
+     * hold it until it dies, leaves lockKeep or goes out of reach. No switching while held, so the
+     * lock doesn't flicker between targets.
+     */
+    void updateLock(FlightModel board, Tunables t) {
+        Vector3 path = pipper(board, t, 1f, a).sub(board.pos);   // unit direction the rounds fly
+        float reach = reach(t, board.speed);
+        if (locked != null && (!locked.alive || dead || angleTo(locked, board, path) > t.lockKeep * MathUtils.degRad
+                || locked.pos.dst(board.pos) > reach)) locked = null;
+        if (locked != null || dead) return;
+        float best = t.lockCone * MathUtils.degRad;
+        for (Target g : targets) {
+            if (!g.alive || g.pos.dst(board.pos) > reach) continue;
+            float ang = angleTo(g, board, path);
+            if (ang <= best) { best = ang; locked = g; }
+        }
+    }
+
+    private float angleTo(Target g, FlightModel board, Vector3 path) {
+        b.set(g.pos).sub(board.pos);
+        return (float) Math.atan2(c.set(path).crs(b).len(), path.dot(b));
     }
 
     /** Tip a unit direction by a random angle up to `deg`, uniform over the cone's disc. */

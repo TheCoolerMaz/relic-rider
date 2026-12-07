@@ -269,6 +269,112 @@ public class DogfightTest {
         assertFalse("one steady pass with the nose on kills it", turret.alive);
     }
 
+    // ---- Target lock and aim assist ------------------------------------------------------------
+
+    /** Point the nose `deg` off the line to p, about the board's up axis (+ = right), keeping the velocity. */
+    void noseOff(Vector3 p, float deg) {
+        Vector3 dir = new Vector3(p).sub(b.pos).nor();
+        Vector3 vel = new Vector3(b.vel);
+        board(new Vector3(b.pos), dir, 0f);
+        b.rot.mulLeft(new com.badlogic.gdx.math.Quaternion(b.localUp, -deg));
+        b.updateAxes();
+        b.vel.set(vel);
+        b.speed = vel.len();
+    }
+
+    @Test public void theLockTakesTheTargetNearestTheNoseInsideReachAndHoldsIt() {
+        arena(0, 3);
+        Dogfight.Target near = df.targets.get(0), side = df.targets.get(1), far = df.targets.get(2);
+        board(new Vector3(0, 60, 0), new Vector3(0, 0, -1), 0f);
+        near.pos.set(new Vector3(0, 60, -400).rotate(new Vector3(0, 1, 0), -6f));            // 6 deg right
+        side.pos.set(new Vector3(0, 60, -400).rotate(new Vector3(0, 1, 0), 9f));            // 9 deg left
+        far.pos.set(0, 60, -870);                                                            // dead ahead, out of reach
+        fly(false, DT);
+        assertSame("nearest the nose within 10 deg and in reach", near, df.locked);
+        far.pos.set(0, 60, -500);   // now dead ahead and in reach: the lock doesn't jump
+        fly(false, DT);
+        assertSame("held, no switching", near, df.locked);
+        noseOff(near.pos, 24f);
+        fly(false, DT);
+        assertSame("still held at 24 deg", near, df.locked);
+        noseOff(near.pos, 26f);
+        fly(false, DT);
+        assertNotSame("dropped past 25 deg", near, df.locked);
+    }
+
+    @Test public void nothingLocksBeyondTheGunsReach() {
+        arena(0, 1);
+        board(new Vector3(0, 60, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        first(Dogfight.BALLOON).pos.set(0, 60, -Dogfight.reach(t, LIVE_CRUISE) - 30f);
+        fly(false, DT);
+        assertNull(df.locked);
+    }
+
+    /** Rounds hitting a 100 HP balloon 400 m ahead in 0.5 s of fire with the nose `off` degrees right of it. */
+    int hitsWithNoseOff(float off, float assist) {
+        t.gunAssistDeg = assist;
+        arena(0, 1);
+        board(new Vector3(0, 60, 0), new Vector3(0, 0, -1), 0f);
+        Dogfight.Target g = first(Dogfight.BALLOON);
+        g.pos.set(0, 60, -400);
+        g.hp = 100;
+        noseOff(g.pos, off);
+        fly(true, 0.5f);
+        fly(false, 1.5f);
+        return Math.round(100 - g.hp);
+    }
+
+    @Test public void theAssistHitsWithinThreeDegreesAndOnlyLeansBeyond() {
+        assertEquals("2 deg off: every round", 6, hitsWithNoseOff(2f, 3f));
+        assertEquals("the HUD's angle is the one the assist uses", 2f, df.lockedOffDeg(b, t), 0.05f);
+        assertEquals("2 deg off without assist: none (the hitbox is 0.86 deg)", 0, hitsWithNoseOff(2f, 0f));
+        assertEquals("6 deg off: the rounds lean 3 deg toward it and still miss", 0, hitsWithNoseOff(6f, 3f));
+    }
+
+    /**
+     * A steady strafing pass with the nose wandering up to 2 deg round the turret (a circle once a
+     * second), as a hand on a mouse would: predicted ~all rounds with the assist, ~20% without.
+     */
+    float wobblyPass(float assist, float[] rounds) {
+        t.gunAssistDeg = assist;
+        arena(1, 0, pillar(0, 0, 60));
+        Dogfight.Target turret = first(Dogfight.TURRET);
+        turret.hp = 1000;
+        Vector3 start = new Vector3(0, turret.pos.y + 200f, (float) Math.sqrt(700 * 700 - 200 * 200));
+        board(start, new Vector3(turret.pos).sub(start), LIVE_CRUISE);
+        Vector3 vel = new Vector3(b.vel);
+        float time = 0;
+        int fired = 0;
+        while (b.pos.dst(turret.pos) > 100f) {
+            Vector3 los = new Vector3(turret.pos).sub(b.pos).nor();
+            Vector3 side = new Vector3(los).crs(0, 1, 0).nor();
+            Vector3 aim = new Vector3(los).rotate(side.rotate(los, time * 360f), 2f);
+            board(new Vector3(b.pos), aim, 0f);
+            b.vel.set(vel);
+            b.speed = vel.len();
+            boolean fire = b.pos.dst(turret.pos) < 600f;
+            fly(fire, DT);
+            time += DT;
+            for (Dogfight.Event e : df.events) if (e.type == Dogfight.EV_FIRE) fired++;
+            df.clearEvents();
+        }
+        fly(false, 1f);
+        rounds[0] = fired;
+        return 1000 - turret.hp;
+    }
+
+    @Test public void aWobblyPassKillsATurretWithTheAssistButNotWithout() {
+        float[] n = new float[1];
+        float with = wobblyPass(3f, n);
+        float firedWith = n[0];
+        float without = wobblyPass(0f, n);
+        System.out.printf("wobbly strafing pass at %.0f m/s, nose within 2 deg: %.0f/%.0f rounds hit with the 3 deg assist, %.0f/%.0f without%n",
+                LIVE_CRUISE, with, firedWith, without, n[0]);
+        assertTrue("with the assist a 12 HP turret dies in one pass: " + with, with >= t.turretHp);
+        assertTrue("with the assist nearly every round lands: " + with + "/" + firedWith, with >= 0.9f * firedWith);
+        assertTrue("without it, under half: " + without + "/" + n[0], without < 0.5f * n[0]);
+    }
+
     // ---- Wave -----------------------------------------------------------------------------------
 
     @Test public void dyingPausesThenRestartsTheWholeWave() {

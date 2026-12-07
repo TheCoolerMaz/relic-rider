@@ -58,7 +58,9 @@ public final class Tunables {
     public float gunHeatTime = 4f;       // s of continuous fire that overheats the gun
     public float gunCoolRate = 1f;       // s of heat shed per second while not firing
     public float gunLockout = 2f;        // s the gun stays locked after overheating
-    public float gunAssistDeg = 0f;      // rounds fly at a target within this cone of the nose; 0 = off
+    public float gunAssistDeg = 3f;      // nose within this of the locked target: rounds fly at it; further, they bend this much toward it; 0 = off
+    public float lockCone = 10f;         // degrees from the rounds' path a target must be within to lock (and inside gun reach)
+    public float lockKeep = 25f;         // degrees: the lock holds until the target leaves this cone, dies or goes out of reach
     public float targetHitRadius = 6f;   // m; balloons and turrets (fattened: hits within this of the centre)
     public float turretHp = 12f;         // a round does 1
     public float balloonHp = 12f;

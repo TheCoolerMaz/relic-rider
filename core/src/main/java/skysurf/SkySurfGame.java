@@ -973,21 +973,17 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         // The pipper: where the rounds will be at the nearest target ahead's range (or 400 m).
         if (!dogfight.dead) {
-            float range = 400f, reach = Dogfight.reach(tunables, board.speed);
-            boolean onTarget = false;
-            Dogfight.pipper(board, tunables, 1f, tmpV).sub(board.pos);   // unit direction of the rounds
-            float bestCos = MathUtils.cosDeg(8f);
-            Dogfight.Target aimed = null;
-            for (Dogfight.Target g : dogfight.targets) {
-                if (!g.alive) continue;
-                hf.set(g.pos).sub(board.pos);
-                float d = hf.len();
-                if (d > reach || d < 1f) continue;
-                float cos = hf.dot(tmpV) / d;
-                if (cos > bestCos) { bestCos = cos; aimed = g; range = d; }
-            }
+            // Ranged on the locked target (or 400 m). Green when the rounds will hit it: inside the
+            // hitbox, or with the nose inside the assist cone, which sends them straight at it.
+            Dogfight.Target aimed = dogfight.locked;
+            float range = aimed != null ? aimed.pos.dst(board.pos) : 400f;
             Dogfight.pipper(board, tunables, range, pip);
-            if (aimed != null) onTarget = pip.dst(aimed.pos) <= aimed.radius;
+            boolean onTarget = false;
+            if (aimed != null) {
+                float off = dogfight.lockedOffDeg(board, tunables);
+                onTarget = pip.dst(aimed.pos) <= aimed.radius || (off >= 0f && off <= tunables.gunAssistDeg);
+                drawLockBracket(aimed, onTarget);
+            }
             boolean behind = hf.set(pip).sub(chase.cam.position).dot(chase.cam.direction) < 0;
             if (!behind) {
                 chase.cam.project(marker.set(pip));
@@ -1009,6 +1005,26 @@ public final class SkySurfGame extends ApplicationAdapter {
             }
         }
         Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Corner brackets round the locked target, sized to its hitbox on screen (at least 18 px). */
+    private void drawLockBracket(Dogfight.Target g, boolean onTarget) {
+        if (marker.set(g.pos).sub(chase.cam.position).dot(chase.cam.direction) <= 0) return;
+        chase.cam.project(marker.set(g.pos));
+        float x = marker.x, y = marker.y;
+        chase.cam.project(marker.set(g.pos).mulAdd(chase.cam.up, g.radius));
+        float r = Math.max(18f, Math.abs(marker.y - y) * 1.4f), l = r * 0.45f;
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        for (int k = 0; k < 2; k++) {   // dark under bright, so it reads on sky and ground
+            shapes.setColor(k == 0 ? Color.BLACK : onTarget ? GATE_NEXT : MENU_ACCENT);
+            float wdt = k == 0 ? 4f : 2f;
+            for (int sxs = -1; sxs <= 1; sxs += 2) for (int sys = -1; sys <= 1; sys += 2) {
+                float cx = x + sxs * r, cy = y + sys * r;
+                shapes.rectLine(cx, cy, cx - sxs * l, cy, wdt);
+                shapes.rectLine(cx, cy, cx, cy - sys * l, wdt);
+            }
+        }
+        shapes.end();
     }
 
     /** Wave line and the hull and heat bars, top-left under the flight readout. */

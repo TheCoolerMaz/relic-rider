@@ -116,7 +116,8 @@ because going in is pointless, or they win only by flying straight in and soakin
 | gunRoundLife (s) | 0.9 | 818 m reach at cruise |
 | gunSpread (deg) | 0.3 | |
 | gunHeatTime / gunCoolRate / gunLockout | 4 s / 1 per s / 2 s | |
-| gunAssistDeg | 0 | rounds bend toward a target within this cone of the nose; first lever if aiming fails |
+| gunAssistDeg | 3 | was 0; round 1: nose within this of the locked target sends rounds at it, further bends them this much toward it |
+| lockCone / lockKeep (deg) | 10 / 25 | round 1: a target locks inside lockCone of the rounds' path and gun reach; held until it leaves lockKeep |
 | targetHitRadius (m) | 6 | balloons, turrets; boards are 2.4 m long, so hitboxes are fattened |
 | turretHp / balloonHp | 12 / 12 | rounds do 1 |
 | flakRange (m) | 900 | |
@@ -167,6 +168,25 @@ from both rails, flak streaks, turret markers turning orange before a burst, the
 pointing at the shooter, dust where rounds hit a pillar, the hull and heat bars. Not yet seen
 up close: the turret model and its barrel, a turret explosion. The web build compiles (checked
 2026-12-07); its pointer-lock fire path and the gun sound (desktop only) were not tried in a browser.
+
+### Target lock and aim assist (round 1, 2026-12-07)
+
+Designer, first playtest: "the aiming is a little awkward, some kind of loose auto-aim or target
+lock would go a long way". Proposed with numbers, approved, built:
+
+- The live target nearest the rounds' path within `lockCone` 10 deg and inside gun reach locks
+  automatically (corner brackets: amber locked, green when the rounds will hit). The lock holds
+  until the target dies, leaves `lockKeep` 25 deg or goes out of reach: no switching, no flicker.
+- With the nose within `gunAssistDeg` 3 deg of the direction that hits the locked target, rounds
+  leave in that direction; further off they bend 3 deg toward it, lean visibly, and miss. At
+  400 m, 3 deg is 21 m either side of a turret whose hitbox is 6 m (0.86 deg).
+- Caps: lock and assist end at the gun's reach (50 m inside flak range), so no sniping; spread
+  and heat still apply. If turrets get too easy the lever is `turretHp`.
+
+Measured (`DogfightTest`), against the prediction: a strafing pass at 320 m/s with the nose
+wandering up to 2 deg round the turret lands 19 of 19 rounds with the assist and 3 of 19 without
+(predicted ~all and ~20%); one such pass kills a 12 HP turret only with the assist. Nose 2 deg
+off a balloon at 400 m: 6 of 6 hits with the assist, 0 without; 6 deg off: 0 either way.
 
 ### Faked or left out
 
@@ -286,7 +306,8 @@ Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`
 
 ## Playtest notes
 
-TODO
+**Round 1 (2026-12-07, the designer, phase A):** aiming the board at targets felt a little
+awkward; asked for a loose auto-aim or target lock. Built the lock and 3 deg assist above.
 
 ## Decision
 

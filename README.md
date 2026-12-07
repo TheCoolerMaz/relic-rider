@@ -25,7 +25,8 @@ gate, in order, around the loop; R restarts the run, crashes respawn you past th
 
 Dogfight mode (`dogfight` true in tunables.json, wins over race; see `dogfight-brief.md`): hold
 left mouse to fire, shoot the red balloons down the spawn run, then the six flak turrets on pillar
-tops (red dots on the HUD, orange while one is about to fire). R restarts the wave.
+tops (red dots on the HUD, orange while one is about to fire). The target nearest the nose locks
+(brackets; green when your rounds will hit, with a 3 deg aim assist). R restarts the wave.
 
 Tune while playing: edit `assets/tunables.json`, press F5.
 
