@@ -33,7 +33,8 @@ per-second metres (see `Tunables.java`).
   look up with W to climb, dive to gain speed. That grip fades with speed^2 below
   `followFullSpeed` (30 m/s), so a slow board drops until it has built speed, then pulls out.
   Gravity 14 m/s^2, drag 0.1/s.
-- **Vanilla elytra glide (round 2, one F5 away):** `liftScale 1, follow3d false, gravity 32,
+- **Vanilla elytra glide (round 2, one F5 away; verified line by line against the 1.21.10
+  client bytecode):** `liftScale 1, follow3d false, gravity 32,
   headingFollow 2.1, dragH 0.2, dragV 0.4`. Pitch cancels gravity by cos^2, sinking becomes
   forward speed, nosing up spends speed to climb, horizontal velocity blends toward the heading.
 - **Thrust (mod):** `thrustAccel * (1 - speed / maxThrust)` along the nose while W is held.
@@ -48,7 +49,8 @@ per-second metres (see `Tunables.java`).
   the mod's 1800 x yaw sensitivity 0.4 x 0.15) about the deck normal, in the board's own frame,
   about its centre (`yawPivot` 0), eased in and out with a `rudderSmoothing` 0.4 s time
   constant. The mod smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s, hence 0.4.
-  (Reading its code, the mod's literal values work out to ~2.5 s for yaw, 1 s for pitch/roll.)
+  (The mod's literal values are time constants of ~2.5 s for yaw and 1 s for pitch/roll:
+  vanilla's smoother, checked in the 1.21.10 bytecode, is fed seconds from glfwGetTime.)
   Big turns come from banking: roll with the mouse, then pull back.
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 

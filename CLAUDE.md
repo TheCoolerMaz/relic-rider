@@ -14,3 +14,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (`git clone --depth 1 https://codeberg.org/enjarai/do-a-barrel-roll.git reference/do-a-barrel-roll`);
   key files: `mixin/client/LivingEntityMixin.java` (thrust), `flight/RotationModifiers.java`
   (banking, righting), `config/ModConfig.java` (defaults). Vanilla's elytra code is not in it.
+- Vanilla 1.21.10 classes (from the user's CurseForge install,
+  `~/Documents/curseforge/minecraft/Install/versions/1.21.10/1.21.10.jar`) are extracted,
+  gitignored, in `reference/mc-1.21.10`. Obfuscated names: elytra glide is `cew.q(foh)`
+  (LivingEntity), the mouse smoother is `bga`, the mouse is `gaa`. Read with `javap -c -p -constants`.

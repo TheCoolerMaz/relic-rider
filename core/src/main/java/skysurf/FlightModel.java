@@ -10,7 +10,8 @@ import com.badlogic.gdx.math.Vector3;
  *
  * Thrust, banking and righting follow Do a Barrel Roll. By default the board flies where it
  * points (velocity turns toward the nose in 3D, no lift); with liftScale 1 and follow3d off it
- * glides by vanilla Minecraft's elytra rules instead. See Tunables for the unit conversions.
+ * glides by vanilla Minecraft's elytra rules instead (checked against the 1.21.10 client's
+ * bytecode). See Tunables for the unit conversions.
  */
 public final class FlightModel {
     public static final float GROUND_CLEARANCE = 0.3f;
@@ -62,12 +63,12 @@ public final class FlightModel {
         rotate(in, t, dt);
         bankAndRight(t, dt);
         glide(t, dt);
-        thrust(in, t, dt);
 
         float h = (float) Math.exp(-t.dragH * dt);
         vel.x *= h;
         vel.z *= h;
         vel.y *= (float) Math.exp(-t.dragV * dt);
+        thrust(in, t, dt);   // after drag, as the mod adds it to vanilla's already-dragged velocity
         pos.mulAdd(vel, dt);
 
         ground(t, dt);
