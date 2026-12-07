@@ -346,7 +346,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (hf.len2() < 1e-6f) hf.set(1, 0, 0).mul(drawRot).crs(lu);
         sz.set(hf).nor().scl(-1f);
         sx.set(lu).crs(sz);
-        shadow.transform.set(sx, lu, sz, sp);
+        Basis.set(shadow.transform, sx, lu, sz, sp);
         ((BlendingAttribute) shadow.materials.get(0).get(BlendingAttribute.Type)).opacity =
                 0.45f * MathUtils.clamp(1f - alt / 150f, 0f, 1f);
         if (!planet.isGlobe()) ground.transform.setToTranslation(MathUtils.floor(drawPos.x / TILE) * TILE, 0,

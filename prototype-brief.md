@@ -230,7 +230,12 @@ tuned to ~2.8 km/s). The speed FOV widening was pinned at 100 deg vertical (~130
 now it builds over the whole speed range to 82 deg. Also fixed: at 2.8 km/s a step is 46 m, wider
 than a pillar, so pillar collision is now checked every 2 m along each step.
 
-**Round 18:** TODO
+**Round 18 (2026-12-06, the designer):** globe towers stood at odd angles. libGDX's
+Matrix4.set(xAxis, yAxis, zAxis, pos) writes rows, not columns, so pillars, rings and the shadow
+were drawn with the inverse rotation (invisible on the flat world). Replaced with Basis.set;
+tests now check the drawn orientation, not just the stored one.
+
+**Round 19:** TODO
 
 ## Decision
 

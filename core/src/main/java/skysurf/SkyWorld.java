@@ -20,7 +20,7 @@ public final class SkyWorld {
         /** Unit-box transform: centred halfway up, scaled to size. */
         public Matrix4 transform(Matrix4 out) {
             Vector3 centre = new Vector3(base).mulAdd(up, height / 2);
-            return out.set(ax, up, az, centre).scale(halfW * 2, height, halfD * 2);
+            return Basis.set(out, ax, up, az, centre).scale(halfW * 2, height, halfD * 2);
         }
     }
 
@@ -105,7 +105,7 @@ public final class SkyWorld {
     private Matrix4 ringFrame(Vector3 up, Vector3 centre, float yawDeg) {
         Vector3 ax = new Vector3(), az = new Vector3();
         tangentFrame(up, yawDeg, ax, az);
-        return new Matrix4().set(ax, new Vector3(up), az, new Vector3(centre));
+        return Basis.set(new Matrix4(), ax, up, az, centre);
     }
 
     /** Two horizontal axes for local up, rotated by yaw: ax x up = az completes a right-handed frame. */

@@ -30,3 +30,6 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   pole). Never use world +Y as up in the flight model, camera or world: use `Planet.upAt` /
   `FlightModel.localUp`. Small per-step rotations must be built with atan2(|cross|, dot), not
   acos or `Quaternion.setFromCross` (float acos near 1 made the globe's pitch wander).
+- Build transforms from axes with `Basis.set(out, x, y, z, pos)`, never libGDX's
+  `Matrix4.set(xAxis, yAxis, zAxis, pos)`: in 1.14 that writes rows (the inverse rotation). It is
+  invisible on the flat world (no rotation) and tilted every globe pillar, ring and shadow.
