@@ -4,7 +4,7 @@ Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kil
 `prototype-brief.md`.
 
 ```
-./gradlew lwjgl3:run          # play: W thrust, mouse roll/pitch, A/D carve, R reset, Esc free mouse
+./gradlew lwjgl3:run          # play: main menu first; W thrust, mouse roll/pitch, A/D carve, R reset, Esc menu
 ./gradlew build               # compile + flight-model tests and source scans (core/src/test)
 ```
 
@@ -15,7 +15,12 @@ and the `.claude/guard-rules` examples.
 ln -sf ../../scripts/precommit.sh "$(git rev-parse --git-common-dir)/hooks/pre-commit"
 ```
 
-Race mode is on by default (`race` in tunables.json; see `race-brief.md`): fly through the green
+The game opens on a main menu over the paused world: Free flight, Race or Dogfight (Up/Down or
+1-3, Enter or click); Esc in flight opens it again with Resume. tunables.json's `race` and
+`dogfight` keys pick the mode it boots on; after that the menu's pick holds until those keys change
+in the file (F5). Capture and scripted runs skip the menu (`-Pmenu=true` shows it).
+
+Race mode (`race` in tunables.json; see `race-brief.md`): fly through the green
 gate, in order, around the loop; R restarts the run, crashes respawn you past the last gate.
 
 Dogfight mode (`dogfight` true in tunables.json, wins over race; see `dogfight-brief.md`): hold

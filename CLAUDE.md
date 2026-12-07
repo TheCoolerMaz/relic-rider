@@ -43,6 +43,9 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `Rounds`, pure and tested in `DogfightTest`; phase B (pursuers) planned. Capture it with `-Pdogfight=true`
   and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
+- Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
+  reopens it. The mode it picks is held in memory and applied over `race`/`dogfight` after every
+  F5, unless the file's own keys changed; the menu never writes tunables.json.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its

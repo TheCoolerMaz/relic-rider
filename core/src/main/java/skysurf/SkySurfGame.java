@@ -130,6 +130,15 @@ public final class SkySurfGame extends ApplicationAdapter {
         boolean glow;
     }
 
+    // Main menu: boots into it over the paused world; Esc opens it in flight.
+    private final MainMenu menu = new MainMenu();
+    private boolean menuOpen, inGame, wasCaught;
+    private int menuFrames;
+    private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
+    private static final Color MENU_DIM = new Color(0.03f, 0.05f, 0.08f, 0.55f), MENU_PANEL = new Color(0.09f, 0.11f, 0.15f, 0.94f),
+            MENU_ROW = new Color(0.17f, 0.21f, 0.28f, 1f), MENU_ACCENT = new Color(1f, 0.72f, 0.2f, 1f),
+            MENU_TEXT = new Color(0.95f, 0.96f, 0.98f, 1f), MENU_MUTED = new Color(0.66f, 0.71f, 0.79f, 1f);
+
     private ModelInstance ground, boardInst, shadow;
     private Texture checker;
     private SpriteBatch batch;
@@ -160,6 +169,11 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         batch = new SpriteBatch();
         font = new BitmapFont();
+        font.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);   // scaled up in the menu
+        // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
+        menuOpen = Boolean.getBoolean("skysurf.menu") || (shotPath == null && script == null);
+        inGame = !menuOpen;
+        if (menuOpen) menu.open(false, mode, canQuit());
 
         if (shotPath == null) {
             // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
@@ -167,15 +181,28 @@ public final class SkySurfGame extends ApplicationAdapter {
                 try { wind = new WindAudio(); } catch (Throwable e) { Gdx.app.error("SkySurf", "no audio: " + e); }
             }
             // Scripted runs leave the mouse alone; browsers only allow pointer lock after a click.
-            if (script == null && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
+            if (script == null && !menuOpen && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
                 Gdx.input.setCursorCatched(true);
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean keyDown(int key) {
-                if (key == Input.Keys.ESCAPE) Gdx.input.setCursorCatched(false);
+                if (menuOpen) return menuKey(key);
+                if (key == Input.Keys.ESCAPE) openMenu();
+                return true;
+            }
+            @Override public boolean mouseMoved(int x, int y) {
+                if (menuOpen) {   // hover moves the selection
+                    int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
+                    if (i >= 0) menu.selected = i;
+                }
                 return true;
             }
             @Override public boolean touchDown(int x, int y, int pointer, int button) {
+                if (menuOpen) {
+                    int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
+                    if (i >= 0 && button == Input.Buttons.LEFT) { menu.selected = i; activate(menu.current()); }
+                    return true;
+                }
                 if (shotPath == null && script == null && !mouse.grabsOnClick()) Gdx.input.setCursorCatched(true);
                 return true;
             }
@@ -194,6 +221,11 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             String dogfightOverride = System.getProperty("skysurf.dogfight");   // capture runs: -Pdogfight=true
             if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
+            // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
+            GameMode fromFile = GameMode.of(tunables);
+            if (mode == null || fromFile != fileMode) mode = fromFile;
+            fileMode = fromFile;
+            mode.apply(tunables);
             flash("tunables reloaded");
             if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || !raceSignature().equals(builtRace))) {
                 buildWorld();   // flat <-> globe, a new size, race on/off or a new track
@@ -431,6 +463,64 @@ public final class SkySurfGame extends ApplicationAdapter {
         board.updateAxes();
     }
 
+    private boolean canQuit() { return Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL; }
+
+    /** Menu keys arrive as events, so a tap shorter than a frame still counts. */
+    private boolean menuKey(int key) {
+        switch (key) {
+            case Input.Keys.UP: case Input.Keys.W: menu.move(-1); break;
+            case Input.Keys.DOWN: case Input.Keys.S: menu.move(1); break;
+            case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
+            case Input.Keys.ESCAPE: if (inGame) closeMenu(); break;
+            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: {
+                int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
+                if (i >= 0) { menu.selected = i; activate(menu.current()); }
+                break;
+            }
+            default: break;
+        }
+        return true;
+    }
+
+    private void activate(MainMenu.Item item) {
+        if (item == MainMenu.Item.RESUME) closeMenu();
+        else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
+        else startMode(MainMenu.modeOf(item));
+    }
+
+    /** Pause and show the menu, with the mouse freed. */
+    private void openMenu() {
+        if (script != null || (shotPath != null && !Boolean.getBoolean("skysurf.menu"))) return;
+        menuOpen = true;
+        menu.open(inGame, mode, canQuit());
+        Gdx.input.setCursorCatched(false);
+    }
+
+    private void closeMenu() {
+        menuOpen = false;
+        inGame = true;
+        fireArmed = false;   // the click or key that closed the menu doesn't fire
+        pendingMouseX = pendingMouseY = 0;
+        accumulator = 0;
+        if (shotPath == null && script == null && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
+            Gdx.input.setCursorCatched(true);   // the browser grabs on the click itself
+    }
+
+    /** Fly a mode from its start (picking the mode already flown restarts it). */
+    private void startMode(GameMode m) {
+        mode = m;
+        m.apply(tunables);
+        if (!raceSignature().equals(builtRace)) buildWorld();
+        if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
+        else if (race != null) { race.restart(); spawnAtStart(); }
+        else spawnBoard();
+        fx.clear();
+        snapshot();
+        chase.snap();
+        closeMenu();
+        flash(m.label);
+    }
+
     private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
 
     private void gatherInput() {
@@ -503,10 +593,18 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Gdx.graphics.getDeltaTime();
-        gatherInput();
+        if (menuOpen) {   // the world waits: no polled keys, mouse motion dropped
+            mouse.takeX();
+            mouse.takeY();
+            accumulator = 0;
+        } else gatherInput();
+        // The browser drops pointer lock on Esc or a tab switch: treat that as opening the menu.
+        boolean caught = Gdx.input.isCursorCatched();
+        if (!menuOpen && inGame && wasCaught && !caught) openMenu();
+        wasCaught = caught;
 
         accumulator += Math.min(delta, 0.25f);
-        while (accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
+        while (!menuOpen && accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
             snapshot();
             if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
             stepCount++;
@@ -542,7 +640,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         Planet planet = board.planet;
         planet.upAt(drawPos, lu);
         chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
-        if (wind != null) wind.setSpeed(dogfight != null && dogfight.dead ? 0f : board.speed);
+        if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
         viewTime += delta;
         if (dogfight != null) {
             takeDogfightEvents();
@@ -592,11 +690,14 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         if (dogfight == null || !dogfight.dead) modelBatch.render(shadow);
         modelBatch.end();
-        if (race != null) drawGateMarker();
-        if (dogfight != null) drawDogfightOverlay(delta);
-        drawHud(delta);
+        if (menuOpen) drawMenu();
+        else {
+            if (race != null) drawGateMarker();
+            if (dogfight != null) drawDogfightOverlay(delta);
+            drawHud(delta);
+        }
 
-        if (shotPath != null && stepCount >= shotStep) {
+        if (shotPath != null && (stepCount >= shotStep || (menuOpen && ++menuFrames > 5))) {
             saveFrame(Gdx.files.absolute(shotPath));
             Gdx.app.log("SkySurf", "shot saved " + shotPath);
             Gdx.app.exit();
@@ -946,6 +1047,70 @@ public final class SkySurfGame extends ApplicationAdapter {
         shapes.rect(x, y, bw * fill, bh);
     }
 
+    private final com.badlogic.gdx.graphics.g2d.GlyphLayout glyphs = new com.badlogic.gdx.graphics.g2d.GlyphLayout();
+
+    /**
+     * The main menu over the dimmed, paused world: title, one row per choice (name, one line on
+     * what it is), the selected row lit with an accent bar, keys along the bottom.
+     */
+    private void drawMenu() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        menu.layout(w, h);
+        float k = menu.scale, pad = 24f * k;
+        hudMatrix.setToOrtho2D(0, 0, w, h);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.setProjectionMatrix(hudMatrix);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(MENU_DIM);
+        shapes.rect(0, 0, w, h);
+        shapes.setColor(MENU_PANEL);
+        shapes.rect(menu.panelX, menu.panelY, menu.panelW, menu.panelH);
+        float y0 = menu.rowY(menu.selected);
+        shapes.setColor(MENU_ROW);
+        shapes.rect(menu.panelX, y0, menu.panelW, menu.rowH);
+        shapes.setColor(MENU_ACCENT);
+        shapes.rect(menu.panelX, y0, 5f * k, menu.rowH);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+
+        batch.setProjectionMatrix(hudMatrix);
+        batch.begin();
+        float left = menu.panelX + pad, top = menu.panelY + menu.panelH;
+        font.getData().setScale(2.2f * k);
+        font.setColor(MENU_TEXT);
+        font.draw(batch, "Sky Surf", left, top - pad);
+        font.getData().setScale(1f * k);
+        font.setColor(MENU_MUTED);
+        font.draw(batch, inGame ? "Paused" : "Pick a mode", left, top - pad - 44f * k);
+        for (int i = 0; i < menu.items.size; i++) {
+            MainMenu.Item item = menu.items.get(i);
+            GameMode m = MainMenu.modeOf(item);
+            float ry = menu.rowY(i) + menu.rowH;
+            String name = m != null ? m.label : item == MainMenu.Item.RESUME ? "Resume" : "Quit";
+            String blurb = m != null ? m.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
+                    : "Close the game";
+            font.getData().setScale(1.45f * k);
+            font.setColor(i == menu.selected ? MENU_ACCENT : MENU_TEXT);
+            font.draw(batch, name, left, ry - 12f * k);
+            font.getData().setScale(0.95f * k);
+            font.setColor(MENU_MUTED);
+            font.draw(batch, blurb, left, ry - 38f * k);
+            String tag = m != null ? (m == menu.playing ? "flying now   " : "") + (m.ordinal() + 1) : "";
+            if (!tag.isEmpty()) {
+                glyphs.setText(font, tag);
+                font.draw(batch, tag, menu.panelX + menu.panelW - pad - glyphs.width, ry - 14f * k);
+            }
+        }
+        font.getData().setScale(0.95f * k);
+        font.setColor(MENU_MUTED);
+        font.draw(batch, "Up/Down or 1-3 to choose    Enter or click to fly" + (inGame ? "    Esc to resume" : ""),
+                left, menu.panelY + menu.footerH / 2f + 7f * k);
+        font.getData().setScale(1f);
+        font.setColor(Color.BLACK);
+        batch.end();
+    }
+
     private static String clock(float s) {
         if (s < 0) return "--:--.--";
         int m = (int) (s / 60);
@@ -967,7 +1132,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
         font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   "
                 + (dogfight != null ? "left mouse fire   R restart wave" : "R reset/restart race")
-                + "   F5 reload tunables.json   Esc free mouse"
+                + "   F5 reload tunables.json   Esc menu"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;

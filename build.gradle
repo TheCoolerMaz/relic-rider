@@ -59,6 +59,8 @@ project(':lwjgl3') {
         // -Pdogfight=true|false: override dogfight mode for capture runs
         if (project.hasProperty('dogfight')) systemProperty 'skysurf.dogfight', project.property('dogfight')
         // -PspawnHeading=<deg>: turn the free-flight/dogfight spawn (+ = right), for captures
+        // -Pmenu=true: show the main menu in a capture run (they skip it otherwise)
+        if (project.hasProperty('menu')) systemProperty 'skysurf.menu', project.property('menu')
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
     }
 }
