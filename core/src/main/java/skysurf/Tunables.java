@@ -65,8 +65,9 @@ public final class Tunables {
     public float spawnSpeed = 50f;
 
     // Chase camera
-    public float camDistance = 6f;
-    public float camHeight = 1.5f;       // board sits this far below the view line
+    public float camDistance = 7f;
+    public float camHeight = 0.4f;       // camera this far above the board; near board height so it reads level
+                                         // (higher = the board climbs toward the vanishing point on screen)
     public float camTravelBlend = 0.6f;  // 0 = look along the nose; higher leans the view toward the direction of travel,
                                          // so in a slide you see the tail kick out (in normal flight they line up)
     public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod

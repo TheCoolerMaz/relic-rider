@@ -106,7 +106,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | airAlign / sideGrip | 15 / 3 | round 13; both quoted at 100 m/s, scale with speed^2 / speed |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
-| camDistance / camHeight / camRate / camLevelPull | 6 / 1.5 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
+| camDistance / camHeight / camRate / camLevelPull | 7 / 0.4 / 25 / 0 | round 2 had camRate 8, camLevelPull 1; round 14 lowered the camera |
 | camTravelBlend | 0.6 | round 12; 0 = look along the nose |
 | fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
 
@@ -194,7 +194,13 @@ path, and coordinated mouse/bank turns; predictions were written first and match
 measurements above. Process change: feel requests are restated as predicted numbers plus the
 force that limits them before building (CLAUDE.md).
 
-**Round 14:** TODO
+**Round 14 (2026-12-06, the designer):** tail push "feels a lot better"; the board still looks
+tilted up. Perspective: 1.5 m above, looking along the nose, the board's tail was 17.4 deg below
+the centre and its nose 11.8 deg, so the deck drew as a stripe rising 5.6 deg toward the
+vanishing point. Predicted 1.2 deg at 0.4 m up, 7 m back; camera moved there, and the
+before/after frames show a level sliver instead of a climbing trapezoid.
+
+**Round 15:** TODO
 
 ## Decision
 
