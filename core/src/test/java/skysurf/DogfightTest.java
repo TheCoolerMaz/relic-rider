@@ -208,13 +208,14 @@ public class DogfightTest {
     // ---- Flak -----------------------------------------------------------------------------------
 
     /**
-     * A turret on a 60 m pillar at the origin; the board passes 500 m out at 100 m. Returns the
+     * A turret on a 60 m pillar at the origin; the board passes `out` m out at 100 m. Returns the
      * damage taken from the first burst, with the board doing `after` (deg/s of turn) from the
-     * moment the glow ends.
+     * moment the glow ends. `seed` restarts the wave that many times first, for another spread draw.
      */
-    float firstBurst(float speed, float steadyTurn, float after) {
+    float firstBurst(float speed, float steadyTurn, float after, float out, int seed) {
         arena(1, 0, pillar(0, 0, 60));
-        board(new Vector3(-500, 100, 300), new Vector3(0, 0, -1), speed);
+        for (int i = 0; i < seed; i++) df.restart(t);
+        board(new Vector3(-out, 100, 300), new Vector3(0, 0, -1), speed);
         Dogfight.Target turret = first(Dogfight.TURRET);
         turretTurn(steadyTurn);
         float start = df.hp;
@@ -226,17 +227,37 @@ public class DogfightTest {
         return start - df.hp;
     }
 
+    float firstBurst(float speed, float steadyTurn, float after) { return firstBurst(speed, steadyTurn, after, 500f, 0); }
+
+    /** Mean damage of one burst over SEEDS spread draws. */
+    float meanBurst(float speed, float steadyTurn, float after, float out) {
+        float sum = 0;
+        for (int seed = 0; seed < SEEDS; seed++) sum += firstBurst(speed, steadyTurn, after, out, seed);
+        return sum / SEEDS;
+    }
+
+    static final int SEEDS = 40;
+
     /** Settle the board into a steady turn so the turret's read of it is steady too. */
     void turretTurn(float degPerS) { turnDegPerS = degPerS; }
 
-    @Test public void flakHitsSteadyFlight() {
-        float straight = firstBurst(LIVE_CRUISE, 0, 0), straight209 = firstBurst(209, 0, 0);
-        float turning = firstBurst(LIVE_CRUISE, 20, 0);
-        System.out.printf("one burst on steady flight: straight %.0f (209 m/s: %.0f), 20 deg/s turn %.0f damage%n",
-                straight, straight209, turning);
-        assertTrue("brief: ~32 from a burst on a straight board, got " + straight, straight >= 24 && straight <= 40);
-        assertTrue("209 m/s: " + straight209, straight209 >= 24);
-        assertTrue("a steady turn is as hittable, got " + turning, turning >= 24);
+    /**
+     * Round 2 (playtest: "too accurate, explodes too large"): 1.2 deg spread, 5 m blast. A shell
+     * lands uniformly in a disc of radius r tan(1.2 deg), r the shell's range to the intercept, so it
+     * hits with p = (5 / that)^2, capped at 1. A board crossing at 320 m/s is met at about
+     * d * 550 / sqrt(550^2 - 320^2) = 1.23 d: from 520 m, ~640 m out, p = 0.14, ~0.7 of 5 shells,
+     * ~6 damage a burst (was 32); from 260 m, ~320 m out, p = 0.56, ~22. Means of 40 draws:
+     * 5.2 and 18.4 (2026-12-07).
+     */
+    @Test public void flakHitsSteadyFlightLessOftenFarOut() {
+        float straight = meanBurst(LIVE_CRUISE, 0, 0, 500f), turning = meanBurst(LIVE_CRUISE, 20, 0, 500f);
+        float slow = meanBurst(209, 0, 0, 500f), close = meanBurst(LIVE_CRUISE, 0, 0, 250f);
+        System.out.printf("mean damage of one burst on steady flight: 500 m out straight %.1f (209 m/s: %.1f), "
+                + "20 deg/s turn toward it %.1f; 250 m out %.1f%n", straight, slow, turning, close);
+        assertTrue("500 m out: ~6, got " + straight, straight >= 3 && straight <= 10);
+        assertTrue("209 m/s is met nearer: " + slow, slow >= 3 && slow <= 14);
+        assertTrue("a steady turn is still hit: " + turning, turning >= 3 && turning <= 18);
+        assertTrue("250 m out: ~22, got " + close, close >= 14 && close <= 30);
     }
 
     @Test public void aChangeOfManoeuvreAfterTheGlowDodgesTheBurst() {
@@ -290,16 +311,16 @@ public class DogfightTest {
         side.pos.set(new Vector3(0, 60, -400).rotate(new Vector3(0, 1, 0), 9f));            // 9 deg left
         far.pos.set(0, 60, -870);                                                            // dead ahead, out of reach
         fly(false, DT);
-        assertSame("nearest the nose within 10 deg and in reach", near, df.locked);
+        assertSame("nearest the nose within the 15 deg cone and in reach", near, df.locked);
         far.pos.set(0, 60, -500);   // now dead ahead and in reach: the lock doesn't jump
         fly(false, DT);
         assertSame("held, no switching", near, df.locked);
-        noseOff(near.pos, 24f);
+        noseOff(near.pos, 29f);
         fly(false, DT);
-        assertSame("still held at 24 deg", near, df.locked);
-        noseOff(near.pos, 26f);
+        assertSame("still held at 29 deg", near, df.locked);
+        noseOff(near.pos, 31f);
         fly(false, DT);
-        assertNotSame("dropped past 25 deg", near, df.locked);
+        assertNotSame("dropped past 30 deg", near, df.locked);
     }
 
     @Test public void nothingLocksBeyondTheGunsReach() {
@@ -324,18 +345,18 @@ public class DogfightTest {
         return Math.round(100 - g.hp);
     }
 
-    @Test public void theAssistHitsWithinThreeDegreesAndOnlyLeansBeyond() {
-        assertEquals("2 deg off: every round", 6, hitsWithNoseOff(2f, 3f));
-        assertEquals("the HUD's angle is the one the assist uses", 2f, df.lockedOffDeg(b, t), 0.05f);
-        assertEquals("2 deg off without assist: none (the hitbox is 0.86 deg)", 0, hitsWithNoseOff(2f, 0f));
-        assertEquals("6 deg off: the rounds lean 3 deg toward it and still miss", 0, hitsWithNoseOff(6f, 3f));
+    @Test public void theAssistHitsWithinFiveDegreesAndOnlyLeansBeyond() {
+        assertEquals("4 deg off: every round", 6, hitsWithNoseOff(4f, t.gunAssistDeg));
+        assertEquals("the HUD's angle is the one the assist uses", 4f, df.lockedOffDeg(b, t), 0.05f);
+        assertEquals("4 deg off without assist: none (the hitbox is 0.86 deg)", 0, hitsWithNoseOff(4f, 0f));
+        assertEquals("8 deg off: the rounds lean 5 deg toward it and still miss", 0, hitsWithNoseOff(8f, 5f));
     }
 
     /**
-     * A steady strafing pass with the nose wandering up to 2 deg round the turret (a circle once a
-     * second), as a hand on a mouse would: predicted ~all rounds with the assist, ~20% without.
+     * A steady strafing pass with the nose wandering `wobble` deg round the turret (a circle once a
+     * second), as a hand on a mouse would: predicted ~all rounds with the assist, few without.
      */
-    float wobblyPass(float assist, float[] rounds) {
+    float wobblyPass(float assist, float wobble, float[] rounds) {
         t.gunAssistDeg = assist;
         arena(1, 0, pillar(0, 0, 60));
         Dogfight.Target turret = first(Dogfight.TURRET);
@@ -348,7 +369,7 @@ public class DogfightTest {
         while (b.pos.dst(turret.pos) > 100f) {
             Vector3 los = new Vector3(turret.pos).sub(b.pos).nor();
             Vector3 side = new Vector3(los).crs(0, 1, 0).nor();
-            Vector3 aim = new Vector3(los).rotate(side.rotate(los, time * 360f), 2f);
+            Vector3 aim = new Vector3(los).rotate(side.rotate(los, time * 360f), wobble);
             board(new Vector3(b.pos), aim, 0f);
             b.vel.set(vel);
             b.speed = vel.len();
@@ -365,11 +386,12 @@ public class DogfightTest {
 
     @Test public void aWobblyPassKillsATurretWithTheAssistButNotWithout() {
         float[] n = new float[1];
-        float with = wobblyPass(3f, n);
+        float assist = t.gunAssistDeg;
+        float with = wobblyPass(assist, 4f, n);
         float firedWith = n[0];
-        float without = wobblyPass(0f, n);
-        System.out.printf("wobbly strafing pass at %.0f m/s, nose within 2 deg: %.0f/%.0f rounds hit with the 3 deg assist, %.0f/%.0f without%n",
-                LIVE_CRUISE, with, firedWith, without, n[0]);
+        float without = wobblyPass(0f, 4f, n);
+        System.out.printf("wobbly strafing pass at %.0f m/s, nose 4 deg off: %.0f/%.0f rounds hit with the %.0f deg assist, %.0f/%.0f without%n",
+                LIVE_CRUISE, with, firedWith, assist, without, n[0]);
         assertTrue("with the assist a 12 HP turret dies in one pass: " + with, with >= t.turretHp);
         assertTrue("with the assist nearly every round lands: " + with + "/" + firedWith, with >= 0.9f * firedWith);
         assertTrue("without it, under half: " + without + "/" + n[0], without < 0.5f * n[0]);

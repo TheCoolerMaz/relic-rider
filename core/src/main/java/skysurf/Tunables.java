@@ -58,9 +58,9 @@ public final class Tunables {
     public float gunHeatTime = 4f;       // s of continuous fire that overheats the gun
     public float gunCoolRate = 1f;       // s of heat shed per second while not firing
     public float gunLockout = 2f;        // s the gun stays locked after overheating
-    public float gunAssistDeg = 3f;      // nose within this of the locked target: rounds fly at it; further, they bend this much toward it; 0 = off
-    public float lockCone = 10f;         // degrees from the rounds' path a target must be within to lock (and inside gun reach)
-    public float lockKeep = 25f;         // degrees: the lock holds until the target leaves this cone, dies or goes out of reach
+    public float gunAssistDeg = 5f;      // nose within this of the locked target: rounds fly at it; further, they bend this much toward it; 0 = off
+    public float lockCone = 15f;         // degrees from the rounds' path a target must be within to lock (and inside gun reach)
+    public float lockKeep = 30f;         // degrees: the lock holds until the target leaves this cone, dies or goes out of reach
     public float targetHitRadius = 6f;   // m; balloons and turrets (fattened: hits within this of the centre)
     public float turretHp = 12f;         // a round does 1
     public float balloonHp = 12f;
@@ -70,8 +70,8 @@ public final class Tunables {
     public float flakBurst = 0.5f;       // s the burst lasts
     public int flakShells = 5;           // shells per burst
     public float flakReload = 2.5f;      // s between bursts
-    public float flakSpread = 0.5f;      // degrees
-    public float flakBlastRadius = 8f;   // m; shells burst at the aimed point (a time fuse)
+    public float flakSpread = 1.2f;      // degrees
+    public float flakBlastRadius = 5f;   // m; shells burst at the aimed point (a time fuse)
     public float flakDamage = 8f;        // per shell bursting within the blast radius
     public float hitShake = 0.6f;        // 0..1 camera shake when flak hits you; 0 = off
 

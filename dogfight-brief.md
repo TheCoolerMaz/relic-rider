@@ -116,14 +116,14 @@ because going in is pointless, or they win only by flying straight in and soakin
 | gunRoundLife (s) | 0.9 | 818 m reach at cruise |
 | gunSpread (deg) | 0.3 | |
 | gunHeatTime / gunCoolRate / gunLockout | 4 s / 1 per s / 2 s | |
-| gunAssistDeg | 3 | was 0; round 1: nose within this of the locked target sends rounds at it, further bends them this much toward it |
-| lockCone / lockKeep (deg) | 10 / 25 | round 1: a target locks inside lockCone of the rounds' path and gun reach; held until it leaves lockKeep |
+| gunAssistDeg | 5 | was 0; round 1: 3, nose within this of the locked target sends rounds at it, further bends them this much toward it; round 2: 5 |
+| lockCone / lockKeep (deg) | 15 / 30 | round 1: 10 / 25, a target locks inside lockCone of the rounds' path and gun reach; held until it leaves lockKeep; round 2: 15 / 30 |
 | targetHitRadius (m) | 6 | balloons, turrets; boards are 2.4 m long, so hitboxes are fattened |
 | turretHp / balloonHp | 12 / 12 | rounds do 1 |
 | flakRange (m) | 900 | |
 | flakShellSpeed (m/s) | 550 | planned 350 against a 209 m/s board; 550 keeps the ~1.7x ratio at the live 320 |
 | flakWarn / flakBurst / flakReload (s) | 0.6 / 0.5 / 2.5 | 5 shells per burst |
-| flakSpread (deg) / flakBlastRadius (m) / flakDamage | 0.5 / 8 / 8 | |
+| flakSpread (deg) / flakBlastRadius (m) / flakDamage | 1.2 / 5 / 8 | was 0.5 / 8; round 2: "too accurate, explodes too large" |
 | playerHp | 100 | |
 | dogfightTurrets | 6 | two clusters of three |
 
@@ -187,6 +187,35 @@ Measured (`DogfightTest`), against the prediction: a strafing pass at 320 m/s wi
 wandering up to 2 deg round the turret lands 19 of 19 rounds with the assist and 3 of 19 without
 (predicted ~all and ~20%); one such pass kills a 12 HP turret only with the assist. Nose 2 deg
 off a balloon at 400 m: 6 of 6 hits with the assist, 0 without; 6 deg off: 0 either way.
+
+### Round 2: looser flak, a more forgiving lock (2026-12-07)
+
+Designer: "the turrets are too accurate and their shells explode too large; the target lock needs
+to be a little more forgiving". Changed: `flakSpread` 0.5 -> 1.2 deg, `flakBlastRadius` 8 -> 5 m
+(the puff is drawn at the blast radius, so it looks smaller too), `gunAssistDeg` 3 -> 5,
+`lockCone` 10 -> 15, `lockKeep` 25 -> 30.
+
+Predicted: a shell lands uniformly in a disc of radius r tan(spread), r its range to the
+intercept, so it hits with p = (blast / that)^2. A board crossing at 320 m/s is met ~1.23x farther
+out than where it was when the turret fired. From 520 m (met ~640 m out) p = 0.14, ~6 damage a
+burst; from 260 m (met ~320 m out) p = 0.56, ~22. At 400 m the assist covers 35 m either side of a
+turret.
+
+Measured (`DogfightTest`, mean of 40 spread draws per case):
+
+| Case | Before | After |
+|---|---|---|
+| one burst, board crossing 500 m out at 320 m/s | 40 | 5.2 |
+| same at 209 m/s (met nearer) | 40 | 9.0 |
+| same in a steady 20 deg/s turn toward the turret | 40 | 13.8 |
+| one burst, crossing 250 m out | 40 | 18.4 |
+| turn-rate change of ≥ 5 deg/s after the glow | 0 | 0 |
+| nose 4 deg off a balloon at 400 m, 0.5 s of fire | 0 of 6 | 6 of 6 (8 deg off: 0) |
+| strafing pass, nose wandering 4 deg round the turret | 3 of 19 at 2 deg | 19 of 19 with assist, 1 without |
+| straight dive from 700 m, hull lost to the one burst | 40 | 32 (a head-on dive is met close) |
+
+So a pass still costs something up close, and long crossings mostly don't. If flak now feels
+toothless at range, the lever is `flakSpread` alone (0.9 gives 1.8x the hits at 640 m).
 
 ### Faked or left out
 
@@ -308,6 +337,9 @@ Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`
 
 **Round 1 (2026-12-07, the designer, phase A):** aiming the board at targets felt a little
 awkward; asked for a loose auto-aim or target lock. Built the lock and 3 deg assist above.
+
+**Round 2 (2026-12-07, the designer):** turrets too accurate, shells exploded too large, and the
+lock not forgiving enough. Retuned above (round 2).
 
 ## Decision
 
