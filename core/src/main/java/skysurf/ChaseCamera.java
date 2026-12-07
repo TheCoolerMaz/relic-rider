@@ -1,0 +1,57 @@
+package skysurf;
+
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
+
+/** Behind-and-above follow camera with frame-rate independent smoothing. */
+public final class ChaseCamera {
+    public final PerspectiveCamera cam;
+    private final Vector3 smoothPos = new Vector3(), smoothUp = new Vector3(0, 1, 0), smoothFwd = new Vector3(0, 0, -1);
+    private final Vector3 fwd = new Vector3(), up = new Vector3(), look = new Vector3();
+    private boolean snapped;
+
+    public ChaseCamera(float width, float height) {
+        cam = new PerspectiveCamera(70f, width, height);
+        cam.near = 0.5f;
+        cam.far = 1600f;
+    }
+
+    public void snap() { snapped = false; }
+
+    /** Call once per render frame, after the sim, with the interpolated board pose. */
+    public void update(Vector3 boardPos, Quaternion boardRot, float speed, Tunables t, float dt) {
+        fwd.set(0, 0, -1).mul(boardRot);
+        up.set(0, 1, 0).mul(boardRot);
+        // Follow the board's up, pulled toward world up only while the board is upright.
+        // Continuous through a barrel roll: inverted, the camera simply rolls with the board.
+        Vector3 upTarget = look.set(up).mulAdd(Vector3.Y, t.camLevelPull * Math.max(0f, up.y)).nor();
+
+        // Smooth the camera's angle around the board, not its world position: a lagged
+        // position would trail further behind the faster you fly.
+        if (!snapped) {
+            smoothFwd.set(fwd);
+            smoothUp.set(upTarget);
+            snapped = true;
+        } else {
+            float k = 1f - (float) Math.exp(-t.camRate * dt);
+            smoothFwd.lerp(fwd, k).nor();
+            smoothUp.lerp(upTarget, k).nor();
+        }
+        smoothPos.set(smoothFwd).scl(-t.camDistance).add(boardPos).add(0, t.camHeight, 0);
+        if (smoothPos.y < 0.8f) smoothPos.y = 0.8f;
+
+        look.set(fwd).scl(t.lookAhead).add(boardPos);
+        cam.position.set(smoothPos);
+        cam.direction.set(look).sub(smoothPos).nor();
+        cam.up.set(Math.abs(cam.direction.dot(smoothUp)) > 0.98f ? up : smoothUp);
+        cam.normalizeUp();
+        cam.fieldOfView = t.fovBase + Math.min(speed * t.fovSpeedGain, t.fovMaxExtra);
+        cam.update();
+    }
+
+    public void resize(int w, int h) {
+        cam.viewportWidth = w;
+        cam.viewportHeight = h;
+    }
+}

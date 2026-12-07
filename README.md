@@ -1,0 +1,19 @@
+# Sky Surf (prototype)
+
+Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kill rules are in
+`prototype-brief.md`.
+
+```
+./gradlew lwjgl3:run          # play: W thrust, mouse roll/pitch, A/D carve, R reset, Esc free mouse
+./gradlew build               # compile + flight-model tests (core/src/test)
+```
+
+Tune while playing: edit `assets/tunables.json`, press F5.
+
+Capture flags (for checking changes without playing):
+- `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits.
+- `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, mx=, my= in px
+  per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
+
+Layout: `FlightModel` (pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
+`WindAudio` (noise pitched by speed), `SkySurfGame` (fixed step, render, HUD, capture).
