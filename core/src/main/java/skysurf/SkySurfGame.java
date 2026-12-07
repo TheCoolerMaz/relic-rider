@@ -132,7 +132,8 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     // Main menu: boots into it over the paused world; Esc opens it in flight.
     private final MainMenu menu = new MainMenu();
-    private boolean menuOpen, inGame, wasCaught;
+    private boolean menuOpen, inGame, wasCaught, draggingSlider;
+    private com.badlogic.gdx.Preferences prefs;   // per-player settings (mouse sensitivity); null in captures and scripted runs
     private int menuFrames;
     private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
     private static final Color MENU_DIM = new Color(0.03f, 0.05f, 0.08f, 0.55f), MENU_PANEL = new Color(0.09f, 0.11f, 0.15f, 0.94f),
@@ -174,6 +175,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         menuOpen = Boolean.getBoolean("skysurf.menu") || (shotPath == null && script == null);
         inGame = !menuOpen;
         if (menuOpen) menu.open(false, mode, canQuit());
+        // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
+        // the web). Captures and scripted runs leave them out, so they stay reproducible.
+        if (shotPath == null && script == null) {
+            prefs = Gdx.app.getPreferences("sky-surf");
+            menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
+        }
 
         if (shotPath == null) {
             // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
@@ -185,6 +192,14 @@ public final class SkySurfGame extends ApplicationAdapter {
                 Gdx.input.setCursorCatched(true);
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
+            @Override public boolean touchDragged(int x, int y, int pointer) {
+                if (menuOpen && draggingSlider) setSensitivity(menu.stepAt(x));
+                return true;
+            }
+            @Override public boolean touchUp(int x, int y, int pointer, int button) {
+                draggingSlider = false;
+                return true;
+            }
             @Override public boolean keyDown(int key) {
                 if (menuOpen) return menuKey(key);
                 if (key == Input.Keys.ESCAPE) openMenu();
@@ -200,7 +215,13 @@ public final class SkySurfGame extends ApplicationAdapter {
             @Override public boolean touchDown(int x, int y, int pointer, int button) {
                 if (menuOpen) {
                     int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
-                    if (i >= 0 && button == Input.Buttons.LEFT) { menu.selected = i; activate(menu.current()); }
+                    if (i >= 0 && button == Input.Buttons.LEFT) {
+                        menu.selected = i;
+                        if (menu.current() == MainMenu.Item.SENSITIVITY) {   // click or drag on the bar sets it
+                            draggingSlider = menu.onTrack(x);
+                            if (draggingSlider) setSensitivity(menu.stepAt(x));
+                        } else activate(menu.current());
+                    }
                     return true;
                 }
                 if (shotPath == null && script == null && !mouse.grabsOnClick()) Gdx.input.setCursorCatched(true);
@@ -472,6 +493,10 @@ public final class SkySurfGame extends ApplicationAdapter {
             case Input.Keys.DOWN: case Input.Keys.S: menu.move(1); break;
             case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
             case Input.Keys.ESCAPE: if (inGame) closeMenu(); break;
+            case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
+                if (menu.current() == MainMenu.Item.SENSITIVITY)
+                    setSensitivity(menu.sensStep + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: {
                 int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
                 if (i >= 0) { menu.selected = i; activate(menu.current()); }
@@ -485,7 +510,14 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void activate(MainMenu.Item item) {
         if (item == MainMenu.Item.RESUME) closeMenu();
         else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
-        else startMode(MainMenu.modeOf(item));
+        else if (item != MainMenu.Item.SENSITIVITY) startMode(MainMenu.modeOf(item));
+    }
+
+    /** Set the mouse sensitivity step and save it straight away (a browser tab can close without warning). */
+    private void setSensitivity(int step) {
+        if (!menu.setStep(step) || prefs == null) return;
+        prefs.putInteger("mouseSensitivityStep", menu.sensStep);
+        prefs.flush();
     }
 
     /** Pause and show the menu, with the mouse freed. */
@@ -535,8 +567,8 @@ public final class SkySurfGame extends ApplicationAdapter {
                 mx *= tunables.webMouseScale;
                 my *= tunables.webMouseScale;
             }
-            mx *= tunables.mouseScale;      // the units the sensitivities were tuned in
-            my *= tunables.mouseScale;
+            mx *= tunables.mouseScale * menu.sensitivity();   // the units the sensitivities were tuned in, times the player's own setting
+            my *= tunables.mouseScale * menu.sensitivity();
             mouseApplied += Math.abs(mx);   // what the board gets, after any scaling
             pendingMouseX += mx;
             pendingMouseY -= my;   // screen y grows downward
@@ -1087,6 +1119,19 @@ public final class SkySurfGame extends ApplicationAdapter {
         shapes.rect(menu.panelX, y0, menu.panelW, menu.rowH);
         shapes.setColor(MENU_ACCENT);
         shapes.rect(menu.panelX, y0, 5f * k, menu.rowH);
+        int si = menu.items.indexOf(MainMenu.Item.SENSITIVITY, true);
+        if (si >= 0) {   // the slider: a track, filled up to the knob, a tick at 100%
+            float cy = menu.rowY(si) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(menu.sensStep);
+            boolean lit = si == menu.selected;
+            shapes.setColor(MENU_MUTED.r * 0.45f, MENU_MUTED.g * 0.45f, MENU_MUTED.b * 0.45f, 1f);
+            shapes.rect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th);
+            shapes.setColor(lit ? MENU_ACCENT : MENU_MUTED);
+            shapes.rect(menu.trackX0, cy - th / 2f, knob - menu.trackX0, th);
+            shapes.setColor(MENU_MUTED);
+            shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
+            shapes.setColor(lit ? MENU_ACCENT : MENU_TEXT);
+            shapes.circle(knob, cy, 8f * k, 20);
+        }
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
@@ -1103,15 +1148,21 @@ public final class SkySurfGame extends ApplicationAdapter {
             MainMenu.Item item = menu.items.get(i);
             GameMode m = MainMenu.modeOf(item);
             float ry = menu.rowY(i) + menu.rowH;
-            String name = m != null ? m.label : item == MainMenu.Item.RESUME ? "Resume" : "Quit";
+            boolean sens = item == MainMenu.Item.SENSITIVITY;
+            String name = m != null ? m.label : item == MainMenu.Item.RESUME ? "Resume" : sens ? "Mouse sensitivity" : "Quit";
             String blurb = m != null ? m.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
-                    : "Close the game";
+                    : sens ? "Lower it if the board turns too far" : "Close the game";
             font.getData().setScale(1.45f * k);
             font.setColor(i == menu.selected ? MENU_ACCENT : MENU_TEXT);
             font.draw(batch, name, left, ry - 12f * k);
             font.getData().setScale(0.95f * k);
             font.setColor(MENU_MUTED);
             font.draw(batch, blurb, left, ry - 38f * k);
+            if (sens) {
+                font.getData().setScale(1.1f * k);
+                font.setColor(i == menu.selected ? MENU_ACCENT : MENU_TEXT);
+                font.draw(batch, MainMenu.label(menu.sensStep), menu.trackX1 + 16f * k, menu.rowY(i) + menu.rowH / 2f + 8f * k);
+            }
             String tag = m != null ? (m == menu.playing ? "flying now   " : "") + (m.ordinal() + 1) : "";
             if (!tag.isEmpty()) {
                 glyphs.setText(font, tag);
@@ -1120,8 +1171,9 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         font.getData().setScale(0.95f * k);
         font.setColor(MENU_MUTED);
-        font.draw(batch, "Up/Down or 1-3 to choose    Enter or click to fly" + (inGame ? "    Esc to resume" : ""),
-                left, menu.panelY + menu.footerH / 2f + 7f * k);
+        String keys = menu.current() == MainMenu.Item.SENSITIVITY ? "Left/Right or drag the bar to set    Up/Down to move"
+                : "Up/Down or 1-3 to choose    Enter or click to fly";
+        font.draw(batch, keys + (inGame ? "    Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 7f * k);
         font.getData().setScale(1f);
         font.setColor(Color.BLACK);
         batch.end();

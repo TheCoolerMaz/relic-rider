@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // free, race, dogfight
+        m.open(false, GameMode.FREE, false);   // free, race, dogfight, sensitivity
         m.move(-1);
-        assertEquals(MainMenu.Item.DOGFIGHT, m.current());
+        assertEquals(MainMenu.Item.SENSITIVITY, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.FREE, m.current());
-        m.move(4);
+        m.move(5);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -42,7 +42,7 @@ public class MainMenuTest {
 
     @Test public void clicksLandOnTheRowUnderThemAndMissOutsideThePanel() {
         MainMenu m = new MainMenu();
-        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, quit
+        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, sensitivity, quit
         for (int[] size : new int[][] {{1280, 720}, {1920, 1080}, {3440, 1440}, {1280, 800}, {800, 400}}) {
             m.layout(size[0], size[1]);
             assertTrue("fits " + size[0] + "x" + size[1], m.panelY >= 15f && m.panelX >= 15f);
@@ -65,5 +65,38 @@ public class MainMenuTest {
         t.dogfight = true;
         assertEquals("dogfight wins when both are on", GameMode.DOGFIGHT, GameMode.of(t));
         assertNull(MainMenu.modeOf(MainMenu.Item.RESUME));
+    }
+
+    @Test public void sensitivityStepsAreEvenAndClamped() {
+        MainMenu m = new MainMenu();
+        assertEquals("starts at the tuned feel", 1f, m.sensitivity(), 1e-6f);
+        assertEquals("100%", MainMenu.label(0));
+        assertEquals("each step is the same ratio", MainMenu.sensitivityOf(1) / MainMenu.sensitivityOf(0),
+                MainMenu.sensitivityOf(-5) / MainMenu.sensitivityOf(-6), 1e-5f);
+        assertEquals("four steps halve it", 0.5f, MainMenu.sensitivityOf(-4), 1e-6f);
+        assertEquals("13%", MainMenu.label(MainMenu.MIN_STEP));
+        assertEquals("283%", MainMenu.label(MainMenu.MAX_STEP));
+        assertTrue(m.adjust(-1));
+        assertEquals(-1, m.sensStep);
+        assertTrue(m.setStep(-100));
+        assertEquals(MainMenu.MIN_STEP, m.sensStep);
+        assertFalse("already at the end", m.adjust(-1));
+        m.setStep(100);
+        assertEquals(MainMenu.MAX_STEP, m.sensStep);
+    }
+
+    @Test public void theSliderTrackMapsClicksToSteps() {
+        MainMenu m = new MainMenu();
+        m.open(true, GameMode.FREE, true);
+        for (int[] size : new int[][] {{1280, 720}, {3440, 1440}, {800, 400}}) {
+            m.layout(size[0], size[1]);
+            assertTrue("the track sits inside the panel", m.trackX0 > m.panelX + m.panelW / 2 - 1 && m.trackX1 < m.panelX + m.panelW);
+            for (int step = MainMenu.MIN_STEP; step <= MainMenu.MAX_STEP; step++)
+                assertEquals(step, m.stepAt(m.stepX(step)));
+            assertEquals("past the left end", MainMenu.MIN_STEP, m.stepAt(m.trackX0 - 50));
+            assertEquals("past the right end", MainMenu.MAX_STEP, m.stepAt(m.trackX1 + 50));
+            assertTrue(m.onTrack(m.stepX(0)));
+            assertFalse("the label side of the row is not the slider", m.onTrack(m.panelX + 30));
+        }
     }
 }

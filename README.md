@@ -19,6 +19,9 @@ The game opens on a main menu over the paused world: Free flight, Race or Dogfig
 1-3, Enter or click); Esc in flight opens it again with Resume. tunables.json's `race` and
 `dogfight` keys pick the mode it boots on; after that the menu's pick holds until those keys change
 in the file (F5). Capture and scripted runs skip the menu (`-Pmenu=true` shows it).
+Mouse sensitivity is a menu row (Left/Right or drag the bar, 13%-283% in 19% steps), multiplying all
+mouse motion; it is saved per player with libGDX Preferences (`~/.prefs/sky-surf` on desktop,
+localStorage on the web), never in tunables.json. Capture and scripted runs ignore it.
 
 Race mode (`race` in tunables.json; see `race-brief.md`): fly through the green
 gate, in order, around the loop; R restarts the run, crashes respawn you past the last gate.

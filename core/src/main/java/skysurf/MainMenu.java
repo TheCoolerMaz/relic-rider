@@ -8,7 +8,15 @@ import com.badlogic.gdx.utils.Array;
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, FREE, RACE, DOGFIGHT, QUIT }
+    public enum Item { RESUME, FREE, RACE, DOGFIGHT, SENSITIVITY, QUIT }
+
+    /**
+     * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
+     * every press of Left/Right feels the same size: step 0 is 1x (the tuned feel), MIN_STEP 0.125x
+     * for a fast, high-DPI mouse, MAX_STEP 2.8x for a slow one.
+     */
+    public static final int MIN_STEP = -12, MAX_STEP = 6;
+    public int sensStep;
 
     public final Array<Item> items = new Array<>();
     public int selected;
@@ -25,7 +33,7 @@ public final class MainMenu {
     public void open(boolean inGame, GameMode current, boolean canQuit) {
         items.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT);
+        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.SENSITIVITY);
         if (canQuit) items.add(Item.QUIT);
         playing = inGame ? current : null;
         selected = inGame ? 0 : Math.max(0, items.indexOf(itemOf(current), true));
@@ -38,6 +46,25 @@ public final class MainMenu {
     }
 
     public Item current() { return items.get(selected); }
+
+    /** The multiplier for a sensitivity step. */
+    public static float sensitivityOf(int step) { return (float) Math.pow(2.0, step / 4.0); }
+
+    public float sensitivity() { return sensitivityOf(sensStep); }
+
+    /** Change the sensitivity by d steps, clamped; true if it changed. */
+    public boolean adjust(int d) { return setStep(sensStep + d); }
+
+    /** Set the sensitivity step, clamped; true if it changed. */
+    public boolean setStep(int step) {
+        int s = MathUtils.clamp(step, MIN_STEP, MAX_STEP);
+        if (s == sensStep) return false;
+        sensStep = s;
+        return true;
+    }
+
+    /** The sensitivity as the menu shows it, e.g. "100%". */
+    public static String label(int step) { return Math.round(sensitivityOf(step) * 100f) + "%"; }
 
     /** The row for a mode's number key (1 free flight, 2 race, 3 dogfight), or -1. */
     public int indexOfMode(int number) {
@@ -76,7 +103,27 @@ public final class MainMenu {
         }
         panelX = (w - panelW) / 2f;
         panelY = (h - panelH) / 2f;
+        float pad = 24f * scale;
+        trackX0 = panelX + panelW * 0.52f;
+        trackX1 = panelX + panelW - pad - 64f * scale;   // room for "283%" to its right
     }
+
+    // The sensitivity slider's track, from the last layout() call (x in pixels; y is its row's middle).
+    public float trackX0, trackX1;
+
+    /** Where a step sits on the track. */
+    public float stepX(int step) {
+        return trackX0 + (trackX1 - trackX0) * (step - MIN_STEP) / (float) (MAX_STEP - MIN_STEP);
+    }
+
+    /** The step nearest x on the track (beyond its ends: the end). */
+    public int stepAt(float x) {
+        float f = MathUtils.clamp((x - trackX0) / (trackX1 - trackX0), 0f, 1f);
+        return MIN_STEP + Math.round(f * (MAX_STEP - MIN_STEP));
+    }
+
+    /** True if x is on the slider's part of a row (the track plus a margin), so a click sets it. */
+    public boolean onTrack(float x) { return x >= trackX0 - 16f * scale && x <= trackX1 + 16f * scale; }
 
     /** Bottom edge of row i (rows run top to bottom under the header). */
     public float rowY(int i) { return panelY + panelH - headerH - (i + 1) * rowH; }
