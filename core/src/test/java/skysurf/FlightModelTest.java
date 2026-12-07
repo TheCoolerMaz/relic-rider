@@ -156,6 +156,36 @@ public class FlightModelTest {
         assertTrue("D should push the nose down in world terms, fwd=" + m.fwd, m.fwd.y < -0.2f);
     }
 
+    float slipDeg() {
+        Vector3 v = new Vector3(m.vel).nor();
+        return (float) Math.toDegrees(Math.acos(Math.max(-1f, Math.min(1f, v.dot(m.fwd)))));
+    }
+
+    @Test public void holdingDDriftsTheBoardSideways() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
+        in.tail = 1;
+        run(1);
+        assertTrue("nose should swing well ahead of the path, slip " + slipDeg(), slipDeg() > 30f);
+        assertEquals("drifting keeps its speed", t.spawnSpeed, m.speed, 0.5f);
+    }
+
+    @Test public void releasedDriftGripsBackOntoTheNose() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
+        in.tail = 1;
+        run(1);
+        in.tail = 0;
+        run(2.5f);
+        assertTrue("path should catch the nose again, slip " + slipDeg(), slipDeg() < 3f);
+    }
+
+    @Test public void driftGripOneSteersInsteadOfDrifting() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
+        t.driftGrip = 1;
+        in.tail = 1;
+        run(1);
+        assertTrue("slip " + slipDeg(), slipDeg() < 20f);
+    }
+
     @Test public void smoothingZeroIsInstant() {
         noForces();
         t.rudderSmoothing = 0;

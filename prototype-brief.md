@@ -59,6 +59,9 @@ per-second metres (see `Tunables.java`).
   (The mod's literal values are time constants of ~2.5 s for yaw and 1 s for pitch/roll:
   vanilla's smoother, checked in the 1.21.10 bytecode, is fed seconds from glfwGetTime.)
   Big turns come from banking: roll with the mouse, then pull back.
+  Since round 11, A/D drift: while the rudder turns, the path follows the nose at only
+  `driftGrip` (0.15) of `headingFollow`, so the nose swings round while the board keeps sliding
+  on its old line at full speed, then grips back as the rudder eases out (`driftGrip` 1 = steer).
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -100,6 +103,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
 | rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
+| driftGrip | 0.15 | round 11; 1 = A/D steer instead of drift |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 6 / 1.5 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
@@ -172,7 +176,12 @@ regenerating it; `scripts/sync_tunables.py` now adds/drops keys without touching
 which parameter. Cause: mousePitchSens had reached 1.815 deg/px (5x round 1, 2x roll); at 209 m/s
 each degree of pitch is ~3.6 m/s of climb, so a 10 px twitch was ~65 m/s vertical. Halved to 0.9.
 
-**Round 11:** TODO
+**Round 11 (2026-12-06, the designer):** wants A/D to feel like drifting rather than steering.
+The path had been snapping to the nose (headingFollow 13.8/s); now it follows at 15% of that
+while the rudder turns: holding D 1 s swings the nose >30 deg off the path with no speed lost,
+and it grips back within ~2.5 s of release.
+
+**Round 12:** TODO
 
 ## Decision
 

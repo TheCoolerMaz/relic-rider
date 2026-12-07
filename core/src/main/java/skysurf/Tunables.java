@@ -51,6 +51,8 @@ public final class Tunables {
     public float rudderRate = 186f;      // deg/s while held (D = nose right); mod: 1800 * yaw sens 0.4 * 0.15 = 108
     public float rudderSmoothing = 0.4f; // s; time constant of the ease in and out (0 = instant). The mod
                                          // smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s
+    public float driftGrip = 0.15f;      // share of headingFollow while the rudder is turning: the nose swings, the board
+                                         // keeps sliding on its old line, and grips back as the rudder eases out (1 = no drift)
     public float yawPivot = 0f;          // 0 = turn about the centre, as the mod does; 1 = about the nose
 
     // Ground and spawn

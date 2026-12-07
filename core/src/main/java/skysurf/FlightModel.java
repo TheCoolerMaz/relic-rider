@@ -193,7 +193,7 @@ public final class FlightModel {
                     vel.z -= (0f - tmp.z * along) * share;
                     s = vel.len();
                 }
-                float k = 1f - (float) Math.exp(-t.headingFollow * grip * dt);
+                float k = 1f - (float) Math.exp(-t.headingFollow * grip * driftFactor(t) * dt);
                 tmp.set(vel).scl(1f / s).lerp(fwd, k);
                 if (tmp.len2() < 1e-6f) tmp.set(fwd);
                 vel.set(tmp.nor()).scl(s);
@@ -221,10 +221,21 @@ public final class FlightModel {
         if (!t.follow3d && horizLook > 1e-4f) {
             // Vanilla: horizontal velocity blends toward the heading at the old horizontal speed.
             float lx = fwd.x / horizLook, lz = fwd.z / horizLook;
-            float k = 1f - (float) Math.exp(-t.headingFollow * dt);
+            float k = 1f - (float) Math.exp(-t.headingFollow * driftFactor(t) * dt);
             vel.x += (lx * horizSpeed - vel.x) * k;
             vel.z += (lz * horizSpeed - vel.z) * k;
         }
+    }
+
+    /**
+     * A/D drift: while the rudder is turning, the path follows the nose only driftGrip as hard,
+     * so the board slides on its old line with the nose swung round, then grips back as the
+     * rudder eases out.
+     */
+    private float driftFactor(Tunables t) {
+        if (t.rudderRate <= 0) return 1f;
+        float use = Math.min(1f, Math.abs(rudderVel) / (t.rudderRate * MathUtils.degRad));
+        return 1f - (1f - t.driftGrip) * use;
     }
 
     /** Do a Barrel Roll's thrust: full acceleration from rest, fading to nothing at maxThrust. */

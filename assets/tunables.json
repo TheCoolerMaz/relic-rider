@@ -23,6 +23,7 @@
   "boardLength": 2.4,
   "rudderRate": 186.0,
   "rudderSmoothing": 0.4,
+  "driftGrip": 0.15,
   "yawPivot": 0.0,
   "crashSpeed": 15.0,
   "groundFriction": 0.6,
