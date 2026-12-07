@@ -169,6 +169,18 @@ public final class FlightModel {
                 // slow board drops until it has built speed, then pulls out.
                 float grip = t.followFullSpeed > 0 ? Math.min(1f, s / t.followFullSpeed) : 1f;
                 grip *= grip;
+                // With grip, gravity only speeds the board up or slows it along its path; its
+                // sideways pull is cancelled so the path does not sag below the nose.
+                if (t.sagCancel > 0) {
+                    tmp.set(vel).scl(1f / s);
+                    float along = -t.gravity * tmp.y;                 // gravity . direction
+                    // perpendicular part = g - dir * along; cancel it: vel -= perp * dt * share
+                    float share = t.sagCancel * grip * dt;
+                    vel.x -= (0f - tmp.x * along) * share;
+                    vel.y -= (-t.gravity - tmp.y * along) * share;
+                    vel.z -= (0f - tmp.z * along) * share;
+                    s = vel.len();
+                }
                 float k = 1f - (float) Math.exp(-t.headingFollow * grip * dt);
                 tmp.set(vel).scl(1f / s).lerp(fwd, k);
                 if (tmp.len2() < 1e-6f) tmp.set(fwd);

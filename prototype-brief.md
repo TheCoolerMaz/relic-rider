@@ -32,6 +32,8 @@ per-second metres (see `Tunables.java`).
   the nose at `headingFollow` (8/s), keeping its speed, so the board goes where it points:
   look up with W to climb, dive to gain speed. That grip fades with speed^2 below
   `followFullSpeed` (30 m/s), so a slow board drops until it has built speed, then pulls out.
+  With grip, gravity's sideways pull on the path is cancelled (`sagCancel` 1, since round 6),
+  so pointing level flies level; gravity only speeds you up in dives and slows you in climbs.
   Gravity 14 m/s^2, drag 0.1/s.
 - **Vanilla elytra glide (round 2, one F5 away; verified line by line against the 1.21.10
   client bytecode):** `liftScale 1, follow3d false, gravity 32,
@@ -44,6 +46,8 @@ per-second metres (see `Tunables.java`).
 - **Righting (mod, off by default as in the mod):** rolls back to upright inside +-105 deg only.
 - **Camera (since round 3):** locked to the board like the mod's: rolls fully with it
   (`camLevelPull 0`), sits behind and above in the board's own frame, barely lags (`camRate 25`).
+  Since round 6 it looks along the nose, as the mod's looks along the look vector; aiming at a
+  point ahead of the board had tilted the view ~11 deg down, so the board always looked nose-up.
 - **Input (ours):** mouse roll/pitch momentum as tuned in round 1.
 - **A/D rudder (since round 5, Do a Barrel Roll's):** a fixed yaw rate (`rudderRate` 108 deg/s,
   the mod's 1800 x yaw sensitivity 0.4 x 0.15) about the deck normal, in the board's own frame,
@@ -81,10 +85,11 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | follow3d | true | false = vanilla horizontal heading blend |
 | gravity | 14 | vanilla 32 (0.08 b/t^2) |
 | headingFollow | 8 | vanilla 2.1 (10% per tick, horizontal only) |
+| sagCancel | 1 | round 6; 0 = path sags below the nose |
 | followFullSpeed (m/s) | 30 | ours; grip fades with speed^2 below it |
 | glideLift / sinkToSpeed / climbCost / climbGain | 0.75 / 2 / 0.8 / 3.2 | vanilla; only act with liftScale > 0 |
 | dragH / dragV | 0.1 / 0.1 | vanilla 0.2 / 0.4 (x0.99 / x0.98 per tick) |
-| maxThrust (m/s) | 80 | mod default 40, mod slider 2–200 |
+| maxThrust (m/s) | 120 | mod default 40, mod slider 2–200 |
 | thrustAccel (m/s^2) | 80 | mod default 40, mod slider 40–400 |
 | bankingStrength | 20 | mod default, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
@@ -93,12 +98,13 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
-| camDistance / camHeight / camRate / camLevelPull | 6 / 2 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
+| camDistance / camHeight / camRate / camLevelPull | 6 / 1.5 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
 | fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
 
-Thrust is doubled from the mod's default (still inside its slider) to keep the speed asked for
-in round 1. Measured in capture runs (round 3 defaults): level with W ~73 m/s sinking ~2 m/s;
-nose up 31 deg climbs at 34 m/s; a 45 deg bank turns and lets the nose fall ~14 deg in 2 s.
+Thrust is raised from the mod's default (still inside its slider) to give the speed asked for
+in rounds 1 and 6. Measured headless (round 6 defaults): level with W 104 m/s, path exactly on
+the nose; held 20 deg climb 98 m/s at +34 m/s; 20 deg dive 110 m/s; coasting holds height until
+slower than ~30 m/s, then sinks.
 
 ## Build order (steps 1–4 done 2026-12-06)
 
@@ -136,7 +142,13 @@ board ended up vertically aligned (the slide worked along the board's tilted rig
 Asked how the mod does it: A/D are a smoothed rudder; turning is roll plus pull. Replaced the
 slide with the mod's rudder.
 
-**Round 6:** TODO
+**Round 6 (2026-12-06, the designer):** rudder "feels a lot better", but the board always feels
+like it's tilting up and fighting for speed. Measured: the camera looked ~11 deg down (so the
+board read nose-up), the path sagged 1.3 deg below the nose at cruise (up to 8 deg slow), and
+thrust faded out at 73 m/s. Camera now looks along the nose, sag cancelled with grip,
+maxThrust 80 -> 120.
+
+**Round 7:** TODO
 
 ## Decision
 

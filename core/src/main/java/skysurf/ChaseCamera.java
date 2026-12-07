@@ -43,9 +43,10 @@ public final class ChaseCamera {
         smoothPos.set(smoothFwd).scl(-t.camDistance).add(boardPos).mulAdd(smoothUp, t.camHeight);
         if (smoothPos.y < 0.8f) smoothPos.y = 0.8f;
 
-        look.set(fwd).scl(t.lookAhead).add(boardPos);
+        // Look along the (smoothed) nose, as the mod's camera looks along the look vector. Aiming
+        // at a point ahead of the board instead tilted the view down and made the board look nose-up.
         cam.position.set(smoothPos);
-        cam.direction.set(look).sub(smoothPos).nor();
+        cam.direction.set(smoothFwd);
         cam.up.set(Math.abs(cam.direction.dot(smoothUp)) > 0.98f ? up : smoothUp);
         cam.normalizeUp();
         cam.fieldOfView = t.fovBase + Math.min(speed * t.fovSpeedGain, t.fovMaxExtra);

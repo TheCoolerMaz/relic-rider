@@ -24,12 +24,14 @@ public final class Tunables {
     public float climbCost = 0.8f;       // 1/s; horizontal speed spent climbing (0.04 per tick)
     public float climbGain = 3.2f;       // vertical speed gained per unit of horizontal speed spent
     public float headingFollow = 8f;     // 1/s; how fast the velocity turns toward the nose (vanilla: 2.1, horizontal only)
+    public float sagCancel = 1f;         // follow3d: share of gravity's sideways pull on the path cancelled while the
+                                         // board has grip, so it flies exactly where it points (0 = path sags below the nose)
     public float followFullSpeed = 30f;  // m/s; below this the velocity follows the nose less (with speed^2, follow3d), so a slow board drops
     public float dragH = 0.1f;           // 1/s; horizontal drag (vanilla x0.99 per tick = 0.2)
     public float dragV = 0.1f;           // 1/s; vertical drag (vanilla x0.98 per tick = 0.4)
 
     // Thrust (Do a Barrel Roll): accel * (1 - speed / maxThrust) along the nose while W is held
-    public float maxThrust = 80f;        // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200)
+    public float maxThrust = 120f;       // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200)
     public float thrustAccel = 80f;      // m/s^2; mod default 0.1 blocks/tick^2 = 40, slider 0.1-1 (40-400)
 
     // Banking and righting (Do a Barrel Roll)
@@ -57,10 +59,9 @@ public final class Tunables {
 
     // Chase camera
     public float camDistance = 6f;
-    public float camHeight = 2f;
+    public float camHeight = 1.5f;       // board sits this far below the view line
     public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod
     public float camLevelPull = 0f;      // 0 = camera rolls fully with the board, as in the mod; higher keeps the horizon flatter when upright
-    public float lookAhead = 4f;
     public float fovBase = 70f;
     public float fovSpeedGain = 0.35f;   // extra degrees per m/s
     public float fovMaxExtra = 30f;
