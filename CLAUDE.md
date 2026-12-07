@@ -51,3 +51,25 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (WrongDocumentError); test it in a normal tab; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `skysurf.Tunables`).
+
+## Skill routing
+
+Before working in an area below, load its skill (Skill tool, this exact name); a task that spans
+areas loads each. Where a skill's advice conflicts with this repo's code, tests or a run, the
+evidence wins: fix the skill with `/harden`. No row fits → work from first principles.
+
+| The task touches | Load |
+|------------------|------|
+| Whether the prototype answers its question, keep/kill, `prototype-brief.md` | `studio:prototype-fast` |
+| The flight model, forces, `Tunables`, feel requests and their predicted numbers | `studio:physics-tuning`, plus `studio:game-feel` for how it reads to the player |
+| The follow camera, on the flat world or the globe | `studio:camera-systems` |
+| Mouse and keys, raw motion, pointer lock | `studio:input-systems` |
+| Race tracks and gate layout | `studio:level-design` |
+| Shaders, sky, rings and shadows | `studio:shader-programming` |
+| How the HUD looks | `ui-design`; anchors, scaling, focus: `studio:game-ui-ux` |
+| Wind and other audio | `studio:audio-design` |
+| The web build (`teavm/`) | `studio:platform-ports`; uploading it: `studio:itch-publish` |
+| Tests, `-Pshot` frames, scripted `-Pmoves` runs | `studio:automated-qa` |
+| Frame time and stutter | `studio:performance-optimization` |
+| Render loop, viewports, Gradle layout | `studio:libgdx-core` |
+| A bug with no clear cause | `diagnosing-bugs` |
