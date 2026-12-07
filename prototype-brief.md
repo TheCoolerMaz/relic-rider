@@ -84,17 +84,17 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | liftScale | 0 | 1 = vanilla elytra lift |
 | follow3d | true | false = vanilla horizontal heading blend |
 | gravity | 14 | vanilla 32 (0.08 b/t^2) |
-| headingFollow | 9.2 | vanilla 2.1 (10% per tick, horizontal only) |
+| headingFollow | 13.8 | vanilla 2.1 (10% per tick, horizontal only) |
 | sagCancel | 1 | round 6; 0 = path sags below the nose |
 | followFullSpeed (m/s) | 30 | ours; grip fades with speed^2 below it |
 | glideLift / sinkToSpeed / climbCost / climbGain | 0.75 / 2 / 0.8 / 3.2 | vanilla; only act with liftScale > 0 |
 | dragH / dragV | 0.1 / 0.1 | vanilla 0.2 / 0.4 (x0.99 / x0.98 per tick) |
 | maxThrust (m/s) | 240 | mod default 40, mod slider 2–200 (past it since round 7) |
 | thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
-| bankingStrength | 23 | mod default 20, slider 0–100 |
+| bankingStrength | 34.5 | mod default 20, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
-| mouseRollSens / mousePitchSens (deg/px) | 0.575 / 1.21 | round 1, +15% in round 7 |
-| rudderRate (deg/s) / rudderSmoothing (s) | 124 / 0.4 | mod's rudder keys 108, +15%; 0 = instant |
+| mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 1.815 | round 1, x1.15 in round 7, x1.5 in round 8 |
+| rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
@@ -155,7 +155,11 @@ handling. thrustAccel 80 -> 160 and maxThrust 120 -> 240 (cruise 104 -> 209 m/s)
 sensitivity, rudderRate, headingFollow and bankingStrength all x1.15. Wind audio now reaches
 full volume at 180 m/s instead of 90.
 
-**Round 8:** TODO
+**Round 8 (2026-12-06, the designer):** asked what "handling" changes and for a further +50% to
+feel it. Handling = mouse roll and pitch sensitivity, rudderRate, headingFollow (how fast the
+path catches the nose), bankingStrength (how hard a roll turns you). All x1.5.
+
+**Round 9:** TODO
 
 ## Decision
 

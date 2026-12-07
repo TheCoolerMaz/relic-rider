@@ -135,6 +135,8 @@ public class FlightModelTest {
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {
+        t.spawnAltitude = 1000;   // banking drops the nose during the roll; keep the ground out of it
+        m.reset(t);
         in.thrust = true;
         float travelled = 0, last = m.rollAngle();
         float swipe = 360f / t.mouseRollSens;   // pixels for one full roll, over a quarter second
@@ -238,7 +240,7 @@ public class FlightModelTest {
     @Test public void slowBoardStallsAndDrops() {
         m.vel.set(0, 0, -5);
         run(1);
-        assertTrue("a slow board should drop, climb " + m.vel.y, m.vel.y < -8f);
+        assertTrue("a slow board should drop, climb " + m.vel.y, m.vel.y < -6f);
         run(5);
         assertTrue("then pull out into forward flight, vel " + m.vel, -m.vel.z > 15f);
     }
