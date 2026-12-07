@@ -302,7 +302,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   resets %d   fps %d%s",
                 board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch   A/D rudder   R reset   F5 reload tunables.json   Esc free mouse"
+        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D rudder   R reset   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;

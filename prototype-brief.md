@@ -48,7 +48,10 @@ per-second metres (see `Tunables.java`).
   (`camLevelPull 0`), sits behind and above in the board's own frame, barely lags (`camRate 25`).
   Since round 6 it looks along the nose, as the mod's looks along the look vector; aiming at a
   point ahead of the board had tilted the view ~11 deg down, so the board always looked nose-up.
-- **Input (ours):** mouse roll/pitch momentum as tuned in round 1.
+- **Input (ours):** mouse roll/pitch momentum as tuned in round 1. Since round 9 mouse X also
+  swings the nose toward the mouse (`mouseYawSens` 0.2 deg/px, same smoothing as roll): a flat
+  turn about world up scaled by up.y, so it follows the screen upright or inverted and fades
+  out at knife edge instead of pulling the nose up or down.
 - **A/D rudder (since round 5, Do a Barrel Roll's):** a fixed yaw rate (`rudderRate` 108 deg/s,
   the mod's 1800 x yaw sensitivity 0.4 x 0.15) about the deck normal, in the board's own frame,
   about its centre (`yawPivot` 0), eased in and out with a `rudderSmoothing` 0.4 s time
@@ -94,6 +97,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | bankingStrength | 34.5 | mod default 20, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
 | mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 1.815 | round 1, x1.15 in round 7, x1.5 in round 8 |
+| mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
 | rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
 | yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
 | angularDamping | 6 | 2–12 |
@@ -159,7 +163,12 @@ full volume at 180 m/s instead of 90.
 feel it. Handling = mouse roll and pitch sensitivity, rudderRate, headingFollow (how fast the
 path catches the nose), bankingStrength (how hard a roll turns you). All x1.5.
 
-**Round 9:** TODO
+**Round 9 (2026-12-06, the designer):** horizontal movement too hard; moving the mouse toward
+where you want to go should take the nose there a bit too, like a little A/D. Added mouse-X
+yaw mixed with the roll. (This turn also overwrote uncommitted tuning in tunables.json by
+regenerating it; `scripts/sync_tunables.py` now adds/drops keys without touching values.)
+
+**Round 10:** TODO
 
 ## Decision
 

@@ -41,6 +41,8 @@ public final class Tunables {
     // Rotation input (ours, tuned in playtests)
     public float mouseRollSens = 0.8625f;// degrees of roll per pixel of mouse X
     public float mousePitchSens = 1.815f;// degrees of pitch per pixel of mouse Y
+    public float mouseYawSens = 0.2f;    // degrees the nose also swings toward mouse X, per pixel: flat (about world up),
+                                         // scaled by how upright the board is (so it fades out at knife edge)
     public boolean invertPitch = false;  // false: mouse up = nose up
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres

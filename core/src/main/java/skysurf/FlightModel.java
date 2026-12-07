@@ -22,6 +22,7 @@ public final class FlightModel {
     public final Vector3 vel = new Vector3();
     public final Quaternion rot = new Quaternion();
     public float rollVel, pitchVel; // rad/s about the nose axis and the rail axis
+    public float mouseYawVel;       // rad/s of flat turn from mouse X, + = nose right
     public float rudderVel;         // rad/s about the deck normal, + = nose right
 
     // Read-outs for the HUD
@@ -36,7 +37,7 @@ public final class FlightModel {
         pos.set(0, t.spawnAltitude, 0);
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
-        rollVel = pitchVel = 0;
+        rollVel = pitchVel = mouseYawVel = 0;
         rudderVel = 0;
         crashed = onGround = false;
         updateAxes();
@@ -87,13 +88,24 @@ public final class FlightModel {
         float pitchSign = t.invertPitch ? -1f : 1f;
         rollVel += in.mouseDx * t.mouseRollSens * impulse;
         pitchVel += in.mouseDy * pitchSign * t.mousePitchSens * impulse;
+        mouseYawVel += in.mouseDx * t.mouseYawSens * impulse;
         rollVel *= damp;
         pitchVel *= damp;
+        mouseYawVel *= damp;
 
         rot.mulLeft(q.setFromAxisRad(fwd, rollVel * dt));
         rot.mulLeft(q.setFromAxisRad(right, pitchVel * dt));
         rot.nor();
         updateAxes();
+
+        // Mouse X also swings the nose toward the mouse: a flat turn about world up, scaled by
+        // up.y so it goes the way the mouse went on screen upright or inverted, and fades out at
+        // knife edge instead of dragging the nose up or down.
+        if (mouseYawVel != 0f) {
+            rot.mulLeft(q.setFromAxisRad(Vector3.Y, -mouseYawVel * up.y * dt));   // negative = nose right
+            rot.nor();
+            updateAxes();
+        }
 
         rudder(in, t, dt);
     }

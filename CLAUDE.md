@@ -6,8 +6,11 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - `./gradlew build` runs the flight-model tests (`core/src/test`); keep them passing.
 - Visual checks: `./gradlew lwjgl3:run -Pshot=/abs/out.png -PshotAt=<s> -Pmoves="<script>"`
   (see README). Write shots outside `assets/`.
-- Every feel number lives in `Tunables.java` with the same defaults in `assets/tunables.json`;
-  change both together.
+- Every feel number lives in `Tunables.java`; `assets/tunables.json` holds the values the game
+  actually uses and may contain the designer's live tuning. Never regenerate or overwrite it:
+  after adding/removing a field run `python3 scripts/sync_tunables.py` (adds/drops keys, keeps
+  every existing value). To change a default the designer asked for, edit that one key.
+  2026-12-06: a wholesale regeneration wiped uncommitted tuning in it.
 - Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = rudder, nose right.
 - The flight model ports Do a Barrel Roll (vanilla elytra glide + the mod's thrust, banking,
   righting). Its source is cloned, gitignored, in `reference/do-a-barrel-roll`

@@ -57,6 +57,36 @@ public class FlightModelTest {
         assertTrue(m.right.y < -0.1f);
     }
 
+    @Test public void mouseRightAlsoSwingsTheNoseRight() {
+        noForces();
+        t.mouseRollSens = 0;                     // isolate the yaw part
+        in.mouseDx = 20f / t.mouseYawSens;       // pixels for 20 degrees of turn
+        run(3);
+        assertEquals(20f, headingDeg(), 0.5f);
+        assertEquals("no roll from it", 0f, m.rollDeg, 0.01f);
+    }
+
+    @Test public void mouseYawFollowsTheScreenWhenInverted() {
+        noForces();
+        t.mouseRollSens = 0;
+        m.rot.setFromAxis(Vector3.Z, 180);       // upside down: screen right is world left
+        m.updateAxes();
+        in.mouseDx = 20f / t.mouseYawSens;
+        run(3);
+        assertTrue("nose should swing to world left, fwd=" + m.fwd, m.fwd.x < -0.3f);
+    }
+
+    @Test public void mouseYawFadesOutAtKnifeEdge() {
+        noForces();
+        t.mouseRollSens = 0;
+        m.rot.setFromAxis(Vector3.Z, -90);       // rolled right 90
+        m.updateAxes();
+        in.mouseDx = 20f / t.mouseYawSens;
+        run(3);
+        assertEquals(0f, m.fwd.x, 0.01f);
+        assertEquals(0f, m.fwd.y, 0.01f);
+    }
+
     @Test public void mousePixelGivesSensDegreesWhateverTheDamping() {
         noForces();
         for (float damping : new float[] {1f, 6f, 12f}) {
