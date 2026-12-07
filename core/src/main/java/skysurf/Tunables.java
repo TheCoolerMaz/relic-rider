@@ -60,6 +60,9 @@ public final class Tunables {
     // Rotation input (ours, tuned in playtests)
     public float mouseRollSens = 0.8625f;// degrees of roll per pixel of mouse X
     public float mousePitchSens = 0.9f;  // degrees of pitch per pixel of mouse Y
+    public float mouseScale = 0.14f;     // all mouse motion, before the sensitivities: the desktop input every tuning round
+                                         // before 2026-12-07 was made with delivered 0.14x the raw counts (libGDX kept only the
+                                         // last event per frame; mouse_probe.py, legacy mode: 84/600, 210/1500, 620/6000)
     public float webMouseScale = 0.5f;   // browser, only when it refuses raw pointer lock: Chromium 158 on Linux/Wayland reports
                                          // exactly 2x the device counts at every speed (scripts/mouse_probe.py, 2026-12-07)
     public float mouseYawSens = 0.2f;    // degrees the nose also swings toward mouse X, per pixel: flat (about world up),

@@ -376,6 +376,8 @@ public final class SkySurfGame extends ApplicationAdapter {
                 mx *= tunables.webMouseScale;
                 my *= tunables.webMouseScale;
             }
+            mx *= tunables.mouseScale;      // the units the sensitivities were tuned in
+            my *= tunables.mouseScale;
             mouseApplied += Math.abs(mx);   // what the board gets, after any scaling
             pendingMouseX += mx;
             pendingMouseY -= my;   // screen y grows downward

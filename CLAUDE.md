@@ -51,7 +51,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Chromium 158 on Linux/Wayland refuses `unadjustedMovement` (NotSupportedError) and reports exactly
   2x the device counts at every speed, on a bare page too, so the web build multiplies by
   `webMouseScale` 0.5 only when raw lock was refused. Result: 600/6000 counts in -> desktop 600/6000,
-  web 598/5992. The HUD shows the readout and mode; F8 switches raw/plain. Pointer lock is refused
+  web 598/5992. `mouseScale` 0.14 then puts the motion back in the units every sensitivity was tuned
+  in: the old desktop path (F8 "legacy" mode: plain motion through libGDX's last-event delta)
+  delivered 0.14x the raw counts at slow/medium speed, 0.10x on fast flicks. The HUD shows the
+  readout and mode; F8 cycles raw / plain / legacy on desktop, raw / plain on web. Pointer lock is refused
   in the extension-driven Chrome test tab (WrongDocumentError): probe in a normal browser window; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `skysurf.Tunables`).

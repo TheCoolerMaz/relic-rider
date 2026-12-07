@@ -28,23 +28,34 @@ public class Lwjgl3Launcher {
         // a callback chained in front of libGDX's adds up every event instead.
         final MotionAccumulator motion = new MotionAccumulator();
         final boolean[] wasCaught = new boolean[1];
+        // F8 cycles raw -> plain (OS cursor motion) -> legacy (plain through libGDX's own
+        // last-event delta: the input every tuning round before 2026-12-07 was made with).
+        final int[] mode = {0};
+        final String[] modeNames = {"raw (device counts)", "plain (cursor pixels)", "legacy (libGDX last-event delta)"};
         MouseMotion mouse = new MouseMotion() {
             private void checkGrab() {
                 boolean caught = Gdx.input.isCursorCatched();
                 if (caught != wasCaught[0]) { motion.restart(); wasCaught[0] = caught; }
             }
-            @Override public float takeX() { checkGrab(); return motion.takeX(); }
-            @Override public float takeY() { return motion.takeY(); }
+            @Override public float takeX() {
+                checkGrab();
+                float v = motion.takeX();
+                return mode[0] == 2 ? Gdx.input.getDeltaX() : v;
+            }
+            @Override public float takeY() {
+                float v = motion.takeY();
+                return mode[0] == 2 ? Gdx.input.getDeltaY() : v;
+            }
             @Override public String mode() {
                 if (handle[0] == 0) return "";
-                boolean raw = GLFW.glfwGetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION) == GLFW.GLFW_TRUE;
                 String p = GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND ? "Wayland" : "X11";
-                return "desktop GLFW " + p + ": " + (raw ? "raw (device counts)" : "accelerated (cursor pixels)");
+                return "desktop GLFW " + p + ": " + modeNames[mode[0]];
             }
             @Override public void toggleRaw() {
                 if (handle[0] == 0 || !GLFW.glfwRawMouseMotionSupported()) return;
-                boolean raw = GLFW.glfwGetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION) == GLFW.GLFW_TRUE;
-                GLFW.glfwSetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION, raw ? GLFW.GLFW_FALSE : GLFW.GLFW_TRUE);
+                mode[0] = (mode[0] + 1) % 3;
+                GLFW.glfwSetInputMode(handle[0], GLFW.GLFW_RAW_MOUSE_MOTION, mode[0] == 0 ? GLFW.GLFW_TRUE : GLFW.GLFW_FALSE);
+                motion.restart();
             }
         };
         config.setWindowListener(new Lwjgl3WindowAdapter() {

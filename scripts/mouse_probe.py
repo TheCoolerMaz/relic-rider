@@ -30,8 +30,8 @@ BTN_LEFT, BTN_RIGHT, KEY_ESC, KEY_R, KEY_F8 = 0x110, 0x111, 1, 19, 66
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 UI_DEV_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405C5503, 0x5501, 0x5502
 
-# (name, events, counts per event, seconds between events)
-SWIPES = [("slow", 300, 2, 0.001), ("fast", 300, 20, 0.001)]
+# (name, events, counts per event, seconds between events): 2, 5 and 20 counts/ms at ~1000 Hz
+SWIPES = [("slow", 300, 2, 0.001), ("medium", 300, 5, 0.001), ("fast", 300, 20, 0.001)]
 
 
 class VirtualMouse:
@@ -130,7 +130,7 @@ def main():
                 lines = readouts(args.log)
                 got = lines[before] if len(lines) > before else "(no readout logged)"
                 results.append((name, events * per, got))
-            if mode_pass == 0 and args.passes > 1:
+            if mode_pass < args.passes - 1:
                 dev.tap(KEY_F8)  # switch raw <-> accelerated
                 time.sleep(0.4)
                 if args.web:
@@ -141,7 +141,7 @@ def main():
         dev.close()
 
     for name, sent, got in results:
-        print(f"{name:5s} sent {sent:5d} counts -> {got}")
+        print(f"{name:6s} sent {sent:5d} counts -> {got}")
 
 
 if __name__ == "__main__":
