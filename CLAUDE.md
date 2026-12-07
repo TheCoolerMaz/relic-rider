@@ -11,6 +11,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   after adding/removing a field run `python3 scripts/sync_tunables.py` (adds/drops keys, keeps
   every existing value). To change a default the designer asked for, edit that one key.
   2026-12-06: a wholesale regeneration wiped uncommitted tuning in it.
+- The designer's own edits to `assets/tunables.json` are wanted in the repo (2026-12-06): when you
+  find them uncommitted, commit them on their own ("Tuning: <keys and values> (designer)") and push,
+  before or alongside your own work. Don't leave them out of commits or revert them. The code
+  defaults in `Tunables.java` stay as they are unless the designer asks to change them.
 - Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = push the tail left, nose right.
 - The flight model ports Do a Barrel Roll (vanilla elytra glide + the mod's thrust, banking,
   righting). Its source is cloned, gitignored, in `reference/do-a-barrel-roll`
