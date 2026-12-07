@@ -33,6 +33,18 @@ public final class Planet {
         return p.dst(centre) - radius;
     }
 
+    /**
+     * A point `distance` metres along the ground from the spawn point (flat origin / north pole),
+     * in compass direction `azimuth` (radians; 0 = -Z, the spawn heading, increasing toward +X),
+     * `height` above the ground.
+     */
+    public Vector3 pointAtPolar(float distance, float azimuth, float height, Vector3 out) {
+        float s = (float) Math.sin(azimuth), c = (float) Math.cos(azimuth);
+        if (!isGlobe()) return out.set(distance * s, height, -distance * c);
+        float theta = distance / radius, st = (float) Math.sin(theta);
+        return pointAbove(out.set(st * s, (float) Math.cos(theta), -st * c), height, out);
+    }
+
     /** The point `height` above the ground along unit direction `dir` from the centre. */
     public Vector3 pointAbove(Vector3 dir, float height, Vector3 out) {
         return out.set(dir).scl(radius + height).add(centre);

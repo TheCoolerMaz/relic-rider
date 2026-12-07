@@ -55,6 +55,25 @@ public final class FlightModel {
         updateAxes();
     }
 
+    /** Place the board at `p`, nose along unit `forward`, deck up along local up, at `speed`. */
+    public void resetTo(Tunables t, Vector3 p, Vector3 forward, float speed) {
+        reset(t);
+        pos.set(p);
+        planet.upAt(pos, localUp);
+        // Level the heading onto the horizon here: on a globe, a gate's forward is tilted ~3.4 deg
+        // relative to the horizon 300 m away, which spawned the board diving.
+        Vector3 back = new Vector3(forward).mulAdd(localUp, -forward.dot(localUp)).nor().scl(-1f);
+        Vector3 rightAxis = new Vector3(localUp).crs(back).nor();   // x = y cross z
+        Vector3 upAxis = new Vector3(back).crs(rightAxis).nor();     // y = z cross x
+        rot.setFromMatrix(true, Basis.set(new com.badlogic.gdx.math.Matrix4(), rightAxis, upAxis, back, Vector3.Zero));
+        rot.nor();
+        updateAxes();
+        vel.set(fwd).scl(speed);
+        altitude = planet.altitude(pos);
+        pitchDeg = pitchAngle() * MathUtils.radDeg;
+        rollDeg = rollAngle() * MathUtils.radDeg;
+    }
+
     public void updateAxes() {
         fwd.set(0, 0, -1).mul(rot);
         up.set(0, 1, 0).mul(rot);

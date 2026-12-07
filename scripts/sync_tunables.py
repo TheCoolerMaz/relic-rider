@@ -14,11 +14,15 @@ path = root / "assets/tunables.json"
 current = json.loads(path.read_text()) if path.exists() else {}
 
 out, added = {}, []
-for kind, name, value in re.findall(r"public (float|boolean) (\w+) = ([^;]+);", java):
+for kind, name, value in re.findall(r"public (float|boolean|int) (\w+) = ([^;]+);", java):
     if name in current:
         out[name] = current[name]
+    elif kind == "boolean":
+        out[name] = value.strip() == "true"
+    elif kind == "int":
+        out[name] = int(value.strip())
     else:
-        out[name] = value.strip() == "true" if kind == "boolean" else float(value.strip().rstrip("f"))
+        out[name] = float(value.strip().rstrip("f"))
         added.append(name)
 removed = [k for k in current if k not in out]
 

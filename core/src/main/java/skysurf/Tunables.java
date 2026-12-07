@@ -35,6 +35,16 @@ public final class Tunables {
     public float dragH = 0.1f;           // 1/s; horizontal drag (vanilla x0.99 per tick = 0.2)
     public float dragV = 0.1f;           // 1/s; vertical drag (vanilla x0.98 per tick = 0.4)
 
+    // Race mode (race-brief.md): a closed loop of gates around the spawn point, timed laps, a ghost.
+    public boolean race = true;          // false = free flight
+    public int raceGates = 20;
+    public float raceLoopRadius = 1500f; // metres from the spawn point (north pole on the globe)
+    public float raceWobble = 250f;      // metres each gate strays in or out from the loop
+    public float raceMinHeight = 20f;
+    public float raceMaxHeight = 70f;
+    public float raceGateRadius = 15f;
+    public float raceRespawnSpeed = 100f;// m/s after a crash, just past the last gate passed
+
     // Turn drag: every turn of the path costs speed, speed x e^(-turnDrag x radians turned), from any
     // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
     public float turnDrag = 0.25f;

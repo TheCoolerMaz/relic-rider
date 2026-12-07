@@ -29,6 +29,7 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.CapsuleShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.EllipseShapeBuilder;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
@@ -69,6 +70,18 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final Array<ModelInstance> scenery = new Array<>(), visible = new Array<>();
     private final Array<Vector3> sceneryCentres = new Array<>();
     private float builtRadius = -1f;
+    private String builtRace = "";
+
+    // Race mode (race-brief.md)
+    private RaceTrack track;
+    private Race race;
+    private final Array<ModelInstance> gateInsts = new Array<>();
+    private ModelInstance ghostInst;
+    private ShapeRenderer shapes;
+    private final Vector3 ghostPos = new Vector3(), marker = new Vector3();
+    private final Quaternion ghostRot = new Quaternion();
+    private static final Color GATE_NEXT = new Color(0.2f, 0.95f, 0.3f, 1f), GATE_START = new Color(1f, 0.85f, 0.1f, 1f),
+            GATE_AHEAD = new Color(0.95f, 0.95f, 0.95f, 1f), GATE_DONE = new Color(0.45f, 0.45f, 0.5f, 1f);
     private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3();
     private ModelInstance ground, boardInst, shadow;
     private Texture checker;
@@ -95,6 +108,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         buildModels();
         buildWorld();
+        if (race != null) spawnAtStart();
+        shapes = new ShapeRenderer();
 
         batch = new SpriteBatch();
         font = new BitmapFont();
@@ -126,9 +141,14 @@ public final class SkySurfGame extends ApplicationAdapter {
             String planetOverride = System.getProperty("skysurf.planetRadius");   // capture runs: -Pplanet=<radius>
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             flash("tunables reloaded");
-            if (builtRadius >= 0 && tunables.planetRadius != builtRadius) {   // flat <-> globe, or a new size
-                buildWorld();
-                resetBoard(tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world");
+            if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || !raceSignature().equals(builtRace))) {
+                buildWorld();   // flat <-> globe, a new size, race on/off or a new track
+                board.reset(tunables);
+                if (race != null) spawnAtStart();
+                snapshot();
+                chase.snap();
+                flash((tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world")
+                        + (race != null ? ", race" : ", free flight"));
             }
         } catch (Exception e) {
             flash("tunables.json error: " + e.getMessage());
@@ -166,6 +186,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         Model boardModel = mb.end();
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
+        // Ghost of the best lap: the same board, translucent cyan.
+        ghostInst = new ModelInstance(boardModel);
+        for (Material m : ghostInst.materials) {
+            m.set(ColorAttribute.createDiffuse(0.3f, 0.9f, 1f, 1f));
+            m.set(new BlendingAttribute(0.35f));
+        }
 
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
@@ -187,6 +213,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         builtRadius = tunables.planetRadius;
         Planet planet = new Planet().set(builtRadius);
         world = new SkyWorld(7L, planet);
+        builtRace = raceSignature();
+        track = tunables.race ? new RaceTrack(planet, 11L, tunables) : null;
+        race = track != null ? new Race(track) : null;
+        if (track != null)   // keep the gates clear
+            for (RaceTrack.Gate g : track.gates) world.clearAround(g.centre, g.radius + 20f);
 
         ModelBuilder mb = new ModelBuilder();
         long pn = Usage.Position | Usage.Normal;
@@ -218,7 +249,24 @@ public final class SkySurfGame extends ApplicationAdapter {
                 SkyWorld.RING_INNER * 2, SkyWorld.RING_INNER * 2, 40, Vector3.Zero, Vector3.Z);
         Model ring = mb.end();
         worldModels.add(ring);
-        for (Matrix4 m : world.rings) {
+        // Race gates: big upright rings facing along the track, coloured by state each frame.
+        gateInsts.clear();
+        if (track != null) {
+            mb.begin();
+            MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
+                    new Material(ColorAttribute.createDiffuse(Color.WHITE), noCull));
+            float r = tunables.raceGateRadius;
+            EllipseShapeBuilder.build(gp, r * 2, r * 2, (r - 1.5f) * 2, (r - 1.5f) * 2, 48, Vector3.Zero, Vector3.Z);
+            Model gateModel = mb.end();
+            worldModels.add(gateModel);
+            Vector3 x = new Vector3();
+            for (RaceTrack.Gate g : track.gates) {
+                ModelInstance inst = new ModelInstance(gateModel);
+                Basis.set(inst.transform, x.set(g.up).crs(g.forward).nor(), g.up, g.forward, g.centre);
+                gateInsts.add(inst);
+            }
+        }
+        if (track == null) for (Matrix4 m : world.rings) {   // scenery rings only in free flight
             ModelInstance inst = new ModelInstance(ring);
             inst.transform.set(m);
             scenery.add(inst);
@@ -307,11 +355,32 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     private void resetBoard(String why) {
-        board.reset(tunables);
+        if (race == null) board.reset(tunables);
+        else if (why.equals("reset")) { race.restart(); spawnAtStart(); why = "race restarted"; }
+        else respawnAtLastGate();
         snapshot();
         chase.snap();
         resets++;
         flash(why);
+    }
+
+    private String raceSignature() {
+        Tunables t = tunables;
+        return t.race + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
+                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius;
+    }
+
+    /** 300 m before the start/finish gate, lined up with it, at spawn speed. */
+    private void spawnAtStart() {
+        RaceTrack.Gate g = track.gates.first();
+        board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, -300f), g.forward, tunables.spawnSpeed);
+    }
+
+    /** Just past the last gate passed (the clock keeps running), or back to the start. */
+    private void respawnAtLastGate() {
+        if (race.lastPassed < 0) { spawnAtStart(); return; }
+        RaceTrack.Gate g = track.gates.get(race.lastPassed);
+        board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, 20f), g.forward, tunables.raceRespawnSpeed);
     }
 
     @Override public void render() {
@@ -326,6 +395,10 @@ public final class SkySurfGame extends ApplicationAdapter {
             stepCount++;
             if (board.crashed) resetBoard("crashed into the ground");
             else if (world.hitsPillarAlong(prevPos, board.pos, 0.6f)) resetBoard("hit a pillar");
+            else if (race != null) {
+                String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
+                if (msg != null) flash(msg);
+            }
             accumulator -= STEP;
         }
         float alpha = shotPath != null ? 1f : accumulator / STEP;
@@ -363,8 +436,22 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.render(ground, env);
         modelBatch.render(visible, env);
         modelBatch.render(boardInst, env);
+        if (race != null) {
+            for (int k = 0; k < gateInsts.size; k++) {
+                Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
+                        : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
+                ((ColorAttribute) gateInsts.get(k).materials.get(0).get(ColorAttribute.Diffuse)).color.set(c);
+            }
+            modelBatch.render(gateInsts, env);
+            int ghostStep = Math.round(race.lapTime(stepCount * STEP) / STEP);
+            if (race.timing && race.ghostPose(ghostStep, ghostPos, ghostRot)) {
+                ghostInst.transform.set(ghostPos, ghostRot);
+                modelBatch.render(ghostInst, env);
+            }
+        }
         modelBatch.render(shadow);
         modelBatch.end();
+        if (race != null) drawGateMarker();
         drawHud(delta);
 
         if (shotPath != null && stepCount >= shotStep) {
@@ -372,6 +459,37 @@ public final class SkySurfGame extends ApplicationAdapter {
             Gdx.app.log("SkySurf", "shot saved " + shotPath);
             Gdx.app.exit();
         }
+    }
+
+    /** A green dot on the next gate, pinned to the screen edge when it is off screen or behind. */
+    private void drawGateMarker() {
+        RaceTrack.Gate g = track.gates.get(race.next);
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        boolean behind = marker.set(g.centre).sub(chase.cam.position).dot(chase.cam.direction) < 0;
+        chase.cam.project(marker.set(g.centre));
+        float x = marker.x, y = marker.y, cx = w / 2f, cy = h / 2f;
+        if (behind) { x = 2 * cx - x; y = 2 * cy - y; }
+        float m = 30f;
+        boolean off = behind || x < m || x > w - m || y < m || y > h - m;
+        if (off) {   // push it out along its direction from the centre to the screen edge
+            float dx = x - cx, dy = y - cy;
+            float sc = Math.min((cx - m) / Math.max(1e-3f, Math.abs(dx)), (cy - m) / Math.max(1e-3f, Math.abs(dy)));
+            x = cx + dx * sc;
+            y = cy + dy * sc;
+        }
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(GATE_NEXT);
+        shapes.circle(x, y, off ? 12f : 8f);
+        shapes.setColor(Color.BLACK);
+        shapes.circle(x, y, off ? 5f : 3f);
+        shapes.end();
+    }
+
+    private static String clock(float s) {
+        if (s < 0) return "--:--.--";
+        int m = (int) (s / 60);
+        return String.format("%d:%05.2f", m, s - m * 60);
     }
 
     private void drawHud(float delta) {
@@ -385,11 +503,21 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
                 board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   R reset   F5 reload tunables.json   Esc free mouse"
+        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   R reset/restart race   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;
             font.draw(batch, status, 10, h - 50);
+        }
+        if (race != null) {
+            RaceTrack.Gate g = track.gates.get(race.next);
+            font.getData().setScale(1.4f);
+            font.draw(batch, String.format("LAP %s    last %s    best %s    gate %d/%d  %.0f m%s",
+                    race.timing ? clock(race.lapTime(stepCount * STEP)) : "  ready ", clock(race.lastLap), clock(race.bestLap),
+                    race.next == 0 && race.timing ? track.gates.size : race.next + (race.timing ? 0 : 1), track.gates.size,
+                    g.centre.dst(board.pos), race.timing ? "" : "   fly through the yellow-green gate to start"),
+                    10, h - 75);
+            font.getData().setScale(1f);
         }
         // Every tunable, bottom-left, so a playtest screenshot records the numbers in use.
         StringBuilder sb = new StringBuilder();
@@ -429,6 +557,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         for (Model m : worldModels) m.dispose();
         checker.dispose();
         batch.dispose();
+        if (shapes != null) shapes.dispose();
         font.dispose();
     }
 }

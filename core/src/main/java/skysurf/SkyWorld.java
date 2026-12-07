@@ -126,6 +126,16 @@ public final class SkyWorld {
 
     private final Vector3 sample = new Vector3();
 
+    /** Remove pillars standing within `r` of point `c` (measured across the ground). */
+    public void clearAround(Vector3 c, float r) {
+        for (int i = pillars.size - 1; i >= 0; i--) {
+            Pillar p = pillars.get(i);
+            sample.set(c).sub(p.base);
+            sample.mulAdd(p.up, -sample.dot(p.up));
+            if (sample.len() < r + Math.max(p.halfW, p.halfD) * 1.42f) pillars.removeIndex(i);
+        }
+    }
+
     /**
      * True if the board touched a pillar anywhere on its way from `from` to `to` this step.
      * Sampled every 2 m, so a fast board (46 m per step at 2.8 km/s) cannot pass through one.

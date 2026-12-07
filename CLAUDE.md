@@ -33,3 +33,6 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Build transforms from axes with `Basis.set(out, x, y, z, pos)`, never libGDX's
   `Matrix4.set(xAxis, yAxis, zAxis, pos)`: in 1.14 that writes rows (the inverse rotation). It is
   invisible on the flat world (no rotation) and tilted every globe pillar, ring and shadow.
+- Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
+  `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
+- `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.

@@ -8,6 +8,9 @@ Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kil
 ./gradlew build               # compile + flight-model tests (core/src/test)
 ```
 
+Race mode is on by default (`race` in tunables.json; see `race-brief.md`): fly through the green
+gate, in order, around the loop; R restarts the run, crashes respawn you past the last gate.
+
 Tune while playing: edit `assets/tunables.json`, press F5.
 
 Capture flags (for checking changes without playing):

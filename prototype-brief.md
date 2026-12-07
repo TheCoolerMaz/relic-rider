@@ -239,4 +239,4 @@ tests now check the drawn orientation, not just the stored one.
 
 ## Decision
 
-Decision: TODO
+Decision: keep. Designer, rounds 15-16: "this feels great"; moved on to building race and dogfight modes on top of the flight model (racer brief: race-brief.md).
