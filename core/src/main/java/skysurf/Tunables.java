@@ -60,6 +60,8 @@ public final class Tunables {
     // Rotation input (ours, tuned in playtests)
     public float mouseRollSens = 0.8625f;// degrees of roll per pixel of mouse X
     public float mousePitchSens = 0.9f;  // degrees of pitch per pixel of mouse Y
+    public float webMouseScale = 0.19f;  // browser only: its pointer lock reports ~5.3x the counts desktop GLFW does for the
+                                         // same swipe (designer, 2026-12-07: ~400 vs ~75 on the HUD's "mouse since R")
     public float mouseYawSens = 0.2f;    // degrees the nose also swings toward mouse X, per pixel: flat (about world up),
                                          // scaled by how upright the board is (so it fades out at knife edge)
     public boolean invertPitch = false;  // false: mouse up = nose up

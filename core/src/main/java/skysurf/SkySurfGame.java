@@ -51,6 +51,8 @@ public final class SkySurfGame extends ApplicationAdapter {
     private Tunables tunables = new Tunables();
     /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
     private final MouseMotion mouse;
+    /** Mouse distance received since R, in the backend's raw units: compare desktop and web. */
+    private float mouseTravel, mouseTravelY;
 
     public SkySurfGame() {
         this(new MouseMotion() {
@@ -357,9 +359,15 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     private void gatherInput() {
         if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) reloadTunables();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) resetBoard("reset");
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) { resetBoard("reset"); mouseTravel = mouseTravelY = 0; }
         float mx = mouse.takeX(), my = mouse.takeY();   // always taken, so motion while released is dropped
         if (Gdx.input.isCursorCatched()) {
+            mouseTravel += Math.abs(mx);   // raw counts, before any scaling: the HUD calibration readout
+            mouseTravelY += Math.abs(my);
+            if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL) {
+                mx *= tunables.webMouseScale;
+                my *= tunables.webMouseScale;
+            }
             pendingMouseX += mx;
             pendingMouseY -= my;   // screen y grows downward
         }
@@ -534,6 +542,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.setColor(Color.BLACK);
         String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
+        font.draw(batch, String.format("mouse since R: x %.0f  y %.0f", mouseTravel, mouseTravelY), w - 260, h - 10);
         font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
                 board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);

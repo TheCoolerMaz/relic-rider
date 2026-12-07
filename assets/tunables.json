@@ -28,6 +28,7 @@
   "rightingStrength": 0.0,
   "mouseRollSens": 0.8625,
   "mousePitchSens": 0.9,
+  "webMouseScale": 0.19,
   "mouseYawSens": 0.2,
   "invertPitch": false,
   "angularDamping": 6.0,
