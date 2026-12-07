@@ -142,7 +142,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 return true;
             }
             @Override public boolean touchDown(int x, int y, int pointer, int button) {
-                if (shotPath == null && script == null) Gdx.input.setCursorCatched(true);
+                if (shotPath == null && script == null && !mouse.grabsOnClick()) Gdx.input.setCursorCatched(true);
                 return true;
             }
         });

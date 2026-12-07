@@ -44,6 +44,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its
   int maths wraps in JavaScript past ~1.5 km and the sort throws); the web launcher adds up
   `mousemove` movement itself (gdx-teavm keeps only the last event per frame, so the mouse felt
-  several times slower than desktop); no wind audio (AudioDevice + thread) and no pointer lock
+  several times slower than desktop) and grabs the mouse itself on click with pointer lock
+  `unadjustedMovement` (raw), while the desktop launcher turns on GLFW raw mouse motion, so both
+  read unaccelerated motion (desktop used to get the OS's accelerated motion, Chrome on Wayland
+  the unaccelerated one). Pointer lock is refused in the extension-driven Chrome test tab
+  (WrongDocumentError); test it in a normal tab; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `skysurf.Tunables`).
