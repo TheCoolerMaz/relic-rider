@@ -1,0 +1,247 @@
+# Prototype: Sky Surf dogfight
+
+Planned: 2026-12-07. Builds on the kept flight toy (`prototype-brief.md`), alongside race mode
+(`race-brief.md`). Nothing below is built yet.
+
+Two questions, so two prototypes, built and played in order. Phase B starts only if phase A
+ends in keep or retune.
+
+| Phase | Question | Timebox |
+|---|---|---|
+| A: guns and stationary enemies | Is a strafing run on a flak turret fun from the board? | half a day, then playtest |
+| B: hostile pursuers | Is out-turning a pursuer that flies the same board fun? | half a day, then playtest |
+
+## The player's envelope (measured 2026-12-07, current tunables)
+
+Sustained level turn at full thrust (coordinated mouse-yaw turn, height held, flat world,
+20 s settle). Turn drag balances thrust at v = 160 / (0.767 + 0.25 ω), ω in rad/s:
+
+| Turn rate | Speed held | Radius |
+|---|---|---|
+| 0 (straight) | 209 m/s | - |
+| 30 deg/s | 179 m/s | 340 m |
+| 57 deg/s | 158 m/s | 159 m |
+| 86 deg/s | 141 m/s | 94 m |
+| 115 deg/s | 127 m/s | 63 m |
+
+Instantaneous turns are limited only by how fast the mouse moves. Turn drag charges for them:
+a 180 deg reversal keeps 46% of the speed, and the board needs ~4 s to get back to ~200 m/s.
+Every enemy number below is set against this table.
+
+## Phase A: guns and stationary enemies
+
+### The question
+
+Is a strafing run on a flak turret fun from the board? The tension under test: to hit the
+turret you must hold the nose steady on it, and steady flight is exactly what its flak hits.
+
+### What yes looks like
+
+Without being told, the tester jinks on the approach, steadies for a short firing window, breaks
+away after the kill, and starts picking approach lines (low behind pillars, out of the sun,
+diving from above). They restart a cleared wave to do it faster or with less damage taken.
+
+### What kill looks like
+
+They can't hit the turret while moving (aiming the board fights them), they circle at range
+because going in is pointless, or they win only by flying straight in and soaking the damage.
+
+### Build order
+
+1. **Gun (the verb, no enemies yet).** Hold left mouse to fire (only while the pointer is
+   captured, so the click that captures it doesn't fire). Two guns at the rails firing
+   alternately along the nose. Each round starts with the board's velocity plus `gunMuzzleSpeed`
+   along the nose, flies straight for `gunRoundLife`, and is drawn as a tracer streak. Rounds stop
+   on pillars and the ground. Pipper on the HUD: where the rounds will be at 400 m (or at the
+   locked target's range). Because the round keeps the board's velocity, a slipping board
+   (A/D) shoots off the nose, toward the travel, and the pipper shows it.
+   Check: fire at a pillar at cruise; the hits land on the pipper.
+2. **Target balloons.** Floating 6 m spheres, 12 HP, that pop. Hit flash and a small burst on
+   each hit. Calibrates the gun before anything shoots back.
+3. **Flak turrets.** Squat boxes on pillar tops in two groups of three within 2 km of the pole,
+   so their fire overlaps. Each turret:
+   - sees the player within `flakRange` if its line of sight clears pillars and the horizon;
+   - aims where the player will be: it extrapolates the player's current velocity **and current
+     turn rate** over the shell's flight, so a steady manoeuvre is as hittable as a straight line
+     and only a *change* of manoeuvre escapes;
+   - telegraphs: glows for `flakWarn` s, then fires a burst; the shells explode at the aimed
+     point (a time fuse) as dark puffs that damage everything within `flakBlastRadius`.
+4. **Wave, health and restart.** Player 100 HP, damage shown as a red edge flash and an arrow
+   toward the shooter. 0 HP: explosion, 2 s, wave restarts with every turret back. R restarts
+   the wave too (no free heal). HUD: health, gun heat, turrets left, wave time, best time this
+   session, off-screen markers for live turrets (the race's marker code).
+5. **Mode switch.** `dogfight` boolean in `tunables.json`, F5 switches live like `race`; the two
+   are exclusive (dogfight wins if both are set, with a status message).
+
+### Predictions (write tests for these before tuning)
+
+- Gun reach: (700 + 209) m/s x 0.9 s = 818 m at cruise. A 6 m balloon at 400 m is 0.86 deg
+  across its radius; one raw mouse count of pitch is 0.126 deg (0.9 deg/px x 0.14), so it is
+  ~14 counts across vertically.
+- Strafing run: firing from 600 m down to 100 m at cruise is 2.4 s, ~29 rounds; at ~50% hits
+  that is ~14 damage, so a clean pass kills a 12 HP turret.
+- Flak against a straight run: shell 350 m/s, so 1.1 s of flight at 400 m, 1.7 s at 600 m.
+  With 0.5 deg spread and an 8 m blast, a 5-shell burst against steady flight lands ~4 shells:
+  ~32 damage. Three steady bursts kill the player.
+- Flak against a jink: changing the turn rate by Δω right after the glow moves the board
+  v·Δω·t²/2 off the aim point. To clear 8 m in 1.7 s at 200 m/s takes Δω ≥ 1.6 deg/s, so any
+  real change of manoeuvre after the glow dodges the whole burst. The danger is the firing
+  window, when you choose to fly steady.
+- A turret cycle is 0.6 s glow + 0.5 s burst + 2.5 s reload = 3.6 s, so a 2.4 s steady firing
+  window overlaps at most one burst. Timing the run to start just after a burst can take a turret
+  with no damage.
+- A wave of 6 turrets for a first-time player: 2-3 minutes; a practised clean run under 60 s.
+
+### Exploits and the rule that caps each
+
+| Exploit | Cap |
+|---|---|
+| Sniping turrets from outside their range | `flakRange` 900 m beats the gun's 818 m reach: no safe standoff |
+| Holding the trigger forever | Gun heat: 4 s of continuous fire overheats it, 2 s lockout; heat cools at 1/s; HUD bar |
+| Resetting to heal | R and death both restart the whole wave |
+| Staying under a turret where it can't aim | Turrets aim the whole sky above their mount; only pillars and the horizon block them |
+| Hiding behind a pillar | Not capped: cover is a skill, and turrets keep their line of sight checks honest |
+
+### Numbers under test (Tunables, live on F5)
+
+| Name | Start | Why |
+|---|---|---|
+| dogfight | false | mode switch, like `race` |
+| gunRate (rounds/s) | 12 | two guns alternating |
+| gunMuzzleSpeed (m/s) | 700 | added to the board's velocity |
+| gunRoundLife (s) | 0.9 | 818 m reach at cruise |
+| gunSpread (deg) | 0.3 | |
+| gunHeatTime / gunCoolRate / gunLockout | 4 s / 1 per s / 2 s | |
+| gunAssistDeg | 0 | rounds bend toward a target within this cone of the nose; first lever if aiming fails |
+| targetHitRadius (m) | 6 | balloons, turrets; boards are 2.4 m long, so hitboxes are fattened |
+| turretHp / balloonHp | 12 / 12 | rounds do 1 |
+| flakRange (m) | 900 | |
+| flakShellSpeed (m/s) | 350 | |
+| flakWarn / flakBurst / flakReload (s) | 0.6 / 0.5 / 2.5 | 5 shells per burst |
+| flakSpread (deg) / flakBlastRadius (m) / flakDamage | 0.5 / 8 / 8 | |
+| playerHp | 100 | |
+| dogfightTurrets | 6 | two clusters of three |
+
+### Faked or left out
+
+Turrets are boxes with a barrel, balloons are spheres, explosions are expanding spheres that
+fade. Flak and rounds fly straight (no gravity; no shell lives past ~3 s). One synthesised gun
+sound on desktop only (the web build has no AudioDevice). No weapons choice, ammo, score
+screen, upgrades or saving.
+
+## Phase B: hostile pursuers
+
+### The question
+
+Is out-turning a pursuer that flies the same board fun?
+
+### What yes looks like
+
+The tester turns into a pursuer rather than running, uses the tighter turn to get on its tail,
+tracks it through its break turn, and asks for more pursuers at once.
+
+### What kill looks like
+
+Pursuers are either harmless (never get a firing solution) or unreadable (hits from nowhere,
+perfect aim), or every fight ends in head-on jousting or circling with nobody gaining.
+
+### Design
+
+- **Same physics, player inputs only.** Each pursuer is a `FlightModel` driven by a pilot that
+  writes a `BoardInput` each step (thrust, tail, mouse deltas), the same as the player's. It
+  turns the way a fighter does: roll until the target lies above the deck, then pull. Its own
+  limits are what make it beatable:
+  - **+10% straight speed** (`pursuerMaxThrust` scaled so cruise is ~230 m/s): the player cannot
+    run away.
+  - **-30% sustained turn** (`pursuerMaxTurn` 60 deg/s, holding ~171 m/s with its extra thrust, a 164 m
+    radius, against the player's 86 deg/s at 141 m/s and 94 m): the player wins a turning fight.
+  - **Reaction delay**: the pilot reads the player's state from `pursuerReaction` 0.35 s ago.
+- **Brain: a small state machine per pursuer** (enum switch, timers on the pursuer):
+  - *Patrol*: orbit its post at 150 m altitude.
+  - *Engage*: lead pursuit toward where its rounds would meet the player; fire when the nose is
+    within 3 deg of that point and inside 600 m.
+  - *Extend*: after an overshoot or a head-on pass (range < 150 m and closing), fly straight and
+    climb for 2 s, then re-engage. Stops endless circling at zero range.
+  - *Break*: when the player has been behind it within 600 m and 30 deg of its tail for 0.5 s,
+    turn at full rate for 2 s to a side picked by its own seeded RNG.
+  - *Avoid* (overrides all): predicted ground or pillar impact within 1.5 s, or below 40 m and
+    descending: pull up and away.
+  - *Return*: no sight of the player for 8 s, or 3 km from its post: back to Patrol.
+- **Perception**: sight within 1500 m in a 120 deg cone (360 deg once aware), blocked by pillars
+  and the horizon. Being hit always makes it aware. Becoming aware alerts every pursuer within
+  1500 m.
+- **Its gun**: the player's gun, but 8 rounds/s, 1.0 deg spread, 6 damage per round.
+  Pursuer 12 HP; the player's rounds do 1. Hitboxes favour the player on purpose: a pursuer
+  is hit within 6 m, the player within 3 m.
+- **Waves**: 1 pursuer, then 2, then 3, spawning 2 km from the player at 150 m. In this mode
+  turrets are off unless `dogfightTurrets` > 0, so the phase answers its own question first.
+
+### Predictions (each becomes a headless test with the player flown by script)
+
+- Straight escape fails: a pursuer 1 km behind a player at cruise closes to its 600 m gun range
+  in ~19 s (400 m at ~21 m/s).
+- A held 86 deg/s player turn beats it: the pursuer's nose stays within 3 deg of the lead point
+  for under 20% of a 10 s circle, and the player is on its tail (within 30 deg of its six,
+  under 600 m) within ~10 s of a merge.
+- Steady flight under its guns is fatal: 400 m behind a straight-flying player it lands ~1.5
+  rounds/s (1 deg spread is 7 m at 400 m, against a 3 m player hitbox), ~9 damage/s, death in
+  ~11 s.
+- With the nose on a pursuer the player kills it in under 2 s (~7 hits/s against 12 HP), but its
+  break turn means tracking it for ~2 s at up to 60 deg/s, inside the player's envelope.
+- Avoid works: in 100 scripted chases low through pillars, under 10% of pursuer deaths are
+  crashes.
+
+### Exploits and the rule that caps each
+
+| Exploit | Cap |
+|---|---|
+| Out-running pursuers | They are 10% faster in a straight line |
+| Luring them into pillars and the ground | Avoid state with a 1.5 s look-ahead; crash share tracked in the test above |
+| Pulling one at a time | Awareness spreads to every pursuer within 1500 m |
+| Jousting head-on with more HP | Extend after a head-on pass, and both sides shoot; the playtest watches the share of kills made head-on |
+| AI reading the player's inputs | The pilot reads only the delayed percept (position, velocity), never `BoardInput` |
+| Identical behaviour every fight | Break side and timing jitter from each pursuer's own seeded RNG (seed per wave) |
+
+### Numbers under test
+
+| Name | Start |
+|---|---|
+| pursuerSpeedScale | 1.1 |
+| pursuerMaxTurn (deg/s) | 60 |
+| pursuerReaction (s) | 0.35 |
+| pursuerSight (m) / pursuerCone (deg) | 1500 / 120 |
+| pursuerGunRate / pursuerGunSpread / pursuerDamage | 8 / 1.0 / 6 |
+| pursuerHp | 12 |
+| pursuerHitRadius / playerHitRadius (m) | 6 / 3 |
+| pursuerFireCone (deg) / pursuerFireRange (m) | 3 / 600 |
+| pursuerLeash (m) / pursuerForget (s) | 3000 / 8 |
+| pursuerWaves | 1, 2, 3 |
+
+## Code layout (both phases)
+
+Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`RaceTrack`;
+`SkySurfGame` only wires and draws them. Everything works on the globe: up from
+`Planet.upAt`/`FlightModel.localUp`, transforms through `Basis.set` (`BannedCallsTest` holds this).
+
+| Class | Holds | Tested in |
+|---|---|---|
+| `Gun` | rate, alternation, heat, spawning rounds | `DogfightTest` |
+| `Rounds` | pooled rounds and shells, swept segment-sphere hits (a round moves ~15 m a step), pillar and ground stops | `DogfightTest` |
+| `Turret` | sight, lead with turn-rate extrapolation, glow/burst/reload | `DogfightTest` |
+| `PursuerPilot` | percept → `BoardInput`, the state machine | `PursuerTest` |
+| `Dogfight` | health, waves, restart, timer, best time | `DogfightTest` |
+
+## Questions for the designer before building
+
+1. Fire on left mouse (hold), or a key such as Space?
+2. Aim help: none to start (`gunAssistDeg` 0, fat hitboxes), or a small cone from the start?
+3. Pursuers: faster but worse-turning (planned), or the same speed with a slower reaction?
+4. Death: restart the wave (planned), or respawn with the enemies' damage kept?
+
+## Playtest notes
+
+TODO
+
+## Decision
+
+Decision: TODO
