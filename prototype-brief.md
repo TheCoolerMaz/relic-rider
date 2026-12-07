@@ -15,7 +15,7 @@ for two minutes over an empty world with no goal?
 | W (hold) | Thrust along the nose | forward |
 | Mouse X | Roll the board about its nose-to-tail line (rail up, rail down) | roll |
 | Mouse Y | Tip the nose up or down | pitch |
-| A / D | Rudder: yaw the nose left / right at 108 deg/s, eased in and out (Do a Barrel Roll's) | yaw |
+| A / D | Push the tail out: the board spins up, pivoting near the nose, and slides into the turn | yaw (torque) |
 | R | Reset to spawn, F5 reload tunables | |
 
 Lift acts along the board's deck normal, so rolling tilts the lift and bends the flight path
@@ -52,16 +52,13 @@ per-second metres (see `Tunables.java`).
   swings the nose toward the mouse (`mouseYawSens` 0.2 deg/px, same smoothing as roll): a flat
   turn about world up scaled by up.y, so it follows the screen upright or inverted and fades
   out at knife edge instead of pulling the nose up or down.
-- **A/D rudder (since round 5, Do a Barrel Roll's):** a fixed yaw rate (`rudderRate` 108 deg/s,
-  the mod's 1800 x yaw sensitivity 0.4 x 0.15) about the deck normal, in the board's own frame,
-  about its centre (`yawPivot` 0), eased in and out with a `rudderSmoothing` 0.4 s time
-  constant. The mod smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s, hence 0.4.
-  (The mod's literal values are time constants of ~2.5 s for yaw and 1 s for pitch/roll:
-  vanilla's smoother, checked in the 1.21.10 bytecode, is fed seconds from glfwGetTime.)
-  Big turns come from banking: roll with the mouse, then pull back.
-  Since round 11, A/D drift: while the rudder turns, the path follows the nose at only
-  `driftGrip` (0.15) of `headingFollow`, so the nose swings round while the board keeps sliding
-  on its old line at full speed, then grips back as the rudder eases out (`driftGrip` 1 = steer).
+- **A/D tail push (since round 12; rounds 5-11 used Do a Barrel Roll's rudder):** a sideways
+  push at the tail adds spin (`tailPush` 450 deg/s^2) that dies at `tailSpinDamping` 2.5/s, so it
+  builds, carries on after release, and tops out at 180 deg/s. It pivots near the nose
+  (`yawPivot` 0.8), so the tail swings out; while it spins the path follows the nose at only
+  `driftGrip` of `headingFollow`, so the board slides and the turn comes out of the slide. The
+  camera leans toward the direction of travel (`camTravelBlend` 0.6) so the tail visibly kicks
+  out; the HUD shows slip (degrees between nose and path).
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -102,11 +99,13 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 0.9 | round 1, x1.15 in round 7, x1.5 in round 8; pitch halved in round 10 |
 | mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
 | rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
-| yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
-| driftGrip | 0.15 | round 11; 1 = A/D steer instead of drift |
+| yawPivot | 0.8 | round 12; 0 = centre (mod), 1 = nose (original design) |
+| tailPush (deg/s^2) / tailSpinDamping (1/s) | 450 / 2.5 | round 12; top spin = push / damping |
+| driftGrip | 0.15 | round 11; 1 = A/D steer instead of drift (designer tried 0.05) |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 6 / 1.5 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
+| camTravelBlend | 0.6 | round 12; 0 = look along the nose |
 | fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
 
 Thrust is raised from the mod's default (still inside its slider) to give the speed asked for
@@ -181,7 +180,12 @@ The path had been snapping to the nose (headingFollow 13.8/s); now it follows at
 while the rudder turns: holding D 1 s swings the nose >30 deg off the path with no speed lost,
 and it grips back within ~2.5 s of release.
 
-**Round 12:** TODO
+**Round 12 (2026-12-06, the designer):** the turn still came from the nose, "pulled along by a
+string"; wants A/D to push the tail so the back slides and the turn comes softly out of the slide
+(their original spec). Replaced the rudder with a tail push: spin with momentum, pivot near the
+nose, loose path grip while spinning, camera leaning toward the direction of travel.
+
+**Round 13:** TODO
 
 ## Decision
 

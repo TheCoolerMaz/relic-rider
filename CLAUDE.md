@@ -11,7 +11,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   after adding/removing a field run `python3 scripts/sync_tunables.py` (adds/drops keys, keeps
   every existing value). To change a default the designer asked for, edit that one key.
   2026-12-06: a wholesale regeneration wiped uncommitted tuning in it.
-- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = rudder, nose right.
+- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = push the tail left, nose right.
 - The flight model ports Do a Barrel Roll (vanilla elytra glide + the mod's thrust, banking,
   righting). Its source is cloned, gitignored, in `reference/do-a-barrel-roll`
   (`git clone --depth 1 https://codeberg.org/enjarai/do-a-barrel-roll.git reference/do-a-barrel-roll`);

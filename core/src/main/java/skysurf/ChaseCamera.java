@@ -20,9 +20,18 @@ public final class ChaseCamera {
     public void snap() { snapped = false; }
 
     /** Call once per render frame, after the sim, with the interpolated board pose. */
-    public void update(Vector3 boardPos, Quaternion boardRot, float speed, Tunables t, float dt) {
+    public void update(Vector3 boardPos, Quaternion boardRot, Vector3 vel, float speed, Tunables t, float dt) {
         fwd.set(0, 0, -1).mul(boardRot);
         up.set(0, 1, 0).mul(boardRot);
+        // Lean the view toward the direction of travel, so a sliding board shows its tail out.
+        if (speed > 5f && t.camTravelBlend > 0) {
+            float b = t.camTravelBlend;
+            float fx = fwd.x * (1 - b) + vel.x / speed * b;
+            float fy = fwd.y * (1 - b) + vel.y / speed * b;
+            float fz = fwd.z * (1 - b) + vel.z / speed * b;
+            float len = (float) Math.sqrt(fx * fx + fy * fy + fz * fz);
+            if (len > 0.2f) fwd.set(fx / len, fy / len, fz / len);
+        }
         // Follow the board's up, pulled toward world up only while the board is upright.
         // Continuous through a barrel roll: inverted, the camera simply rolls with the board.
         Vector3 upTarget = look.set(up).mulAdd(Vector3.Y, t.camLevelPull * Math.max(0f, up.y)).nor();

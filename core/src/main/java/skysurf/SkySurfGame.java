@@ -258,7 +258,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         drawPos.set(prevPos).lerp(board.pos, alpha);
         drawRot.set(prevRot).slerp(board.rot, alpha);
 
-        chase.update(drawPos, drawRot, board.speed, tunables, delta);
+        chase.update(drawPos, drawRot, board.vel, board.speed, tunables, delta);
         if (wind != null) wind.setSpeed(board.speed);
 
         boardInst.transform.set(drawPos, drawRot);
@@ -299,10 +299,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.setColor(Color.BLACK);
         String flags = (board.onGround ? "  GROUND" : "")
                 + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
-        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   resets %d   fps %d%s",
-                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
+        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
+                board.speed, board.climbRate, board.pos.y - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
                 resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D rudder   R reset   F5 reload tunables.json   Esc free mouse"
+        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   R reset   F5 reload tunables.json   Esc free mouse"
                 + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
         if (statusTime > 0) {
             statusTime -= delta;

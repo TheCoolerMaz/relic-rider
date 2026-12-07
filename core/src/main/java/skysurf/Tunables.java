@@ -47,13 +47,14 @@ public final class Tunables {
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres
 
-    // A/D: Do a Barrel Roll's rudder. Yaw about the deck normal (the board's own frame), smoothed.
-    public float rudderRate = 186f;      // deg/s while held (D = nose right); mod: 1800 * yaw sens 0.4 * 0.15 = 108
-    public float rudderSmoothing = 0.4f; // s; time constant of the ease in and out (0 = instant). The mod
-                                         // smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s
-    public float driftGrip = 0.15f;      // share of headingFollow while the rudder is turning: the nose swings, the board
-                                         // keeps sliding on its old line, and grips back as the rudder eases out (1 = no drift)
-    public float yawPivot = 0f;          // 0 = turn about the centre, as the mod does; 1 = about the nose
+    // A/D: push the tail out. A sideways push at the tail spins the board up (it has momentum and
+    // carries on after release); it pivots near the nose so the tail swings out, and the path follows
+    // loosely while it spins, so the turn comes out of the slide. D pushes the tail left: nose right.
+    public float tailPush = 450f;        // deg/s^2 of spin the push adds while A or D is held
+    public float tailSpinDamping = 2.5f; // 1/s; how fast the spin dies. Top spin = tailPush / tailSpinDamping (180 deg/s)
+    public float driftGrip = 0.15f;      // share of headingFollow while the board is spinning: the tail swings out and the
+                                         // board keeps sliding on its old line, gripping back as the spin dies (1 = no drift)
+    public float yawPivot = 0.8f;        // where it pivots: 1 = the nose, 0 = the centre (the mod's rudder)
 
     // Ground and spawn
     public float crashSpeed = 15f;       // vertical m/s into the ground that resets you
@@ -64,6 +65,8 @@ public final class Tunables {
     // Chase camera
     public float camDistance = 6f;
     public float camHeight = 1.5f;       // board sits this far below the view line
+    public float camTravelBlend = 0.6f;  // 0 = look along the nose; higher leans the view toward the direction of travel,
+                                         // so in a slide you see the tail kick out (in normal flight they line up)
     public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod
     public float camLevelPull = 0f;      // 0 = camera rolls fully with the board, as in the mod; higher keeps the horizon flatter when upright
     public float fovBase = 70f;

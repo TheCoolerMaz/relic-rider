@@ -112,25 +112,27 @@ public class FlightModelTest {
 
     float headingDeg() { return (float) Math.toDegrees(Math.atan2(m.fwd.x, -m.fwd.z)); }   // + = right of -Z
 
-    @Test public void holdingDRuddersRightAndEasesIn() {
+    @Test public void holdingDSpinsTheBoardUpToTopSpin() {
         noForces();
         in.tail = 1;
         run(0.1f);
-        float early = m.rudderVel;
-        run(2.9f);
-        assertTrue("rate should build: " + early + " -> " + m.rudderVel, m.rudderVel > early * 2f);
-        assertEquals("settles at rudderRate", t.rudderRate, (float) Math.toDegrees(m.rudderVel), 1f);
+        float early = m.tailSpin;
+        run(3f);
+        assertTrue("spin should build: " + early + " -> " + m.tailSpin, m.tailSpin > early * 3f);
+        assertEquals("settles at tailPush / tailSpinDamping",
+                t.tailPush / t.tailSpinDamping, (float) Math.toDegrees(m.tailSpin), 1f);
     }
 
-    @Test public void releasedRudderEasesOutAndTurnsWhatWasAsked() {
+    @Test public void spinCarriesOnAfterReleaseThenDies() {
         noForces();
         in.tail = 1;
         run(0.5f);
         in.tail = 0;
+        float atRelease = m.tailSpin;
+        run(0.2f);
+        assertTrue("still spinning after release", m.tailSpin > atRelease * 0.4f);
         run(4f);
-        assertEquals(0f, m.rudderVel, 1e-3f);
-        // A first-order ease delays the turn but keeps its total: 0.5 s x rudderRate.
-        assertEquals(0.5f * t.rudderRate, headingDeg(), 1f);
+        assertEquals(0f, m.tailSpin, 1e-3f);
     }
 
     @Test public void aMirrorsD() {
@@ -140,11 +142,18 @@ public class FlightModelTest {
         assertTrue(headingDeg() < -20f);
     }
 
-    @Test public void rudderTurnsAboutTheCentre() {
+    @Test public void dSwingsTheTailOutWhileThePivotNearTheNoseHolds() {
         noForces();
+        float arm = t.boardLength / 2 * t.yawPivot;
+        Vector3 pivotBefore = new Vector3(m.fwd).scl(arm).add(m.pos);
+        Vector3 tailBefore = new Vector3(m.fwd).scl(-t.boardLength / 2).add(m.pos);
         in.tail = 1;
-        run(1);
-        assertEquals(0f, m.pos.dst(0, t.spawnAltitude, 0), 1e-3f);
+        run(0.5f);
+        Vector3 pivotAfter = new Vector3(m.fwd).scl(arm).add(m.pos);
+        Vector3 tailAfter = new Vector3(m.fwd).scl(-t.boardLength / 2).add(m.pos);
+        assertEquals("pivot point stays put", 0f, pivotAfter.dst(pivotBefore), 1e-3f);
+        assertTrue("tail swings left (nose right), dx=" + (tailAfter.x - tailBefore.x), tailAfter.x - tailBefore.x < -0.5f);
+        assertTrue("nose turns right", headingDeg() > 10f);
     }
 
     @Test public void rudderWorksInTheBoardsOwnFrame() {
@@ -186,12 +195,12 @@ public class FlightModelTest {
         assertTrue("slip " + slipDeg(), slipDeg() < 20f);
     }
 
-    @Test public void smoothingZeroIsInstant() {
-        noForces();
-        t.rudderSmoothing = 0;
+    @Test public void hudSlipReadsTheSlide() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
         in.tail = 1;
-        m.step(in, t, DT);
-        assertEquals(t.rudderRate, (float) Math.toDegrees(m.rudderVel), 1e-3f);
+        run(1);
+        assertEquals(slipDeg(), m.slipDeg, 0.5f);
+        assertTrue(m.slipDeg > 30f);
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {

@@ -23,10 +23,10 @@ public final class FlightModel {
     public final Quaternion rot = new Quaternion();
     public float rollVel, pitchVel; // rad/s about the nose axis and the rail axis
     public float mouseYawVel;       // rad/s of flat turn from mouse X, + = nose right
-    public float rudderVel;         // rad/s about the deck normal, + = nose right
+    public float tailSpin;          // rad/s about the deck normal from the tail push, + = nose right
 
     // Read-outs for the HUD
-    public float speed, pitchDeg, rollDeg, climbRate;
+    public float speed, pitchDeg, rollDeg, climbRate, slipDeg;
     public boolean onGround, crashed;
 
     public final Vector3 fwd = new Vector3(), up = new Vector3(), right = new Vector3();
@@ -38,7 +38,7 @@ public final class FlightModel {
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = mouseYawVel = 0;
-        rudderVel = 0;
+        tailSpin = 0;
         crashed = onGround = false;
         updateAxes();
     }
@@ -77,6 +77,7 @@ public final class FlightModel {
         climbRate = vel.y;
         pitchDeg = pitchAngle() * MathUtils.radDeg;
         rollDeg = rollAngle() * MathUtils.radDeg;
+        slipDeg = speed > 1f ? (float) Math.toDegrees(Math.acos(MathUtils.clamp(fwd.dot(vel) / speed, -1f, 1f))) : 0f;
     }
 
     /** Player input: mouse roll/pitch momentum, A/D swinging the board around its nose. */
@@ -107,27 +108,38 @@ public final class FlightModel {
             updateAxes();
         }
 
-        rudder(in, t, dt);
+        tailPush(in, t, dt);
     }
 
     /**
-     * A/D: Do a Barrel Roll's rudder. A fixed yaw rate about the deck normal, in the board's
-     * own frame (rolled 90 degrees, it moves the nose up or down in world terms, as on a plane),
-     * eased in and out like the mod's yaw smoothing. Big turns come from banking instead.
+     * A/D: a sideways push at the tail. It spins the board up rather than setting a turn rate, so
+     * the spin builds, carries on after release and dies at tailSpinDamping; the board pivots
+     * near the nose (yawPivot), so the tail is what swings out. Spin is about the deck normal, in
+     * the board's own frame.
      */
-    private void rudder(BoardInput in, Tunables t, float dt) {
-        float target = in.tail * t.rudderRate * MathUtils.degRad;
-        if (t.rudderSmoothing <= 0) rudderVel = target;
-        else rudderVel += (target - rudderVel) * (1f - (float) Math.exp(-dt / t.rudderSmoothing));
-        if (Math.abs(rudderVel) < 1e-5f && in.tail == 0) { rudderVel = 0; return; }
+    private void tailPush(BoardInput in, Tunables t, float dt) {
+        // Exact step of spin' = push * input - damping * spin, so top spin is push / damping at any dt.
+        float push = in.tail * t.tailPush * MathUtils.degRad;
+        if (t.tailSpinDamping > 0) {
+            float top = push / t.tailSpinDamping;
+            tailSpin = top + (tailSpin - top) * (float) Math.exp(-t.tailSpinDamping * dt);
+        } else {
+            tailSpin += push * dt;
+        }
+        if (Math.abs(tailSpin) < 1e-5f && in.tail == 0) { tailSpin = 0; return; }
 
         float arm = t.boardLength * 0.5f * t.yawPivot;   // pivot ahead of the centre
         nose.set(fwd).scl(arm).add(pos);
         // +angle about the deck normal turns the nose left, so nose-right is negative.
-        rot.mulLeft(q.setFromAxisRad(up, -rudderVel * dt));
+        rot.mulLeft(q.setFromAxisRad(up, -tailSpin * dt));
         rot.nor();
         updateAxes();
         pos.set(fwd).scl(-arm).add(nose);
+    }
+
+    /** Top spin the tail push can reach, rad/s. */
+    public static float maxTailSpin(Tunables t) {
+        return t.tailSpinDamping > 0 ? t.tailPush / t.tailSpinDamping * MathUtils.degRad : Float.MAX_VALUE;
     }
 
     /**
@@ -228,13 +240,13 @@ public final class FlightModel {
     }
 
     /**
-     * A/D drift: while the rudder is turning, the path follows the nose only driftGrip as hard,
-     * so the board slides on its old line with the nose swung round, then grips back as the
-     * rudder eases out.
+     * A/D drift: while the board is spinning from the tail push, the path follows the nose only
+     * driftGrip as hard, so it slides on its old line with the tail swung out, then grips back as
+     * the spin dies.
      */
     private float driftFactor(Tunables t) {
-        if (t.rudderRate <= 0) return 1f;
-        float use = Math.min(1f, Math.abs(rudderVel) / (t.rudderRate * MathUtils.degRad));
+        if (t.tailPush <= 0) return 1f;
+        float use = Math.min(1f, Math.abs(tailSpin) / maxTailSpin(t));
         return 1f - (1f - t.driftGrip) * use;
     }
 
