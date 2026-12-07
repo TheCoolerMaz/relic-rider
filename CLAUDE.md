@@ -40,3 +40,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
+- Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
+  Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its
+  int maths wraps in JavaScript past ~1.5 km and the sort throws); the web launcher adds up
+  `mousemove` movement itself (gdx-teavm keeps only the last event per frame, so the mouse felt
+  several times slower than desktop); no wind audio (AudioDevice + thread) and no pointer lock
+  until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
+  teavm/build.gradle lists `skysurf.Tunables`).

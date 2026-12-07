@@ -37,7 +37,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Json;
 import com.badlogic.gdx.utils.ScreenUtils;
-import java.lang.reflect.Field;
+import com.badlogic.gdx.utils.reflect.ClassReflection;
+import com.badlogic.gdx.utils.reflect.Field;
+import com.badlogic.gdx.utils.reflect.ReflectionException;
 import java.util.zip.Deflater;
 
 /** Boots straight into flight. Greybox everything; the flight model is what is under test. */
@@ -47,6 +49,17 @@ public final class SkySurfGame extends ApplicationAdapter {
     private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
 
     private Tunables tunables = new Tunables();
+    /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
+    private final MouseMotion mouse;
+
+    public SkySurfGame() {
+        this(new MouseMotion() {
+            @Override public float takeX() { return Gdx.input.getDeltaX(); }
+            @Override public float takeY() { return Gdx.input.getDeltaY(); }
+        });
+    }
+
+    public SkySurfGame(MouseMotion mouse) { this.mouse = mouse; }
     private final FlightModel board = new FlightModel();
     private final BoardInput input = new BoardInput();
     private SkyWorld world;
@@ -100,7 +113,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         board.reset(tunables);
         snapshot();
 
-        modelBatch = new ModelBatch();
+        modelBatch = new ModelBatch(new DistanceSorter());   // the default's int maths breaks in the browser
         env = new Environment();
         env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.55f, 0.58f, 0.65f, 1f));
         env.set(new ColorAttribute(ColorAttribute.Fog, SKY));
@@ -115,8 +128,13 @@ public final class SkySurfGame extends ApplicationAdapter {
         font = new BitmapFont();
 
         if (shotPath == null) {
-            try { wind = new WindAudio(); } catch (Throwable e) { Gdx.app.error("SkySurf", "no audio: " + e); }
-            if (script == null) Gdx.input.setCursorCatched(true);   // scripted runs leave the mouse alone
+            // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
+            if (Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL) {
+                try { wind = new WindAudio(); } catch (Throwable e) { Gdx.app.error("SkySurf", "no audio: " + e); }
+            }
+            // Scripted runs leave the mouse alone; browsers only allow pointer lock after a click.
+            if (script == null && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
+                Gdx.input.setCursorCatched(true);
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean keyDown(int key) {
@@ -340,9 +358,10 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void gatherInput() {
         if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) reloadTunables();
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) resetBoard("reset");
+        float mx = mouse.takeX(), my = mouse.takeY();   // always taken, so motion while released is dropped
         if (Gdx.input.isCursorCatched()) {
-            pendingMouseX += Gdx.input.getDeltaX();
-            pendingMouseY -= Gdx.input.getDeltaY();   // screen y grows downward
+            pendingMouseX += mx;
+            pendingMouseY -= my;   // screen y grows downward
         }
     }
 
@@ -537,11 +556,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         // Every tunable, bottom-left, so a playtest screenshot records the numbers in use.
         StringBuilder sb = new StringBuilder();
         int n = 0;
-        for (Field f : Tunables.class.getFields()) {
+        // libGDX's reflection, not java.lang.reflect, so the browser build can list them too.
+        for (Field f : ClassReflection.getFields(Tunables.class)) {
             try {
                 Object v = f.get(tunables);
                 sb.append(f.getName()).append(' ').append(v instanceof Float ? trim((Float) v) : v);
-            } catch (IllegalAccessException ignored) { }
+            } catch (ReflectionException ignored) { }
             sb.append(++n % 6 == 0 ? "\n" : "   ");
         }
         font.getData().setScale(0.85f);

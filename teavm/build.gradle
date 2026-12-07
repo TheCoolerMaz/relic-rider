@@ -1,0 +1,54 @@
+// The browser build (gdx-teavm 1.6.2 is the release made for libGDX 1.14.2; set up as gdx-liftoff
+// 1.14.2.4 generates it). Needs Gradle running on JDK 17+ (JAVA_HOME=/usr/lib/jvm/java-17-openjdk):
+//   ./gradlew teavm:gdx_teavm_web_js_release_build   -> teavm/build/dist/js/release/webapp
+//   ./gradlew teavm:itchZip                           -> teavm/build/sky-surf-web.zip (index.html at its root)
+import org.teavm.gradle.api.OptimizationLevel
+
+plugins {
+    id 'java'
+    id("com.github.xpenatan.gdx-teavm") version "$gdxTeaVMVersion"
+}
+
+java.targetCompatibility = "17"
+java.sourceCompatibility = "17"
+
+dependencies {
+    implementation project(':core')
+    implementation "com.github.xpenatan.gdx-teavm:backend-web:$gdxTeaVMVersion"
+}
+
+gdxTeaVM {
+    assets.from(rootProject.files('assets'))
+    // libGDX Json fills Tunables by reflection; the HUD lists its fields the same way.
+    reflection.add("skysurf.Tunables")
+
+    webDefaults {
+        mainClass.set("skysurf.teavm.TeaVMLauncher")
+        htmlTitle.set("Sky Surf")
+    }
+
+    js {
+        devServer {
+            enabled.set(true)
+            autoBuild.set(true)
+            autoReload.set(true)
+            optimization.set(OptimizationLevel.NONE)
+        }
+    }
+
+    js("release") {
+        obfuscated.set(true)
+        serverPort.set(8180)
+        optimization.set(OptimizationLevel.BALANCED)
+    }
+}
+
+// The itch.io upload: the release JS build zipped with index.html at its root.
+tasks.register('itchZip', Zip) {
+    group = 'build'
+    description = 'Builds the release web version and zips it for itch.io.'
+    dependsOn 'gdx_teavm_web_js_release_build'
+    from layout.buildDirectory.dir('dist/js/release/webapp')
+    archiveFileName = 'sky-surf-web.zip'
+    destinationDirectory = layout.buildDirectory
+}

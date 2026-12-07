@@ -1,2 +1,10 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
 rootProject.name = 'sky-surf'
 include 'core', 'lwjgl3'
+// The web build's gdx-teavm plugin needs Gradle on JDK 17+; desktop builds still work on 11.
+if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_17)) include 'teavm'

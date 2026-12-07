@@ -13,6 +13,13 @@ gate, in order, around the loop; R restarts the run, crashes respawn you past th
 
 Tune while playing: edit `assets/tunables.json`, press F5.
 
+Web build (gdx-teavm 1.6.2; Gradle must run on JDK 17+, desktop builds still work on 11):
+
+```
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ./gradlew teavm:gdx_teavm_web_js_release_build   # teavm/build/dist/js/release/webapp
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ./gradlew teavm:itchZip                         # teavm/build/sky-surf-web.zip
+```
+
 Capture flags (for checking changes without playing):
 - `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits.
 - `-Pplanet=<radius>` overrides `planetRadius` (0 = flat world) for that run without editing
