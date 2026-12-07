@@ -43,14 +43,11 @@ public final class Tunables {
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres
 
-    // A/D: slide that curves. A tap sidesteps; holding it, the nose turns toward the slide.
-    public float strafeAccel = 40f;      // m/s^2 sideways (board's right) while A or D is held
-    public float maxStrafeSpeed = 15f;   // m/s sideways cap
-    public float slideDamping = 4f;      // 1/s; how fast the sidestep dies once released (or reversed)
-    public float carveTurnRate = 120f;   // deg/s of turn at full slide speed, scaling with slide^2 (D = nose right)
-    public float carveEase = 10f;        // 1/s; how quickly the turn rate eases in and out
-    public float maxLean = 30f;          // degrees the board leans into the slide (visual only)
-    public float yawPivot = 1f;          // where the carve turns the board: 1 = around the nose (original design), 0 = centre
+    // A/D: Do a Barrel Roll's rudder. Yaw about the deck normal (the board's own frame), smoothed.
+    public float rudderRate = 108f;      // deg/s while held (D = nose right); mod: 1800 * yaw sens 0.4 * 0.15
+    public float rudderSmoothing = 0.4f; // s; time constant of the ease in and out (0 = instant). The mod
+                                         // smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s
+    public float yawPivot = 0f;          // 0 = turn about the centre, as the mod does; 1 = about the nose
 
     // Ground and spawn
     public float crashSpeed = 15f;       // vertical m/s into the ground that resets you

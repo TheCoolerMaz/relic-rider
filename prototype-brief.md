@@ -15,7 +15,7 @@ for two minutes over an empty world with no goal?
 | W (hold) | Thrust along the nose | forward |
 | Mouse X | Roll the board about its nose-to-tail line (rail up, rail down) | roll |
 | Mouse Y | Tip the nose up or down | pitch |
-| A / D | Slide left / right; hold to curve into a carve (nose turns toward the slide), board leans | strafe into yaw |
+| A / D | Rudder: yaw the nose left / right at 108 deg/s, eased in and out (Do a Barrel Roll's) | yaw |
 | R | Reset to spawn, F5 reload tunables | |
 
 Lift acts along the board's deck normal, so rolling tilts the lift and bends the flight path
@@ -44,13 +44,12 @@ per-second metres (see `Tunables.java`).
 - **Camera (since round 3):** locked to the board like the mod's: rolls fully with it
   (`camLevelPull 0`), sits behind and above in the board's own frame, barely lags (`camRate 25`).
 - **Input (ours):** mouse roll/pitch momentum as tuned in round 1.
-- **A/D slide that curves (since round 4):** holding a key builds sideways speed along the
-  board's right (`strafeAccel` 40 up to `maxStrafeSpeed` 15), kept apart from the main velocity
-  so it never becomes forward speed. The nose turns toward the slide at `carveTurnRate` x
-  (slide share)^2, easing in and out at `carveEase`: a tap sidesteps (~1 m, a few degrees), a
-  hold carves at up to 120 deg/s. Released, the slide dies at `slideDamping` 4/s. The model
-  leans up to `maxLean` 30 deg into the slide (visual only). Turns pivot on the nose
-  (`yawPivot` 1, the original design; 0 = centre).
+- **A/D rudder (since round 5, Do a Barrel Roll's):** a fixed yaw rate (`rudderRate` 108 deg/s,
+  the mod's 1800 x yaw sensitivity 0.4 x 0.15) about the deck normal, in the board's own frame,
+  about its centre (`yawPivot` 0), eased in and out with a `rudderSmoothing` 0.4 s time
+  constant. The mod smooths yaw 2.5x as much as pitch/roll; our mouse smears ~0.17 s, hence 0.4.
+  (Reading its code, the mod's literal values work out to ~2.5 s for yaw, 1 s for pitch/roll.)
+  Big turns come from banking: roll with the mouse, then pull back.
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -88,9 +87,8 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | bankingStrength | 20 | mod default, slider 0–100 |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
 | mouseRollSens / mousePitchSens (deg/px) | 0.5 / 1.05 | round 1 |
-| strafeAccel / maxStrafeSpeed / slideDamping | 40 / 15 / 4 | round 4 |
-| carveTurnRate (deg/s) / carveEase | 120 / 10 | round 4; turn scales with slide^2 |
-| maxLean (deg) / yawPivot | 30 / 1 | round 4; yawPivot 0 = turn about the centre |
+| rudderRate (deg/s) / rudderSmoothing (s) | 108 / 0.4 | mod's rudder keys; 0 = instant |
+| yawPivot | 0 | 0 = centre (mod), 1 = nose (original design) |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 6 / 2 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
@@ -131,7 +129,12 @@ board drops), locked the camera to the board like the mod's. Vanilla glide kept 
 slow and clunky, pure strafe not enough like flying; wants something between. Chose "slide that
 curves" over "lean to turn". Replaced the fixed 108 deg/s tail swing with it.
 
-**Round 5:** TODO
+**Round 5 (2026-12-06, the designer):** the slide felt weird: mouse roll fought A/D and the
+board ended up vertically aligned (the slide worked along the board's tilted right side).
+Asked how the mod does it: A/D are a smoothed rudder; turning is roll plus pull. Replaced the
+slide with the mod's rudder.
+
+**Round 6:** TODO
 
 ## Decision
 

@@ -21,11 +21,7 @@ public final class FlightModel {
     public final Vector3 vel = new Vector3();
     public final Quaternion rot = new Quaternion();
     public float rollVel, pitchVel; // rad/s about the nose axis and the rail axis
-    /** Sidestep speed along the board's right (+ = right), kept apart from vel so the nose
-     *  following can never turn it into forward speed. */
-    public float slide;
-    public float carveYawVel;       // rad/s about the deck normal, + = nose right
-    public float lean;              // radians the model leans into the slide (visual only)
+    public float rudderVel;         // rad/s about the deck normal, + = nose right
 
     // Read-outs for the HUD
     public float speed, pitchDeg, rollDeg, climbRate;
@@ -40,7 +36,7 @@ public final class FlightModel {
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = 0;
-        slide = carveYawVel = lean = 0;
+        rudderVel = 0;
         crashed = onGround = false;
         updateAxes();
     }
@@ -74,7 +70,6 @@ public final class FlightModel {
         vel.y *= (float) Math.exp(-t.dragV * dt);
         pos.mulAdd(vel, dt);
 
-        pos.mulAdd(right, slide * dt);
         ground(t, dt);
         speed = vel.len();
         climbRate = vel.y;
@@ -99,38 +94,27 @@ public final class FlightModel {
         rot.nor();
         updateAxes();
 
-        carve(in, t, dt);
+        rudder(in, t, dt);
     }
 
     /**
-     * A/D: a sidestep that curves into a turn. Holding a key builds sideways speed; the nose
-     * turns toward the slide with the square of it, easing in and out, so a tap is a strafe
-     * and a hold becomes a carve.
+     * A/D: Do a Barrel Roll's rudder. A fixed yaw rate about the deck normal, in the board's
+     * own frame (rolled 90 degrees, it moves the nose up or down in world terms, as on a plane),
+     * eased in and out like the mod's yaw smoothing. Big turns come from banking instead.
      */
-    private void carve(BoardInput in, Tunables t, float dt) {
-        if (in.tail != 0) {
-            if (Math.signum(slide) == -in.tail) slide *= (float) Math.exp(-t.slideDamping * dt);   // reversing
-            slide += in.tail * t.strafeAccel * dt;
-            slide = MathUtils.clamp(slide, -t.maxStrafeSpeed, t.maxStrafeSpeed);
-        } else {
-            slide *= (float) Math.exp(-t.slideDamping * dt);
-        }
+    private void rudder(BoardInput in, Tunables t, float dt) {
+        float target = in.tail * t.rudderRate * MathUtils.degRad;
+        if (t.rudderSmoothing <= 0) rudderVel = target;
+        else rudderVel += (target - rudderVel) * (1f - (float) Math.exp(-dt / t.rudderSmoothing));
+        if (Math.abs(rudderVel) < 1e-5f && in.tail == 0) { rudderVel = 0; return; }
 
-        float share = t.maxStrafeSpeed > 0 ? slide / t.maxStrafeSpeed : 0f;
-        // Squared, so a short sidestep barely turns and a held slide turns at the full rate.
-        float target = share * Math.abs(share) * t.carveTurnRate * MathUtils.degRad;
-        carveYawVel += (target - carveYawVel) * (1f - (float) Math.exp(-t.carveEase * dt));
-        lean = share * t.maxLean * MathUtils.degRad;
-
-        if (carveYawVel != 0f) {
-            float arm = t.boardLength * 0.5f * t.yawPivot;   // pivot ahead of the centre
-            nose.set(fwd).scl(arm).add(pos);
-            // +angle about the deck normal turns the nose left, so nose-right is negative.
-            rot.mulLeft(q.setFromAxisRad(up, -carveYawVel * dt));
-            rot.nor();
-            updateAxes();
-            pos.set(fwd).scl(-arm).add(nose);
-        }
+        float arm = t.boardLength * 0.5f * t.yawPivot;   // pivot ahead of the centre
+        nose.set(fwd).scl(arm).add(pos);
+        // +angle about the deck normal turns the nose left, so nose-right is negative.
+        rot.mulLeft(q.setFromAxisRad(up, -rudderVel * dt));
+        rot.nor();
+        updateAxes();
+        pos.set(fwd).scl(-arm).add(nose);
     }
 
     /**

@@ -82,44 +82,56 @@ public class FlightModelTest {
 
     float headingDeg() { return (float) Math.toDegrees(Math.atan2(m.fwd.x, -m.fwd.z)); }   // + = right of -Z
 
-    @Test public void tappingDSidestepsRightWithLittleTurn() {
-        noForces();
-        in.tail = 1;
-        run(0.15f);
-        in.tail = 0;
-        run(1.5f);
-        assertTrue("should have moved right, x=" + m.pos.x, m.pos.x > 0.5f);
-        assertTrue("heading should barely change, " + headingDeg(), headingDeg() > 0f && headingDeg() < 10f);
-        assertEquals("slide should die out", 0f, m.slide, 0.1f);
-        assertEquals("turn should stop", 0f, m.carveYawVel, 0.01f);
-    }
-
-    @Test public void holdingDCurvesIntoATurnThatEasesIn() {
+    @Test public void holdingDRuddersRightAndEasesIn() {
         noForces();
         in.tail = 1;
         run(0.1f);
-        float early = m.carveYawVel;
-        run(1.4f);
-        assertTrue("turn rate should build up: " + early + " -> " + m.carveYawVel, m.carveYawVel > early * 3f);
-        assertTrue("held, the nose should turn well right, " + headingDeg(), headingDeg() > 60f);
-        assertEquals(t.maxStrafeSpeed, m.slide, 0.01f);
-        assertEquals("board leans into the slide", t.maxLean, (float) Math.toDegrees(m.lean), 0.1f);
+        float early = m.rudderVel;
+        run(2.9f);
+        assertTrue("rate should build: " + early + " -> " + m.rudderVel, m.rudderVel > early * 2f);
+        assertEquals("settles at the mod's 108 deg/s", 108f, (float) Math.toDegrees(m.rudderVel), 1f);
+    }
+
+    @Test public void releasedRudderEasesOutAndTurnsWhatWasAsked() {
+        noForces();
+        in.tail = 1;
+        run(0.5f);
+        in.tail = 0;
+        run(4f);
+        assertEquals(0f, m.rudderVel, 1e-3f);
+        // A first-order ease delays the turn but keeps its total: 0.5 s x 108 deg/s = 54 deg.
+        assertEquals(54f, headingDeg(), 1f);
     }
 
     @Test public void aMirrorsD() {
         noForces();
         in.tail = -1;
         run(1);
-        assertTrue(headingDeg() < -30f);
-        assertTrue(m.pos.x < -1f);
+        assertTrue(headingDeg() < -20f);
     }
 
-    @Test public void slideNeverAddsForwardSpeed() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
-        float before = m.vel.len();
+    @Test public void rudderTurnsAboutTheCentre() {
+        noForces();
         in.tail = 1;
-        run(2);
-        assertEquals(before, m.vel.len(), 0.01f);
+        run(1);
+        assertEquals(0f, m.pos.dst(0, t.spawnAltitude, 0), 1e-3f);
+    }
+
+    @Test public void rudderWorksInTheBoardsOwnFrame() {
+        noForces();
+        m.rot.setFromAxis(Vector3.Z, -90);   // rolled right 90: the board's right is world down
+        m.updateAxes();
+        in.tail = 1;
+        run(0.5f);
+        assertTrue("D should push the nose down in world terms, fwd=" + m.fwd, m.fwd.y < -0.2f);
+    }
+
+    @Test public void smoothingZeroIsInstant() {
+        noForces();
+        t.rudderSmoothing = 0;
+        in.tail = 1;
+        m.step(in, t, DT);
+        assertEquals(108f, (float) Math.toDegrees(m.rudderVel), 1e-3f);
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {
