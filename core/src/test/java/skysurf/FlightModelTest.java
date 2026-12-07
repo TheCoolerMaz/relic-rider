@@ -215,7 +215,7 @@ public class FlightModelTest {
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {
-        t.spawnAltitude = 1000;   // banking drops the nose during the roll; keep the ground out of it
+        t.spawnAltitude = 1000;   // a slow-starting roll still banks a little; keep the ground out of it
         m.reset(t);
         in.thrust = true;
         float travelled = 0, last = m.rollAngle();
@@ -234,6 +234,57 @@ public class FlightModelTest {
         assertTrue("rolled " + Math.toDegrees(travelled) + " degrees", Math.toDegrees(travelled) > 330);
         assertTrue("should end upright, up=" + m.up, m.up.y > 0.9f);
         assertFalse(m.crashed);
+    }
+
+    /** Level at 320 m/s (the designer's maxThrust 400), 1000 m up, W held. */
+    void liveCruise() {
+        t.maxThrust = 400;
+        m.reset(t);
+        m.resetTo(t, new Vector3(0, 1000, 0), new Vector3(0, 0, -1), 320f);
+        in.thrust = true;
+    }
+
+    /** A full right roll spread evenly over `seconds`, then 0.5 s for the momentum to settle. Returns metres lost. */
+    float barrelRoll(float seconds) {
+        liveCruise();
+        int steps = Math.round(seconds / DT);
+        for (int i = 0; i < steps; i++) { in.mouseDx = 360f / t.mouseRollSens / steps; m.step(in, t, DT); }
+        in.mouseDx = 0;
+        run(0.5f);
+        return 1000f - m.pos.y;
+    }
+
+    /**
+     * Designer, 2026-12-07: barrel rolls dived into the ground. Measured cause: banking's nose drop
+     * (K (1 - cos roll), 103 deg/s inverted), not gravity (gravity 14, 7 or 0 lost 159, 158, 157 m
+     * in a 1 s roll). bankRollFade 90 scales banking by 1 / (1 + (roll rate / 90 deg/s)^2).
+     * Predicted and measured: a 1 s roll loses 15 m and ends 4 deg nose down (was 159 m, -48 deg);
+     * a 0.5 s roll 3 m (was 76).
+     */
+    @Test public void aBarrelRollKeepsItsHeight() {
+        float oneSecond = barrelRoll(1f);
+        assertTrue("1 s roll: ~15 m lost, got " + oneSecond, oneSecond < 30f);
+        assertEquals("nose ends near level", 0f, m.pitchDeg, 10f);
+        assertTrue("upright again", m.up.y > 0.95f);
+        assertTrue("0.5 s roll: ~3 m, got", barrelRoll(0.5f) < 10f);
+        t.bankRollFade = 0;
+        assertTrue("without the fade the same roll dives (~159 m)", barrelRoll(1f) > 120f);
+    }
+
+    /** Roll to 45 deg over 0.25 s and hold for 2 s; returns degrees of heading turned. */
+    float heldBank() {
+        liveCruise();
+        for (int i = 0; i < 15; i++) { in.mouseDx = 45f / t.mouseRollSens / 15; m.step(in, t, DT); }
+        in.mouseDx = 0;
+        run(2f);
+        return (float) Math.toDegrees(Math.atan2(m.vel.x, -m.vel.z));
+    }
+
+    @Test public void aHeldBankStillTurnsAsBefore() {
+        float faded = heldBank();
+        t.bankRollFade = 0;
+        float full = heldBank();
+        assertEquals("measured 76 vs 79 deg", full, faded, 0.1f * full);
     }
 
     // --- Banking and righting (Do a Barrel Roll) ---------------------------------

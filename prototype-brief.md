@@ -42,7 +42,8 @@ per-second metres (see `Tunables.java`).
 - **Thrust (mod):** `thrustAccel * (1 - speed / maxThrust)` along the nose while W is held.
 - **Banking (mod):** rolled, the nose turns toward the low rail at 1.5 x `bankingStrength` deg/s
   x sin(roll) and drops by the same rate x (1 - cos(roll)). Pull the mouse back while banked
-  to turn without diving.
+  to turn without diving. Ours (round 19): banking fades while the board rolls fast, by
+  1 / (1 + (roll rate / `bankRollFade`)^2), so a barrel roll keeps its height.
 - **Righting (mod, off by default as in the mod):** rolls back to upright inside +-105 deg only.
 - **Camera (since round 3):** locked to the board like the mod's: rolls fully with it
   (`camLevelPull 0`), sits behind and above in the board's own frame, barely lags (`camRate 25`).
@@ -110,6 +111,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | maxThrust (m/s) | 240 | mod default 40, mod slider 2–200 (past it since round 7) |
 | thrustAccel (m/s^2) | 160 | mod default 40, mod slider 40–400 |
 | bankingStrength | 34.5 | mod default 20, slider 0–100 |
+| bankRollFade (deg/s) | 90 | round 19; 0 = the mod's full banking during rolls |
 | rightingStrength | 0 | mod default off; 50 when on, slider 0–100 |
 | mouseRollSens / mousePitchSens (deg/px) | 0.8625 / 0.9 | round 1, x1.15 in round 7, x1.5 in round 8; pitch halved in round 10 |
 | mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
@@ -235,7 +237,15 @@ Matrix4.set(xAxis, yAxis, zAxis, pos) writes rows, not columns, so pillars, ring
 were drawn with the inverse rotation (invisible on the flat world). Replaced with Basis.set;
 tests now check the drawn orientation, not just the stored one.
 
-**Round 19:** TODO
+**Round 19 (2026-12-07, the designer):** asked whether less gravity would stop barrel rolls
+diving into the ground. Measured at 320 m/s: no, gravity's pull off the path is cancelled above
+30 m/s, so a 1 s roll lost 159 m at gravity 14, 158 at 7 and 157 at 0. The loss was banking's
+nose drop (up to 103 deg/s inverted): the roll ended 48 deg nose down and needed 85 m more to pull
+out. Added `bankRollFade` 90: a 1 s roll now loses 15 m and ends 4 deg nose down; a 0.5 s roll
+3 m (was 76); a held 45 deg bank still turns 76 deg in 2 s (79 before). Tests:
+`aBarrelRollKeepsItsHeight`, `aHeldBankStillTurnsAsBefore`.
+
+**Round 20:** TODO
 
 ## Decision
 

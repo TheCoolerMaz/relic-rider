@@ -85,6 +85,8 @@ public final class Tunables {
 
     // Banking and righting (Do a Barrel Roll)
     public float bankingStrength = 34.5f;// mod default 20; turn into the bank at 1.5 * strength deg/s at knife edge; nose drops when banked
+    public float bankRollFade = 90f;     // deg/s; ours: banking scales by 1 / (1 + (roll rate / this)^2), so a 1 s barrel roll
+                                         // (360 deg/s) gets ~6% of it and keeps its height; 0 = off (the mod's full banking)
     public float rightingStrength = 0f;  // roll back to upright, only within +-105 deg; mod default off (50 when on)
 
     // Rotation input (ours, tuned in playtests)

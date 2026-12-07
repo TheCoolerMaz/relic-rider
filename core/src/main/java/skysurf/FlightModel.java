@@ -245,13 +245,20 @@ public final class FlightModel {
      * Do a Barrel Roll's banking: rolled, the nose turns toward the low rail at
      * K cos(pitch) sin(roll) and drops at K cos(pitch) (1 - cos(roll)), K = 1.5 * strength deg/s
      * (its 10 * strength formula times the 0.15 deg-per-unit look scale). Righting pulls the
-     * roll back at 0.15 * 10 * strength * (r - r^3/3) deg/s, only inside the cutoff.
+     * roll back at 0.15 * 10 * strength * (r - r^3/3) deg/s, only inside the cutoff. Banking
+     * fades with the roll rate (bankRollFade).
      */
     private void bankAndRight(Tunables t, float dt) {
         float r = rollAngle();
         float cosP = MathUtils.cos(pitchAngle());
         if (t.bankingStrength > 0) {
             float k = 1.5f * t.bankingStrength * MathUtils.degRad;
+            // Ours: banking fades while the board is rolling fast, so a barrel roll keeps its
+            // height and heading and a held bank turns as before: k / (1 + (rollRate / fade)^2).
+            if (t.bankRollFade > 0) {
+                float w = rollVel / (t.bankRollFade * MathUtils.degRad);
+                k /= 1f + w * w;
+            }
             // Right roll (r > 0) turns right: a negative angle about world up. Banking turns are
             // coordinated: the path turns with the nose, so they create no slip.
             q.setFromAxisRad(localUp, -k * cosP * MathUtils.sin(r) * dt);

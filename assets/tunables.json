@@ -52,6 +52,7 @@
   "maxThrust": 400.0,
   "thrustAccel": 160.0,
   "bankingStrength": 34.5,
+  "bankRollFade": 90.0,
   "rightingStrength": 0.0,
   "mouseRollSens": 0.8625,
   "mousePitchSens": 0.9,
