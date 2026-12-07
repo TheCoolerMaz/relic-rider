@@ -1,0 +1,44 @@
+# Sky Surf guard rules, enforced by ~/.claude/hooks/guard.py (global PreToolUse hook).
+# Format: see the docstring of guard.py. Check: ~/.claude/hooks/guard.py --test .claude/guard-rules
+
+[tunables-json-write]
+# 2026-12-06: a wholesale regeneration of assets/tunables.json wiped the designer's uncommitted tuning.
+tool    = Write
+field   = file_path
+match   = (?:^|/)assets/tunables\.json$
+message = assets/tunables.json may hold the designer's live tuning: never write the whole file.
+          After adding/removing a Tunables field run `python3 scripts/sync_tunables.py` (adds/drops keys,
+          keeps every value); to change one value, Edit that one key.
+block   = /home/nicholas/Projects/sky-surf/assets/tunables.json
+          assets/tunables.json
+allow   = /home/nicholas/Projects/sky-surf/assets/tunables.json.bak
+          /tmp/fixture/tunables.json
+          /home/nicholas/Projects/sky-surf/core/src/main/java/skysurf/Tunables.java
+
+[tunables-json-shell-overwrite]
+# 2026-12-06, as above: the shell forms of overwriting or discarding assets/tunables.json.
+tool    = Bash
+field   = command
+match   = (?x) >{1,2}\|?\s*['"]?(?:\S*/)?assets/tunables\.json\b
+          |\btee\b[^\n;&|]*\sassets/tunables\.json\b
+          |(?:^|[;&|(]|\$\()\s*(?:sudo\s+)?(?:cp|mv|install|rsync)\s[^\n;&|]*\s['"]?(?:\S*/)?assets/tunables\.json['"]?\s*(?:$|[;&|)])
+          |(?:^|[;&|(]|\$\()\s*git\s+(?:-C\s+\S+\s+)?(?:checkout|restore)\s[^\n;&|]*assets/tunables\.json
+message = assets/tunables.json may hold the designer's live tuning: don't overwrite or discard it
+          (redirects, tee, cp/mv onto it, git checkout/restore of it). After adding/removing a Tunables
+          field run `python3 scripts/sync_tunables.py`; to change one value, Edit that one key; commit the
+          designer's edits as "Tuning: <keys and values> (designer)".
+block   = python3 gen.py > assets/tunables.json
+          cat new.json >| /home/nicholas/Projects/sky-surf/assets/tunables.json
+          jq . x.json | tee assets/tunables.json
+          cp /tmp/defaults.json assets/tunables.json
+          cd core && mv ../t.json ../assets/tunables.json
+          git checkout -- assets/tunables.json
+          git restore assets/tunables.json
+allow   = python3 scripts/sync_tunables.py
+          python3 scripts/sync_tunables.py --check
+          git add assets/tunables.json && git commit -m "Tuning: maxThrust 400 (designer)"
+          git diff assets/tunables.json
+          cat assets/tunables.json
+          cp assets/tunables.json /tmp/backup.json
+          git commit -m "never git restore assets/tunables.json"
+          git checkout -b tuning-notes

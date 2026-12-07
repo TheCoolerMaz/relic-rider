@@ -5,7 +5,14 @@ Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kil
 
 ```
 ./gradlew lwjgl3:run          # play: W thrust, mouse roll/pitch, A/D carve, R reset, Esc free mouse
-./gradlew build               # compile + flight-model tests (core/src/test)
+./gradlew build               # compile + flight-model tests and source scans (core/src/test)
+```
+
+Pre-commit hook (once per clone; worktrees share it): runs the source scans (`BannedCallsTest`)
+and the `.claude/guard-rules` examples.
+
+```
+ln -sf ../../scripts/precommit.sh "$(git rev-parse --git-common-dir)/hooks/pre-commit"
 ```
 
 Race mode is on by default (`race` in tunables.json; see `race-brief.md`): fly through the green
@@ -28,7 +35,8 @@ butler push teavm/build/dist/js/release/webapp thecoolermaz/sky-surf:html5 --ign
 ```
 
 Capture flags (for checking changes without playing):
-- `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits.
+- `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits. The path must be
+  outside `assets/` (the run task fails otherwise); `shots/` is gitignored.
 - `-Pplanet=<radius>` overrides `planetRadius` (0 = flat world) for that run without editing
   `tunables.json`.
 - `-Pmoves="0-20:W;1-1.5:mx=10;1.5-2:my=3"` scripted input by sim second (W, A, D, mx=, my= in px

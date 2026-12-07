@@ -3,14 +3,16 @@
 Flying-surfboard prototype (libGDX 1.14.2, Java 11, desktop only). Read `prototype-brief.md` first:
 it holds the question under test, the numbers, playtest notes and the keep/kill decision.
 
-- `./gradlew build` runs the flight-model tests (`core/src/test`); keep them passing.
+- `./gradlew build` runs the flight-model tests (`core/src/test`) and the source scans
+  (`BannedCallsTest`, helper `SourceScan`); keep them passing. A ban that can be checked goes into
+  a check like these, with its reason in the test's doc comment, not into this file.
+  `scripts/precommit.sh` is the git pre-commit hook (install: see README).
 - Visual checks: `./gradlew lwjgl3:run -Pshot=/abs/out.png -PshotAt=<s> -Pmoves="<script>"`
-  (see README). Write shots outside `assets/`.
+  (see README); the run task refuses a shot under `assets/`.
 - Every feel number lives in `Tunables.java`; `assets/tunables.json` holds the values the game
-  actually uses and may contain the designer's live tuning. Never regenerate or overwrite it:
-  after adding/removing a field run `python3 scripts/sync_tunables.py` (adds/drops keys, keeps
-  every existing value). To change a default the designer asked for, edit that one key.
-  2026-12-06: a wholesale regeneration wiped uncommitted tuning in it.
+  actually uses and may contain the designer's live tuning. After adding/removing a field run
+  `python3 scripts/sync_tunables.py` (`SyncTunablesTest`); to change a default the designer asked
+  for, edit that one key. Whole-file writes to it are blocked by `.claude/guard-rules`.
 - The designer's own edits to `assets/tunables.json` are wanted in the repo (2026-12-06): when you
   find them uncommitted, commit them on their own ("Tuning: <keys and values> (designer)") and push,
   before or alongside your own work. Don't leave them out of commits or revert them. The code
@@ -31,12 +33,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   limits it (airflow alignment, grip, drag). Show the designer for a new mechanic, then make the
   numbers tests. Round 12 built a tail push with nothing limiting it and it spun out at 100 m/s.
 - World shape: `planetRadius` 0 = flat plane, > 0 = globe (centre (0, -R, 0), spawn at the north
-  pole). Never use world +Y as up in the flight model, camera or world: use `Planet.upAt` /
-  `FlightModel.localUp`. Small per-step rotations must be built with atan2(|cross|, dot), not
-  acos or `Quaternion.setFromCross` (float acos near 1 made the globe's pitch wander).
-- Build transforms from axes with `Basis.set(out, x, y, z, pos)`, never libGDX's
-  `Matrix4.set(xAxis, yAxis, zAxis, pos)`: in 1.14 that writes rows (the inverse rotation). It is
-  invisible on the flat world (no rotation) and tilted every globe pillar, ring and shadow.
+  pole). Up comes from `Planet.upAt` / `FlightModel.localUp`; small rotations use
+  atan2(|cross|, dot); transforms from axes use `Basis.set(out, x, y, z, pos)`. `BannedCallsTest`
+  rejects the globe-breaking alternatives (`Vector3.Y`, acos, `setFromCross`, `Matrix4.set` axes).
+  The scan only sees `Vector3.Y`: a literal `(0, 1, 0)` is model-space +Y (deck normal), not up.
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.

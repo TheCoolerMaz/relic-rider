@@ -138,7 +138,7 @@ public final class FlightModel {
         altitude = planet.altitude(pos);
         pitchDeg = pitchAngle() * MathUtils.radDeg;
         rollDeg = rollAngle() * MathUtils.radDeg;
-        slipDeg = speed > 1f ? (float) Math.toDegrees(Math.acos(MathUtils.clamp(fwd.dot(vel) / speed, -1f, 1f))) : 0f;
+        slipDeg = speed > 1f ? (float) Math.toDegrees(Math.atan2(tmp.set(fwd).crs(vel).len(), fwd.dot(vel))) : 0f;
     }
 
     /** Player input: mouse roll/pitch momentum, A/D swinging the board around its nose. */

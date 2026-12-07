@@ -13,6 +13,14 @@ project(':core') {
         api "com.badlogicgames.gdx:gdx:$gdxVersion"
         testImplementation 'junit:junit:4.13.2'
     }
+    // Print failing tests' messages in the build output: the source-scan checks name the fix there.
+    test {
+        testLogging { events 'failed'; exceptionFormat 'full'; showStackTraces false }
+        // BannedCallsTest scans every module's sources and SyncTunablesTest runs the script: rerun on their changes.
+        inputs.files(rootProject.fileTree(rootDir) { include '*/src/main/java/**/*.java' })
+                .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('scannedSources')
+        inputs.file(rootProject.file('scripts/sync_tunables.py')).withPropertyName('syncTunablesScript')
+    }
 }
 
 project(':lwjgl3') {
@@ -32,6 +40,17 @@ project(':lwjgl3') {
         setIgnoreExitValue(true)
         // -Pshot=<abs png path>: hidden window, save one frame at -PshotAt seconds of sim time, quit
         if (project.hasProperty('shot'))   systemProperty 'skysurf.shot',   project.property('shot')
+        // Shots never go under assets/: it is the game's data folder (and the run's working dir, so
+        // a relative -Pshot lands there too); stray PNGs in it get shipped and committed.
+        doFirst {
+            if (!project.hasProperty('shot')) return
+            def assets = rootProject.file('assets').canonicalFile
+            def shot = new File(project.property('shot').toString())
+            if (!shot.absolute) shot = new File(assets, shot.path)
+            if (shot.canonicalPath == assets.path || shot.canonicalPath.startsWith(assets.path + File.separator))
+                throw new GradleException("-Pshot=${project.property('shot')} writes under assets/ (${shot.canonicalPath})."
+                        + " Give an absolute path outside it, e.g. -Pshot=${rootProject.file('shots').path}/name.png")
+        }
         if (project.hasProperty('shotAt')) systemProperty 'skysurf.shotAt', project.property('shotAt')
         // -Pmoves="0-5:W;1-3:W,mx=4": scripted input (not -Pscript: Gradle already owns that name) per sim second instead of keyboard/mouse
         if (project.hasProperty('moves'))  systemProperty 'skysurf.script', project.property('moves')
