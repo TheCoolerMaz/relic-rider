@@ -20,6 +20,13 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk ./gradlew teavm:gdx_teavm_web_js_release_
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk ./gradlew teavm:itchZip                         # teavm/build/sky-surf-web.zip
 ```
 
+itch.io: private draft page https://thecoolermaz.itch.io/sky-surf (Kind HTML, embed 1280x720 with a
+fullscreen button). Publish a new build after the release build above:
+
+```
+butler push teavm/build/dist/js/release/webapp thecoolermaz/sky-surf:html5 --ignore 'WEB-INF' --userversion "0.1.0+$(git rev-parse --short HEAD)" --if-changed
+```
+
 Capture flags (for checking changes without playing):
 - `-Pshot=/abs/path.png -PshotAt=3` hidden window, saves the frame at 3 s of sim time, quits.
 - `-Pplanet=<radius>` overrides `planetRadius` (0 = flat world) for that run without editing
