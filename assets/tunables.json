@@ -21,7 +21,7 @@
   "raceMaxHeight": 105.0,
   "raceGateRadius": 15.0,
   "raceRespawnSpeed": 100.0,
-  "dogfight": false,
+  "dogfight": true,
   "dogfightTurrets": 6,
   "dogfightBalloons": 4,
   "playerHp": 100.0,
