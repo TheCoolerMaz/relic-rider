@@ -103,8 +103,10 @@ public final class FlightModel {
         // up.y so it goes the way the mouse went on screen upright or inverted, and fades out at
         // knife edge instead of dragging the nose up or down.
         if (mouseYawVel != 0f) {
-            rot.mulLeft(q.setFromAxisRad(Vector3.Y, -mouseYawVel * up.y * dt));   // negative = nose right
+            q.setFromAxisRad(Vector3.Y, -mouseYawVel * up.y * dt);   // negative = nose right
+            rot.mulLeft(q);
             rot.nor();
+            vel.mul(q);   // a coordinated turn: the path turns with the nose, so it creates no slip
             updateAxes();
         }
 
@@ -118,8 +120,15 @@ public final class FlightModel {
      * the board's own frame.
      */
     private void tailPush(BoardInput in, Tunables t, float dt) {
-        // Exact step of spin' = push * input - damping * spin, so top spin is push / damping at any dt.
+        // spin' = push - airAlign * (speed/100)^2 * sin(slip) - damping * spin. The airflow term
+        // holds the tail at a slip angle instead of letting the push spin the board out; it is
+        // weak when slow, so a slow board can still spin out. Stepped exactly for the damping part.
         float push = in.tail * t.tailPush * MathUtils.degRad;
+        float s = vel.len();
+        if (s > 1f && t.airAlign > 0) {
+            float q2 = (s / 100f) * (s / 100f);
+            push -= t.airAlign * q2 * sinYawSlip();
+        }
         if (t.tailSpinDamping > 0) {
             float top = push / t.tailSpinDamping;
             tailSpin = top + (tailSpin - top) * (float) Math.exp(-t.tailSpinDamping * dt);
@@ -137,7 +146,16 @@ public final class FlightModel {
         pos.set(fwd).scl(-arm).add(nose);
     }
 
-    /** Top spin the tail push can reach, rad/s. */
+    /** sin of the slip in the board's yaw plane, + = nose right of the path. */
+    public float sinYawSlip() {
+        float s = vel.len();
+        if (s < 1e-3f) return 0f;
+        float vr = vel.dot(right) / s, vf = vel.dot(fwd) / s;
+        float len = (float) Math.sqrt(vr * vr + vf * vf);
+        return len > 1e-4f ? -vr / len : 0f;
+    }
+
+    /** Top spin the tail push can reach with no airflow, rad/s. */
     public static float maxTailSpin(Tunables t) {
         return t.tailSpinDamping > 0 ? t.tailPush / t.tailSpinDamping * MathUtils.degRad : Float.MAX_VALUE;
     }
@@ -153,13 +171,18 @@ public final class FlightModel {
         float cosP = MathUtils.cos(pitchAngle());
         if (t.bankingStrength > 0) {
             float k = 1.5f * t.bankingStrength * MathUtils.degRad;
-            // Right roll (r > 0) turns right: a negative angle about world up.
-            rot.mulLeft(q.setFromAxisRad(Vector3.Y, -k * cosP * MathUtils.sin(r) * dt));
+            // Right roll (r > 0) turns right: a negative angle about world up. Banking turns are
+            // coordinated: the path turns with the nose, so they create no slip.
+            q.setFromAxisRad(Vector3.Y, -k * cosP * MathUtils.sin(r) * dt);
+            rot.mulLeft(q);
+            vel.mul(q);
             tmp.set(fwd).crs(Vector3.Y);                         // horizontal right
             if (tmp.len2() > 1e-6f) {
                 tmp.nor();
                 // A positive angle about the horizontal right raises the nose; banking lowers it.
-                rot.mulLeft(q.setFromAxisRad(tmp, -k * cosP * (1f - MathUtils.cos(r)) * dt));
+                q.setFromAxisRad(tmp, -k * cosP * (1f - MathUtils.cos(r)) * dt);
+                rot.mulLeft(q);
+                vel.mul(q);
             }
             rot.nor();
             updateAxes();
@@ -205,10 +228,23 @@ public final class FlightModel {
                     vel.z -= (0f - tmp.z * along) * share;
                     s = vel.len();
                 }
-                float k = 1f - (float) Math.exp(-t.headingFollow * grip * driftFactor(t) * dt);
-                tmp.set(vel).scl(1f / s).lerp(fwd, k);
-                if (tmp.len2() < 1e-6f) tmp.set(fwd);
-                vel.set(tmp.nor()).scl(s);
+                // Slip across the deck (yaw plane) and through it (pitch plane) decay separately:
+                // sideways at sideGrip (scaling with speed, like the side force of a slipping
+                // board), up/down at headingFollow. Speed is kept: the path turns, it is not braked.
+                tmp.set(vel).scl(1f / s);
+                float vf = tmp.dot(fwd), vr = tmp.dot(right), vu = tmp.dot(up);
+                if (vf > 0.05f) {
+                    vr *= (float) Math.exp(-t.sideGrip * (s / 100f) * grip * dt);
+                    vu *= (float) Math.exp(-t.headingFollow * grip * dt);
+                    vf = (float) Math.sqrt(Math.max(0f, 1f - vr * vr - vu * vu));
+                    vel.set(fwd).scl(vf).mulAdd(right, vr).mulAdd(up, vu).scl(s);
+                } else {
+                    // Travelling sideways or backwards: just swing toward the nose.
+                    float k = 1f - (float) Math.exp(-t.headingFollow * grip * dt);
+                    tmp.lerp(fwd, k);
+                    if (tmp.len2() < 1e-6f) tmp.set(fwd);
+                    vel.set(tmp.nor()).scl(s);
+                }
             }
         }
 
@@ -233,21 +269,10 @@ public final class FlightModel {
         if (!t.follow3d && horizLook > 1e-4f) {
             // Vanilla: horizontal velocity blends toward the heading at the old horizontal speed.
             float lx = fwd.x / horizLook, lz = fwd.z / horizLook;
-            float k = 1f - (float) Math.exp(-t.headingFollow * driftFactor(t) * dt);
+            float k = 1f - (float) Math.exp(-t.headingFollow * dt);
             vel.x += (lx * horizSpeed - vel.x) * k;
             vel.z += (lz * horizSpeed - vel.z) * k;
         }
-    }
-
-    /**
-     * A/D drift: while the board is spinning from the tail push, the path follows the nose only
-     * driftGrip as hard, so it slides on its old line with the tail swung out, then grips back as
-     * the spin dies.
-     */
-    private float driftFactor(Tunables t) {
-        if (t.tailPush <= 0) return 1f;
-        float use = Math.min(1f, Math.abs(tailSpin) / maxTailSpin(t));
-        return 1f - (1f - t.driftGrip) * use;
     }
 
     /** Do a Barrel Roll's thrust: full acceleration from rest, fading to nothing at maxThrust. */

@@ -15,7 +15,7 @@ for two minutes over an empty world with no goal?
 | W (hold) | Thrust along the nose | forward |
 | Mouse X | Roll the board about its nose-to-tail line (rail up, rail down) | roll |
 | Mouse Y | Tip the nose up or down | pitch |
-| A / D | Push the tail out: the board spins up, pivoting near the nose, and slides into the turn | yaw (torque) |
+| A / D | Push the tail out against the airflow: it holds a slip angle (less when faster) and the slip turns the path | yaw (torque) |
 | R | Reset to spawn, F5 reload tunables | |
 
 Lift acts along the board's deck normal, so rolling tilts the lift and bends the flight path
@@ -52,13 +52,15 @@ per-second metres (see `Tunables.java`).
   swings the nose toward the mouse (`mouseYawSens` 0.2 deg/px, same smoothing as roll): a flat
   turn about world up scaled by up.y, so it follows the screen upright or inverted and fades
   out at knife edge instead of pulling the nose up or down.
-- **A/D tail push (since round 12; rounds 5-11 used Do a Barrel Roll's rudder):** a sideways
-  push at the tail adds spin (`tailPush` 450 deg/s^2) that dies at `tailSpinDamping` 2.5/s, so it
-  builds, carries on after release, and tops out at 180 deg/s. It pivots near the nose
-  (`yawPivot` 0.8), so the tail swings out; while it spins the path follows the nose at only
-  `driftGrip` of `headingFollow`, so the board slides and the turn comes out of the slide. The
-  camera leans toward the direction of travel (`camTravelBlend` 0.6) so the tail visibly kicks
-  out; the HUD shows slip (degrees between nose and path).
+- **A/D tail push against the airflow (since round 13; round 12 had no airflow and spun out):**
+  the push (`tailPush` 300 deg/s^2) is balanced by the airflow turning the nose back into line
+  with the travel (`airAlign` 15 at 100 m/s, x (speed/100)^2, per sin(slip)), so the tail holds a
+  slip angle instead of spinning; the slipped board's sideways slip decays into a turn of the
+  path at `sideGrip` 3/s at 100 m/s (x speed/100). Pivot near the nose (`yawPivot` 0.8). Measured
+  holding D: 200 m/s 4 deg slip, 25 deg/s turn; 100 m/s 13 deg, 41 deg/s; 50 m/s 38 deg, 68 deg/s;
+  30 m/s 60 deg (slow boards can spin out). Release: under 1 deg slip in 0.2 s at 200 m/s, 0.5 s
+  at 100. Mouse yaw and banking turns are coordinated (they turn the path with the nose), so only
+  A/D slide. Camera leans toward the travel (`camTravelBlend` 0.6); HUD shows slip.
 - Ground: landing faster than `crashSpeed` vertically resets, slower slides. Pillars reset.
 
 ## What yes looks like
@@ -100,8 +102,8 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | mouseYawSens (deg/px) | 0.2 | round 9; about a quarter of the roll |
 | rudderRate (deg/s) / rudderSmoothing (s) | 186 / 0.4 | mod's rudder keys 108, x1.15 x1.5; 0 = instant |
 | yawPivot | 0.8 | round 12; 0 = centre (mod), 1 = nose (original design) |
-| tailPush (deg/s^2) / tailSpinDamping (1/s) | 450 / 2.5 | round 12; top spin = push / damping |
-| driftGrip | 0.15 | round 11; 1 = A/D steer instead of drift (designer tried 0.05) |
+| tailPush (deg/s^2) / tailSpinDamping (1/s) | 300 / 2.5 | round 13 |
+| airAlign / sideGrip | 15 / 3 | round 13; both quoted at 100 m/s, scale with speed^2 / speed |
 | angularDamping | 6 | 2–12 |
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 6 / 1.5 / 25 / 0 | round 2 had camRate 8, camLevelPull 1 |
@@ -185,7 +187,14 @@ string"; wants A/D to push the tail so the back slides and the turn comes softly
 (their original spec). Replaced the rudder with a tail push: spin with momentum, pivot near the
 nose, loose path grip while spinning, camera leaning toward the direction of travel.
 
-**Round 13:** TODO
+**Round 13 (2026-12-06, the designer):** round 12 "misses the vibe": at 100 m/s a tail push
+should not spin the board out. Right: the model had no airflow pulling the nose back into line.
+Added speed^2 airflow alignment so the push holds a slip angle, slip decaying into a turn of the
+path, and coordinated mouse/bank turns; predictions were written first and match the
+measurements above. Process change: feel requests are restated as predicted numbers plus the
+force that limits them before building (CLAUDE.md).
+
+**Round 14:** TODO
 
 ## Decision
 

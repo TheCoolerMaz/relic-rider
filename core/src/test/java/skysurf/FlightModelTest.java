@@ -112,7 +112,7 @@ public class FlightModelTest {
 
     float headingDeg() { return (float) Math.toDegrees(Math.atan2(m.fwd.x, -m.fwd.z)); }   // + = right of -Z
 
-    @Test public void holdingDSpinsTheBoardUpToTopSpin() {
+    @Test public void withNoAirflowTheSpinTopsAtPushOverDamping() {
         noForces();
         in.tail = 1;
         run(0.1f);
@@ -123,16 +123,58 @@ public class FlightModelTest {
                 t.tailPush / t.tailSpinDamping, (float) Math.toDegrees(m.tailSpin), 1f);
     }
 
-    @Test public void spinCarriesOnAfterReleaseThenDies() {
-        noForces();
+    /** Level flight at a held speed (thrust and drag off, gravity off) with D held for `seconds`. */
+    void holdDAt(float speed, float seconds) {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
+        m.vel.set(0, 0, -speed);
         in.tail = 1;
-        run(0.5f);
+        run(seconds);
+    }
+
+    float pathTurnRate() {   // deg/s the path is turning, from one more step
+        float before = (float) Math.atan2(m.vel.x, -m.vel.z);
+        m.step(in, t, DT);
+        return (float) Math.toDegrees(((float) Math.atan2(m.vel.x, -m.vel.z) - before) / DT);
+    }
+
+    @Test public void at100msTheTailHoldsAModestSlipAndThePathTurns() {
+        holdDAt(100, 4);
+        assertTrue("tail out ~13 deg, got " + m.slipDeg, m.slipDeg > 8f && m.slipDeg < 20f);
+        float rate = pathTurnRate();
+        assertTrue("path turns right ~40 deg/s, got " + rate, rate > 25f && rate < 60f);
+        assertEquals("a slide, not a brake", 100f, m.speed, 0.5f);
+    }
+
+    @Test public void fasterMeansLessTailOut() {
+        holdDAt(200, 4);
+        float slip200 = m.slipDeg, rate200 = pathTurnRate();
+        assertTrue("at 200 m/s tail out ~4 deg, got " + slip200, slip200 > 2f && slip200 < 7f);
+        assertTrue("and turns ~24 deg/s, got " + rate200, rate200 > 12f && rate200 < 36f);
+        m.reset(t);
+        holdDAt(50, 4);
+        assertTrue("at 50 m/s it slides far more, got " + m.slipDeg, m.slipDeg > 25f);
+    }
+
+    @Test public void theSlideNeverSpinsOutAtSpeed() {
+        holdDAt(100, 8);
+        assertTrue("slip stays bounded, got " + m.slipDeg, m.slipDeg < 20f);
+    }
+
+    @Test public void releasedTheBoardStraightensUp() {
+        holdDAt(100, 3);
         in.tail = 0;
-        float atRelease = m.tailSpin;
-        run(0.2f);
-        assertTrue("still spinning after release", m.tailSpin > atRelease * 0.4f);
-        run(4f);
-        assertEquals(0f, m.tailSpin, 1e-3f);
+        run(1.2f);
+        assertTrue("slip back under 1 deg, got " + m.slipDeg, m.slipDeg < 1f);
+        assertEquals(0f, (float) Math.toDegrees(m.tailSpin), 3f);
+    }
+
+    @Test public void mouseAndBankingTurnsCreateNoSlip() {
+        t.gravity = 0; t.dragH = 0; t.dragV = 0;
+        in.thrust = true;
+        in.mouseDx = 40f / t.mouseRollSens;   // roll and a little yaw, then the bank turns it
+        run(2);
+        assertTrue("coordinated turns should not slide, slip " + m.slipDeg, m.slipDeg < 2f);
+        assertTrue("but the board did turn, heading " + headingDeg(), headingDeg() > 20f);
     }
 
     @Test public void aMirrorsD() {
@@ -168,39 +210,6 @@ public class FlightModelTest {
     float slipDeg() {
         Vector3 v = new Vector3(m.vel).nor();
         return (float) Math.toDegrees(Math.acos(Math.max(-1f, Math.min(1f, v.dot(m.fwd)))));
-    }
-
-    @Test public void holdingDDriftsTheBoardSideways() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
-        in.tail = 1;
-        run(1);
-        assertTrue("nose should swing well ahead of the path, slip " + slipDeg(), slipDeg() > 30f);
-        assertEquals("drifting keeps its speed", t.spawnSpeed, m.speed, 0.5f);
-    }
-
-    @Test public void releasedDriftGripsBackOntoTheNose() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
-        in.tail = 1;
-        run(1);
-        in.tail = 0;
-        run(2.5f);
-        assertTrue("path should catch the nose again, slip " + slipDeg(), slipDeg() < 3f);
-    }
-
-    @Test public void driftGripOneSteersInsteadOfDrifting() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
-        t.driftGrip = 1;
-        in.tail = 1;
-        run(1);
-        assertTrue("slip " + slipDeg(), slipDeg() < 20f);
-    }
-
-    @Test public void hudSlipReadsTheSlide() {
-        t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0;
-        in.tail = 1;
-        run(1);
-        assertEquals(slipDeg(), m.slipDeg, 0.5f);
-        assertTrue(m.slipDeg > 30f);
     }
 
     @Test public void oneMouseSwipeDoesABarrelRoll() {
@@ -288,12 +297,12 @@ public class FlightModelTest {
         assertTrue("speed " + m.speed, m.speed > 55f);
     }
 
-    @Test public void turningKeepsSpeed() {
+    @Test public void slipStraightensOutAndKeepsSpeed() {
         t.gravity = 0; t.dragH = 0; t.dragV = 0;
         m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
-        run(2);
-        assertTrue("velocity should swing to the nose, vel=" + m.vel, -m.vel.z > 39f);
-        assertEquals(40f, m.speed, 0.1f);
+        run(3);
+        assertTrue("nose and path should line up, slip " + m.slipDeg, m.slipDeg < 5f);
+        assertEquals(40f, m.speed, 0.5f);
     }
 
     @Test public void coastingWithoutThrustSlowsAndSinks() {
@@ -363,7 +372,8 @@ public class FlightModelTest {
         // nearly all its speed and a 90 degree slide loses a lot of it.
         m.vel.set(40 * (float) Math.sin(Math.toRadians(15)), 0, -40 * (float) Math.cos(Math.toRadians(15)));
         run(2);
-        assertTrue("velocity should swing to the nose, vel=" + m.vel, Math.abs(m.vel.x) < 1f);
+        // The airflow also turns the nose toward the path, so they meet: check they line up.
+        assertTrue("path and nose should line up, slip " + m.slipDeg, m.slipDeg < 1.5f);
         assertEquals(40f, horizSpeed(), 1f);
 
         m.reset(t);
@@ -371,7 +381,7 @@ public class FlightModelTest {
         t.gravity = 0; t.dragH = 0; t.dragV = 0;
         m.vel.set(40, 0, 0);    // sliding sideways, nose along -Z
         run(2);
-        assertTrue("velocity should swing to the nose, vel=" + m.vel, -m.vel.z > 15f && Math.abs(m.vel.x) < 2f);
+        assertTrue("path and nose should line up, slip " + m.slipDeg, m.slipDeg < 20f);
         assertTrue("and lose speed doing it, " + horizSpeed(), horizSpeed() < 30f);
     }
 

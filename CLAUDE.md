@@ -21,3 +21,8 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `~/Documents/curseforge/minecraft/Install/versions/1.21.10/1.21.10.jar`) are extracted,
   gitignored, in `reference/mc-1.21.10`. Obfuscated names: elytra glide is `cew.q(foh)`
   (LivingEntity), the mouse smoother is `bga`, the mouse is `gaa`. Read with `javap -c -p -constants`.
+- Feel requests ("slidey", "pulled by a string", "drifting"): before building, write the
+  predicted behaviour as numbers at representative speeds (e.g. "holding D at 100 m/s: tail out
+  ~13 deg, path turns ~40 deg/s, straight within ~0.5 s of release") and name the force that
+  limits it (airflow alignment, grip, drag). Show the designer for a new mechanic, then make the
+  numbers tests. Round 12 built a tail push with nothing limiting it and it spun out at 100 m/s.

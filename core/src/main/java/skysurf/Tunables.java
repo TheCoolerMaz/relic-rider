@@ -47,14 +47,16 @@ public final class Tunables {
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres
 
-    // A/D: push the tail out. A sideways push at the tail spins the board up (it has momentum and
-    // carries on after release); it pivots near the nose so the tail swings out, and the path follows
-    // loosely while it spins, so the turn comes out of the slide. D pushes the tail left: nose right.
-    public float tailPush = 450f;        // deg/s^2 of spin the push adds while A or D is held
-    public float tailSpinDamping = 2.5f; // 1/s; how fast the spin dies. Top spin = tailPush / tailSpinDamping (180 deg/s)
-    public float driftGrip = 0.15f;      // share of headingFollow while the board is spinning: the tail swings out and the
-                                         // board keeps sliding on its old line, gripping back as the spin dies (1 = no drift)
-    public float yawPivot = 0.8f;        // where it pivots: 1 = the nose, 0 = the centre (the mod's rudder)
+    // A/D: push the tail out against the airflow. The push holds the tail out at a slip angle where
+    // it balances the airflow's pull back into line (which grows with speed^2), and the slipped board
+    // is shoved sideways, so the path bends: a slide that turns, held in check by speed.
+    // D pushes the tail left: nose right. "At 100 m/s" values scale with speed as noted.
+    public float tailPush = 300f;        // deg/s^2 of spin the push adds while A or D is held
+    public float tailSpinDamping = 2.5f; // 1/s; spin damping (with no airflow, top spin = tailPush / this)
+    public float airAlign = 15f;         // 1/s^2 at 100 m/s, x (speed/100)^2: airflow turning the nose back into line
+                                         // with the travel, per unit sin(slip). Higher = less tail-out
+    public float sideGrip = 3f;          // 1/s at 100 m/s, x speed/100: how fast sideways slip becomes a turn of the path
+    public float yawPivot = 0.8f;        // where it pivots: 1 = the nose, 0 = the centre
 
     // Ground and spawn
     public float crashSpeed = 15f;       // vertical m/s into the ground that resets you
