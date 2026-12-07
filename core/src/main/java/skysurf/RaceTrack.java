@@ -42,14 +42,17 @@ public final class RaceTrack {
         }
     }
 
-    /** True if moving from a to b this step flew through gate g, in its forward direction. */
+    /**
+     * True if moving from a to b this step passed within the gate's radius of its centre, from any
+     * direction: the gates are drawn as rings always facing the camera, so "through the circle
+     * you see" is "close to its centre". The closest point of the whole step counts, so a fast
+     * step (46 m at 2.8 km/s) cannot skip over a gate.
+     */
     public boolean crosses(Gate g, Vector3 a, Vector3 b) {
-        float da = tmp.set(a).sub(g.centre).dot(g.forward);
-        float db = tmp.set(b).sub(g.centre).dot(g.forward);
-        if (!(da < 0 && db >= 0)) return false;
-        float f = da / (da - db);
-        hit.set(a).lerp(b, f);
-        return hit.dst(g.centre) <= g.radius;
+        hit.set(b).sub(a);
+        float len2 = hit.len2();
+        float f = len2 > 1e-9f ? MathUtils.clamp(tmp.set(g.centre).sub(a).dot(hit) / len2, 0f, 1f) : 0f;
+        return hit.scl(f).add(a).dst(g.centre) <= g.radius;
     }
 
     /** Length of the loop through the gate centres, metres. */

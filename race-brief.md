@@ -43,6 +43,11 @@ Measured on the game's track (seed 11): 10.1 km, gates 352-636 m apart (at least
 capture: spawning 300 m before the start gate with the gate's heading pointed the board 3.4 deg
 nose-down on the 5 km globe; spawns now level the heading onto the local horizon.
 
+Gates are drawn parallel to the screen (designer: ring orientation was hard to read). So a gate
+counts when the board passes within its radius of the centre, from any direction; order still
+matters, and spawn/respawn headings still follow the track. Facing the camera position instead
+stretched edge-of-screen rings into ellipses in the wide view, so they face the image plane.
+
 ## Numbers under test
 
 | Name | Start |

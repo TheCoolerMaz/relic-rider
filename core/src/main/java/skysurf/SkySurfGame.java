@@ -441,6 +441,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
                         : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
                 ((ColorAttribute) gateInsts.get(k).materials.get(0).get(ColorAttribute.Diffuse)).color.set(c);
+                billboard(gateInsts.get(k), track.gates.get(k).centre);
             }
             modelBatch.render(gateInsts, env);
             int ghostStep = Math.round(race.lapTime(stepCount * STEP) / STEP);
@@ -459,6 +460,20 @@ public final class SkySurfGame extends ApplicationAdapter {
             Gdx.app.log("SkySurf", "shot saved " + shotPath);
             Gdx.app.exit();
         }
+    }
+
+    private final Vector3 bx = new Vector3(), by = new Vector3(), bz = new Vector3();
+
+    /**
+     * Turn a ring (mesh facing +Z) parallel to the screen. Facing the camera's position instead
+     * left rings near the edge of the wide view stretched into ellipses; parallel to the image
+     * plane, a circle always projects as a circle.
+     */
+    private void billboard(ModelInstance inst, Vector3 centre) {
+        bz.set(chase.cam.direction).scl(-1f);
+        bx.set(chase.cam.up).crs(bz).nor();
+        by.set(bz).crs(bx);
+        Basis.set(inst.transform, bx, by, bz, centre);
     }
 
     /** A green dot on the next gate, pinned to the screen edge when it is off screen or behind. */

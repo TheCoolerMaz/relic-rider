@@ -34,14 +34,19 @@ public class RaceTest {
         assertTrue("predicted ~10 km, got " + len, len > 8000f && len < 12500f);
     }
 
-    @Test public void crossingCountsOnlyThroughTheGateForwards() {
+    @Test public void crossingCountsWithinTheRingFromAnyDirection() {
         RaceTrack track = new RaceTrack(planet, 1L, t);
         RaceTrack.Gate g = track.gates.get(3);
         Vector3[] s = through(g);
         assertTrue(track.crosses(g, s[0], s[1]));
-        assertFalse("backwards", track.crosses(g, s[1], s[0]));
-        Vector3 side = new Vector3(g.forward).crs(g.up).nor().scl(g.radius + 1);
-        assertFalse("outside the ring", track.crosses(g, new Vector3(s[0]).add(side), new Vector3(s[1]).add(side)));
+        assertTrue("backwards counts too (the ring faces the camera)", track.crosses(g, s[1], s[0]));
+        Vector3 side = new Vector3(g.forward).crs(g.up).nor();
+        assertTrue("across the track, through the centre",
+                track.crosses(g, new Vector3(g.centre).mulAdd(side, -5), new Vector3(g.centre).mulAdd(side, 5)));
+        Vector3 off = new Vector3(side).scl(g.radius + 1);
+        assertFalse("outside the ring", track.crosses(g, new Vector3(s[0]).add(off), new Vector3(s[1]).add(off)));
+        assertFalse("stopping short", track.crosses(g, new Vector3(g.centre).mulAdd(g.forward, -60),
+                new Vector3(g.centre).mulAdd(g.forward, -20)));
         // a fast 46 m step through the gate still counts
         assertTrue(track.crosses(g, new Vector3(g.centre).mulAdd(g.forward, -23), new Vector3(g.centre).mulAdd(g.forward, 23)));
     }
