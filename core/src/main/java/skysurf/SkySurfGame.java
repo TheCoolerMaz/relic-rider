@@ -325,7 +325,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             board.step(input, tunables, STEP);
             stepCount++;
             if (board.crashed) resetBoard("crashed into the ground");
-            else if (world.hitsPillar(board.pos, 0.6f)) resetBoard("hit a pillar");
+            else if (world.hitsPillarAlong(prevPos, board.pos, 0.6f)) resetBoard("hit a pillar");
             accumulator -= STEP;
         }
         float alpha = shotPath != null ? 1f : accumulator / STEP;

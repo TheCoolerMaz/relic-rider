@@ -82,6 +82,6 @@ public final class Tunables {
     public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod
     public float camLevelPull = 0f;      // 0 = camera rolls fully with the board, as in the mod; higher keeps the horizon flatter when upright
     public float fovBase = 70f;
-    public float fovSpeedGain = 0.35f;   // extra degrees per m/s
-    public float fovMaxExtra = 30f;
+    public float fovSpeedGain = 0.06f;   // extra degrees per m/s (reaches the cap near top speed)
+    public float fovMaxExtra = 12f;      // degrees; wider stretches the curved planet at the screen edges
 }

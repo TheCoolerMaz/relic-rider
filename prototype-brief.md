@@ -121,7 +121,7 @@ Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-lef
 | crashSpeed / spawnAltitude / spawnSpeed | 15 / 80 / 50 | |
 | camDistance / camHeight / camRate / camLevelPull | 7 / 0.4 / 25 / 0 | round 2 had camRate 8, camLevelPull 1; round 14 lowered the camera |
 | camTravelBlend | 0.6 | round 12; 0 = look along the nose |
-| fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.35 / 30 | |
+| fovBase / fovSpeedGain / fovMaxExtra | 70 / 0.06 / 12 | round 17; was 0.35 / 30 (100 deg at speed warped the globe) |
 
 Thrust is raised from the mod's default (still inside its slider) to give the speed asked for
 in rounds 1, 6 and 7. Round 7 doubled thrustAccel and maxThrust, which doubles cruise exactly
@@ -225,7 +225,12 @@ points at the centre, flat world unchanged (all earlier tests pass with radius 0
 precision fixes on the way: Quaternion.setFromCross's acos is too coarse for a 0.04 deg step
 (pitch wandered, 40 m climb per minute), and straight steps drift off the curve (~4 m/min).
 
-**Round 17:** TODO
+**Round 17 (2026-12-06, the designer):** the planet looked warped at very high speed (they had
+tuned to ~2.8 km/s). The speed FOV widening was pinned at 100 deg vertical (~130 deg horizontal);
+now it builds over the whole speed range to 82 deg. Also fixed: at 2.8 km/s a step is 46 m, wider
+than a pillar, so pillar collision is now checked every 2 m along each step.
+
+**Round 18:** TODO
 
 ## Decision
 

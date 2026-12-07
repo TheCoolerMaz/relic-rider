@@ -124,6 +124,20 @@ public final class SkyWorld {
         out.set(r * (float) Math.cos(a), z, r * (float) Math.sin(a));
     }
 
+    private final Vector3 sample = new Vector3();
+
+    /**
+     * True if the board touched a pillar anywhere on its way from `from` to `to` this step.
+     * Sampled every 2 m, so a fast board (46 m per step at 2.8 km/s) cannot pass through one.
+     */
+    public boolean hitsPillarAlong(Vector3 from, Vector3 to, float margin) {
+        int steps = Math.max(1, (int) Math.ceil(from.dst(to) / 2f));
+        for (int i = 1; i <= steps; i++) {
+            if (hitsPillar(sample.set(from).lerp(to, (float) i / steps), margin)) return true;
+        }
+        return false;
+    }
+
     /** True if a point (the board's centre, padded by margin) is inside a pillar. */
     public boolean hitsPillar(Vector3 p, float margin) {
         for (Pillar pl : pillars) {
