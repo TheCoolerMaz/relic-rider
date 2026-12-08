@@ -1,4 +1,4 @@
-# Prototype: Sky Surf
+# Prototype: Relic Rider
 
 Started: 2026-12-06. Timebox: half a day of building (3D flight model plus chase camera is
 more than the usual hour), then the playtest, whatever state it is in.
@@ -22,7 +22,7 @@ Lift acts along the board's deck normal, so rolling tilts the lift and bends the
 like a banked turn; A/D swings the tail for sharp, skiddy "carves" that bleed speed.
 One full mouse swipe (~720 px) is a barrel roll.
 
-## Flight model (fixed 60 Hz step, `core/src/main/java/skysurf/FlightModel.java`)
+## Flight model (fixed 60 Hz step, `core/src/main/java/relicrider/FlightModel.java`)
 
 Modelled on Do a Barrel Roll (enjarai, GPL-3.0, source in `reference/do-a-barrel-roll`,
 gitignored): its thrust, banking and righting are ported, converted from per-tick blocks to

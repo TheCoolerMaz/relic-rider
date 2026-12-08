@@ -12,7 +12,7 @@ out=${1:?out dir}; shift || true
 mkdir -p "$out"
 looks=("$@"); [ ${#looks[@]} -gt 0 ] || looks=(day ember relic bronze eclipse)
 cd "$(dirname "$0")/.."
-run() { ./gradlew -q lwjgl3:run "$@" 2>&1 | grep -iE "exception|error|at skysurf" | head -12 || true; }
+run() { ./gradlew -q lwjgl3:run "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true; }
 for L in "${looks[@]}"; do
     run -Plook="$L" -Pshot="$out/${L}_cruise.png" -PshotAt=4 -Pmoves="0-20:W;2-2.6:mx=12"
     run -Plook="$L" -Pshot="$out/${L}_race.png" -PshotAt=1.2 -Prace=true -Pmoves="0-30:W"

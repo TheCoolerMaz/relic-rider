@@ -1,4 +1,4 @@
-# Prototype: Sky Surf dogfight
+# Prototype: Relic Rider dogfight
 
 Planned: 2026-12-07. Builds on the kept flight toy (`prototype-brief.md`), alongside race mode
 (`race-brief.md`). Phase A built 2026-12-07 (see "Phase A as built"); phase B built 2026-12-07 (see
@@ -131,7 +131,7 @@ because going in is pointless, or they win only by flying straight in and soakin
 ### Phase A as built (2026-12-07)
 
 `Dogfight` (targets, flak, hull, wave), `Gun` (rate, heat), `Rounds` (pool), tested in
-`DogfightTest`; `SkySurfGame` draws it. Turn it on with `dogfight` true (F5), or
+`DogfightTest`; `RelicRiderGame` draws it. Turn it on with `dogfight` true (F5), or
 `-Pdogfight=true` for a capture run.
 
 Changes from the plan, each found while building:
@@ -406,7 +406,7 @@ Not checked: a wave flown by hand (the chaser is a script, not a person), head-o
 ## Code layout (both phases)
 
 Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`RaceTrack`;
-`SkySurfGame` only wires and draws them. Everything works on the globe: up from
+`RelicRiderGame` only wires and draws them. Everything works on the globe: up from
 `Planet.upAt`/`FlightModel.localUp`, transforms through `Basis.set` (`BannedCallsTest` holds this).
 
 | Class | Holds | Tested in |

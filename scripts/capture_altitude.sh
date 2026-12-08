@@ -10,7 +10,7 @@ out=${1:?out dir}; shift || true
 mkdir -p "$out"
 looks=("$@"); [ ${#looks[@]} -gt 0 ] || looks=(day)
 cd "$(dirname "$0")/.."
-run() { ./gradlew -q lwjgl3:run -Pdogfight=false -Prace=false -Ppursuit=false -PshotAt=1 "$@" 2>&1 | grep -iE "exception|error|at skysurf" | head -12 || true; }
+run() { ./gradlew -q lwjgl3:run -Pdogfight=false -Prace=false -Ppursuit=false -PshotAt=1 "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true; }
 for L in "${looks[@]}"; do
     # The nose goes down with the horizon's dip (30 deg at 800 m, 48 at 2.5 km, 67 at 8 km), so the
     # planet's edge is in frame.

@@ -7,7 +7,7 @@ drops fields the code no longer has, and orders keys as in the code.
     python3 scripts/sync_tunables.py --check    # report only, exit 1 if out of sync
     python3 scripts/sync_tunables.py --root DIR # another tree (SyncTunablesTest's fixture)
 
-core/src/test/java/skysurf/SyncTunablesTest.java checks that existing values survive.
+core/src/test/java/relicrider/SyncTunablesTest.java checks that existing values survive.
 """
 import json, re, sys, pathlib
 
@@ -15,7 +15,7 @@ args = sys.argv[1:]
 root = pathlib.Path(__file__).resolve().parent.parent
 if "--root" in args:
     root = pathlib.Path(args[args.index("--root") + 1]).resolve()
-java = (root / "core/src/main/java/skysurf/Tunables.java").read_text()
+java = (root / "core/src/main/java/relicrider/Tunables.java").read_text()
 path = root / "assets/tunables.json"
 current = json.loads(path.read_text()) if path.exists() else {}
 

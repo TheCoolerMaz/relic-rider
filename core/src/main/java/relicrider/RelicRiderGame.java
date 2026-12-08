@@ -1,0 +1,2309 @@
+package relicrider;
+
+import com.badlogic.gdx.ApplicationAdapter;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.PixmapIO;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttributes.Usage;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g3d.Environment;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.SphereShapeBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.EllipseShapeBuilder;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Align;
+import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.Json;
+import com.badlogic.gdx.utils.ScreenUtils;
+import com.badlogic.gdx.utils.reflect.ClassReflection;
+import com.badlogic.gdx.utils.reflect.Field;
+import com.badlogic.gdx.utils.reflect.ReflectionException;
+import java.util.zip.Deflater;
+
+/** The game: flight, the three modes, and the view (world shader, sky, clouds, particles, HUD). */
+public final class RelicRiderGame extends ApplicationAdapter {
+    private static final float STEP = 1f / 60f;
+    /** Ring boost view effects: how long they last (s) and the FOV kick's peak (degrees, x the menu's Screen shake). */
+    static final float BOOST_FX = 0.6f, BOOST_FOV = 6f;
+    private float boostFx;
+    private final Color boostColor = new Color();
+    private static final float TILE = 20f;   // metres per checker texture repeat
+    private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
+    /** The visual type (colours and light), picked in the menu; -Plook=<name> in captures. View only. */
+    private Theme theme = Theme.named(System.getProperty("relicrider.look", "day"));
+    private float fogBase = 1550f;
+
+    private Tunables tunables = new Tunables();
+    /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
+    private final MouseMotion mouse;
+    /** Log the mouse readout and zero it (R, F8). */
+    private void reportMouse() {
+        mouse.report(String.format("mouse readout x=%.0f y=%.0f mode=%s, applied x=%.0f",
+                mouseTravel, mouseTravelY, mouse.mode(), mouseApplied));
+        mouseTravel = mouseTravelY = mouseApplied = 0;
+    }
+
+    /** Mouse distance received since R, in the backend's raw units: compare desktop and web. */
+    private float mouseTravel, mouseTravelY, mouseApplied;
+
+    public RelicRiderGame() {
+        this(new MouseMotion() {
+            @Override public float takeX() { return Gdx.input.getDeltaX(); }
+            @Override public float takeY() { return Gdx.input.getDeltaY(); }
+        });
+    }
+
+    public RelicRiderGame(MouseMotion mouse) { this.mouse = mouse; }
+    private final FlightModel board = new FlightModel();
+    private final BoardInput input = new BoardInput();
+    private SkyWorld world;
+    private ScriptedInput script;
+    private String shotPath;
+    private int shotStep;
+
+    private float accumulator;
+    private int stepCount, resets;
+    private float pendingMouseX, pendingMouseY;
+    private final Vector3 prevPos = new Vector3(), drawPos = new Vector3();
+    private float prevEdge, drawEdge;   // the carve's lean, interpolated like the pose
+    private final Quaternion prevRot = new Quaternion(), drawRot = new Quaternion();
+    private String status = "";
+    private float statusTime;
+
+    private ModelBatch modelBatch;
+    private SkyDome sky;
+    // The look (view only): clouds, particles, halos, motion lines, shake, the crash hold.
+    private Billboards billboards;
+    private Clouds clouds;
+    private final Particles particles = new Particles();
+    private Trails trails;
+    private final Feel feel = new Feel();
+    private Texture vignette, white;
+    private float riderLean, lastRoll, lastHeading;
+    /** A crash in free flight or a race: the world holds this long on the wreck before the reset. */
+    private static final float CRASH_HOLD = 0.75f;
+    private float crashHold, fadeIn;
+    private String crashWhy;
+    private Environment env;
+    private ChaseCamera chase;
+    private final Array<Model> models = new Array<>();        // board and shadow
+    private final Array<Model> worldModels = new Array<>();   // ground and scenery, rebuilt with the planet
+    private final Array<ModelInstance> scenery = new Array<>(), visible = new Array<>();
+    private final Array<Vector3> sceneryCentres = new Array<>();
+    private final com.badlogic.gdx.utils.FloatArray sceneryReach = new com.badlogic.gdx.utils.FloatArray();
+    private float builtRadius = -1f, builtRelief = -1f;
+    // Rings and gates in the look's shape (RingShape), rebuilt when the look changes.
+    private final Array<Model> ringModels = new Array<>();
+    private final Array<ModelInstance> ringInsts = new Array<>();
+    private final Array<Vector3> ringCentres = new Array<>();
+    /** Seconds since each ring / gate was flown through (large: long ago), for its flash and pop. */
+    private float[] ringAge = new float[0], gateAge = new float[0];
+    /** 0..1 per ring: lit while the board is lined up to fly through it within LOCK_AHEAD s. */
+    private float[] ringLock = new float[0];
+    private static final float LOCK_AHEAD = 0.4f, LOCK_RATE = 10f;
+    private RingShape ringShape;
+    /** Scenery ring bar width (the opening is inscribed in the boost's 9 m circle in every shape), and the gates' bar. */
+    private static final float RING_BAR = SkyWorld.RING_OUTER - SkyWorld.RING_INNER, GATE_BAR = 1.5f;
+    /** A ring's flash and pop after a pass: how long, how much bigger at the peak. */
+    private static final float RING_FLASH = 0.6f, RING_POP = 0.18f;
+    private final Vector3 ahead = new Vector3(), rax = new Vector3(), ray = new Vector3(), raz = new Vector3();
+    private int gatePassed = -1, ringPassed = -1;   // the gate / ring the sim just counted, for the view's burst
+    private String builtRace = "";
+
+    // Race mode (race-brief.md)
+    private RaceTrack track;
+    private Race race;
+    private final Array<ModelInstance> gateInsts = new Array<>();
+    private ModelInstance ghostInst;
+    private ShapeRenderer shapes;
+    private final Vector3 ghostPos = new Vector3(), marker = new Vector3();
+    private final Quaternion ghostRot = new Quaternion();
+    private static final Color GATE_NEXT = new Color(0.2f, 0.95f, 0.3f, 1f), GATE_START = new Color(1f, 0.85f, 0.1f, 1f),
+            GATE_AHEAD = new Color(0.95f, 0.95f, 0.95f, 1f), GATE_DONE = new Color(0.45f, 0.45f, 0.5f, 1f);
+    private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3(), gn = new Vector3();
+    // Dogfight mode (dogfight-brief.md)
+    private Dogfight dogfight;
+    private Model sphereModel, tracerModel, turretModel, barrelModel;
+    private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>();
+    private final Array<ModelInstance> fxDraw = new Array<>(), fxPool = new Array<>();
+    private boolean fireArmed;          // the click that grabs the mouse doesn't fire
+    private float viewTime, hurtFlash, hurtAge = 99f;
+    private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), tmpV = new Vector3();
+    private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
+            HUNTER = new Color(0.16f, 0.16f, 0.18f, 1f), HUNTER_GLOW = new Color(0.95f, 0.12f, 0.15f, 1f),
+            BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
+            TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
+            FIRE = new Color(1f, 0.6f, 0.15f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
+            ENEMY_TRACER = new Color(1f, 0.2f, 0.35f, 1f), ENEMY_MARK = new Color(1f, 0.25f, 0.6f, 1f);
+    // Pursuers: the player's board, dark, with a red rider. Drawn between their last two steps.
+    private Model boardModel, hunterModel;
+    private final Array<ModelInstance> enemyInsts = new Array<>();
+    private final Quaternion enemyRot = new Quaternion();
+
+    // Main menu: boots into it over the paused world; Esc opens it in flight.
+    private final MainMenu menu = new MainMenu();
+    private boolean menuOpen, inGame, wasCaught, draggingSlider;
+    private com.badlogic.gdx.Preferences prefs;   // per-player settings (mouse sensitivity); null in captures and scripted runs
+    private int menuFrames;
+    private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
+    // Campaign (levels-brief.md): the level being flown (null in the menu's modes), its rings and relic.
+    private Level level;
+    private LevelRun levelRun;
+    private float levelPar = -1f, introTime;
+    private final float[] levelBest = new float[Level.ALL.length];
+    private Model objRingModel;
+    private ModelInstance coreInst, shieldInst, homeInst, beamInst;
+    private final ModelInstance[] gyro = new ModelInstance[2], homeGyro = new ModelInstance[2];
+    private float homeMarkX, homeMarkY;   // where the beacon's marker was drawn this frame (its label follows it)
+    private boolean homeMarked, homeBeside;
+    private final Vector3 homeRight = new Vector3();
+    private final Array<ModelInstance> levelRingInsts = new Array<>();
+    private final Matrix4 tmpM = new Matrix4();
+    private static final Color HEAL = new Color(0.3f, 1f, 0.45f, 1f), SPENT = new Color(0.22f, 0.24f, 0.27f, 1f);
+    private static final Color MENU_DIM = new Color(0.03f, 0.05f, 0.08f, 0.55f), MENU_PANEL = new Color(0.09f, 0.11f, 0.15f, 0.94f),
+            MENU_ROW = new Color(0.17f, 0.21f, 0.28f, 1f), MENU_ACCENT = new Color(1f, 0.72f, 0.2f, 1f),
+            MENU_TEXT = new Color(0.95f, 0.96f, 0.98f, 1f), MENU_MUTED = new Color(0.66f, 0.71f, 0.79f, 1f);
+
+    private ModelInstance ground, boardInst, shadow;
+    private Texture checker;
+    private SpriteBatch batch;
+    private Fonts fonts;
+    private final Matrix4 hudMatrix = new Matrix4();
+    private WindAudio wind;
+
+    @Override public void create() {
+        shotPath = System.getProperty("relicrider.shot");
+        shotStep = Math.round(Float.parseFloat(System.getProperty("relicrider.shotAt", "3")) / STEP);
+        String s = System.getProperty("relicrider.script");
+        if (s != null && !s.isEmpty()) script = new ScriptedInput(s);
+
+        reloadTunables();
+        if (status.equals("tunables reloaded")) statusTime = 0f;   // that confirms F5; at boot it would sit on the menu or a level's intro card (errors still show)
+        java.util.Arrays.fill(levelBest, -1f);
+        String lv = System.getProperty("relicrider.level");   // capture runs: -Plevel=<1-9>
+        if (lv != null) {
+            level = Level.ALL[MathUtils.clamp(Integer.parseInt(lv.trim()) - 1, 0, Level.ALL.length - 1)];
+            mode = level.mode();
+            retune();
+            introTime = 7f;
+        }
+        spawnBoard();
+        snapshot();
+
+        env = new Environment();
+        env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.55f, 0.58f, 0.65f, 1f));
+        env.set(new ColorAttribute(ColorAttribute.Fog, SKY));
+        env.add(new DirectionalLight().set(0.75f, 0.75f, 0.7f, -0.4f, -1f, -0.3f));
+        chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        billboards = new Billboards(chase.cam);
+        trails = new Trails();
+        white = Textures.softDot();   // any texture: the veil and flashes draw a solid colour from its middle
+        buildModels();
+        buildWorld();
+        if (race != null) spawnAtStart();
+        shapes = new ShapeRenderer();
+
+        batch = new SpriteBatch();
+        fonts = new Fonts();
+        // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
+        String menuShot = System.getProperty("relicrider.menu", "false");   // -Pmenu=true, or -Pmenu=levels for the campaign page
+        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (shotPath == null && script == null);
+        inGame = !menuOpen;
+        if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
+        // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
+        // the web). Captures and scripted runs leave them out, so they stay reproducible.
+        if (shotPath == null && script == null) {
+            prefs = PlayerPrefs.open(Gdx.app);
+            menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
+            menu.setShakeStep(prefs.getInteger("screenShakeStep", MainMenu.SHAKE_STEPS));
+            theme = Theme.named(prefs.getString("look", theme.label));
+            menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
+            for (int i = 0; i < Level.ALL.length; i++) {
+                menu.done[i] = prefs.getBoolean("levelDone" + i, false);
+                levelBest[i] = prefs.getFloat("levelBest" + i, -1f);
+            }
+        } else menu.unlocked = Level.ALL.length;   // captures and scripted runs: every level open
+        if (menuOpen && menuShot.equals("levels")) {   // the page as a player three levels in sees it
+            menu.unlocked = 4;
+            for (int i = 0; i < 3; i++) { menu.done[i] = true; levelBest[i] = 21.4f + i * 17.3f; }
+            menu.openLevels();
+        }
+        menu.look = theme.index();
+        applyTheme(theme);
+
+        if (shotPath == null) {
+            // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
+            if (Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL) {
+                try { wind = new WindAudio(); } catch (Throwable e) { Gdx.app.error("RelicRider", "no audio: " + e); }
+            }
+            // Scripted runs leave the mouse alone; browsers only allow pointer lock after a click.
+            if (script == null && !menuOpen && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
+                Gdx.input.setCursorCatched(true);
+        }
+        Gdx.input.setInputProcessor(new InputAdapter() {
+            @Override public boolean touchDragged(int x, int y, int pointer) {
+                if (menuOpen && draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
+                return true;
+            }
+            @Override public boolean touchUp(int x, int y, int pointer, int button) {
+                draggingSlider = false;
+                return true;
+            }
+            @Override public boolean keyDown(int key) {
+                if (menuOpen) return menuKey(key);
+                if (key == Input.Keys.ESCAPE) openMenu();
+                if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
+                return true;
+            }
+            @Override public boolean mouseMoved(int x, int y) {
+                if (menuOpen) {   // hover moves the selection
+                    int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
+                    if (i >= 0) menu.selected = i;
+                }
+                return true;
+            }
+            @Override public boolean touchDown(int x, int y, int pointer, int button) {
+                if (menuOpen) {
+                    int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
+                    if (i >= 0 && button == Input.Buttons.LEFT) {
+                        menu.selected = i;
+                        if (MainMenu.isSlider(menu.current())) {   // click or drag on the bar sets it
+                            draggingSlider = menu.onTrack(x);
+                            if (draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
+                        } else activate(menu.current());
+                    }
+                    return true;
+                }
+                if (shotPath == null && script == null && !mouse.grabsOnClick()) Gdx.input.setCursorCatched(true);
+                return true;
+            }
+        });
+        Gdx.app.log("RelicRider", "ready");
+    }
+
+    /** tunables.json with the capture runs' overrides, or null if there is no file. Throws on a bad file. */
+    private Tunables readTunables() {
+        FileHandle f = Gdx.files.internal("tunables.json");
+        if (!f.exists()) return null;
+        Json json = new Json();
+        json.setIgnoreUnknownFields(true);
+        Tunables tunables = json.fromJson(Tunables.class, f);
+        {
+            String planetOverride = System.getProperty("relicrider.planetRadius");   // capture runs: -Pplanet=<radius>
+            if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
+            String altOverride = System.getProperty("relicrider.spawnAlt");   // capture runs: -PspawnAlt=<m>
+            if (altOverride != null) tunables.spawnAltitude = Float.parseFloat(altOverride);
+            String dogfightOverride = System.getProperty("relicrider.dogfight");   // capture runs: -Pdogfight=true
+            if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
+            String raceOverride = System.getProperty("relicrider.race");   // capture runs: -Prace=true
+            if (raceOverride != null) { tunables.race = Boolean.parseBoolean(raceOverride); if (tunables.race) tunables.dogfight = false; }
+            String pursuitOverride = System.getProperty("relicrider.pursuit");   // capture runs: -Ppursuit=true
+            if (pursuitOverride != null) { tunables.pursuit = Boolean.parseBoolean(pursuitOverride); tunables.dogfight |= tunables.pursuit; }
+        }
+        return tunables;
+    }
+
+    /** Fresh numbers from the file for the mode (and level) being flown: a level's own numbers last only while it is flown. */
+    private void retune() {
+        try {
+            Tunables fresh = readTunables();
+            if (fresh != null) tunables = fresh;
+        } catch (Exception e) {
+            flash("tunables.json error: " + e.getMessage());
+            Gdx.app.error("RelicRider", "tunables", e);
+        }
+        mode.apply(tunables);
+        if (level != null) level.apply(tunables);
+    }
+
+    private void reloadTunables() {
+        try {
+            Tunables fresh = readTunables();
+            if (fresh == null) return;
+            tunables = fresh;
+            // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
+            GameMode fromFile = GameMode.of(tunables);
+            if (mode == null || fromFile != fileMode) { mode = fromFile; level = null; }
+            fileMode = fromFile;
+            mode.apply(tunables);
+            if (level != null) level.apply(tunables);
+            flash("tunables reloaded");
+            if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || tunables.terrainRelief != builtRelief
+                    || !raceSignature().equals(builtRace))) {
+                buildWorld();   // flat <-> globe, a new size or relief, race on/off or a new track
+                spawnBoard();
+                if (race != null) spawnAtStart();
+                snapshot();
+                chase.snap();
+                flash((tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world")
+                        + (dogfight != null ? ", dogfight" : race != null ? ", race" : ", free flight"));
+            }
+        } catch (Exception e) {
+            flash("tunables.json error: " + e.getMessage());
+            Gdx.app.error("RelicRider", "tunables", e);
+        }
+    }
+
+    private void flash(String msg) { status = msg; statusTime = 3f; Gdx.app.log("RelicRider", msg); }
+
+    private void buildModels() {
+        ModelBuilder mb = new ModelBuilder();
+        long pn = Usage.Position | Usage.Normal;
+        IntAttribute noCull = IntAttribute.createCullFace(GL20.GL_NONE);
+
+        // Ground detail (the shader colours the land), re-centred under the board in whole tiles so it never ends.
+        checker = Textures.groundDetail();
+        // Board: a shaped surfboard (deck, accent nose, stripe and fin) and a crouched rider, in the theme's colours.
+        boardModel = Meshes.board(mb, pn, new Material(ColorAttribute.createDiffuse(Color.WHITE)),
+                new Material(ColorAttribute.createDiffuse(Color.WHITE)), new Material(ColorAttribute.createDiffuse(Color.WHITE)),
+                new Material(ColorAttribute.createDiffuse(Color.WHITE)));
+        paintBoard(boardModel.materials);
+        models.add(boardModel);
+        boardInst = new ModelInstance(boardModel);
+        // Pursuers: a dark faceted hunter with a red halo and eye, not a surfer.
+        hunterModel = Meshes.hunter(mb, pn, new Material(ColorAttribute.createDiffuse(HUNTER), ColorAttribute.createEmissive(Color.BLACK)),
+                new Material(ColorAttribute.createDiffuse(HUNTER_GLOW), ColorAttribute.createEmissive(HUNTER_GLOW)));
+        models.add(hunterModel);
+        // Ghost of the best lap: the same board, translucent cyan.
+        ghostInst = new ModelInstance(boardModel);
+        for (Material m : ghostInst.materials) {
+            m.set(ColorAttribute.createDiffuse(0.3f, 0.9f, 1f, 1f));
+            m.set(new BlendingAttribute(0.35f));
+        }
+
+        // Dogfight: a unit sphere (balloons, effects), a unit box (tracers), a turret and its barrel.
+        sphereModel = mb.createSphere(2f, 2f, 2f, 20, 14, new Material(ColorAttribute.createDiffuse(Color.WHITE),
+                ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(1f)), pn);
+        models.add(sphereModel);
+        tracerModel = mb.createBox(1f, 1f, 1f, new Material(ColorAttribute.createDiffuse(TRACER),
+                ColorAttribute.createEmissive(TRACER)), pn);
+        models.add(tracerModel);
+        mb.begin();
+        MeshPartBuilder tb = mb.part("turret", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(TURRET),
+                ColorAttribute.createEmissive(Color.BLACK)));
+        BoxShapeBuilder.build(tb, 0, -1f, 0, 7f, 3f, 7f);        // squat base on the pillar top (top at -2.5 m)
+        SphereShapeBuilder.build(tb, 4.4f, 3.6f, 4.4f, 12, 8);   // dome
+        turretModel = mb.end();
+        models.add(turretModel);
+        barrelModel = mb.createBox(0.7f, 0.7f, 6f, new Material(ColorAttribute.createDiffuse(TURRET),
+                ColorAttribute.createEmissive(Color.BLACK)), pn);
+        models.add(barrelModel);
+
+        // Level rings (healing, relays, the home beacon) and the relic's gyroscope: the scenery ring's torus.
+        mb.begin();
+        MeshPartBuilder orp = mb.part("objring", GL20.GL_TRIANGLES, pn,
+                new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+        Meshes.torus(orp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
+        objRingModel = mb.end();
+        models.add(objRingModel);
+        coreInst = new ModelInstance(sphereModel);
+        shieldInst = new ModelInstance(sphereModel);
+        // A column of light over the core (and the heist's beacon): the landmark seen from kilometres out.
+        Model beam = mb.createBox(1f, 1f, 1f, new Material(ColorAttribute.createDiffuse(Color.WHITE),
+                ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(0.4f)), pn);
+        models.add(beam);
+        beamInst = new ModelInstance(beam);
+        for (int i = 0; i < gyro.length; i++) gyro[i] = new ModelInstance(objRingModel);
+        for (int i = 0; i < homeGyro.length; i++) homeGyro[i] = new ModelInstance(objRingModel);
+
+        // Drop shadow: the cheapest altitude cue there is.
+        mb.begin();
+        MeshPartBuilder shp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
+                ColorAttribute.createDiffuse(Color.BLACK), new BlendingAttribute(0.4f),
+                new DepthTestAttribute(GL20.GL_LEQUAL, false), noCull));
+        EllipseShapeBuilder.build(shp, 1.26f, 2.64f, 24, Vector3.Zero, Vector3.Y);
+        Model shadowModel = mb.end();
+        models.add(shadowModel);
+        shadow = new ModelInstance(shadowModel);
+    }
+
+    /** Ground and scenery for the current planetRadius: the flat plane, or a globe. */
+    private void buildWorld() {
+        for (Model m : worldModels) m.dispose();
+        worldModels.clear();
+        scenery.clear();
+        sceneryCentres.clear();
+        sceneryReach.clear();
+        builtRadius = tunables.planetRadius;
+        builtRelief = tunables.terrainRelief;
+        Planet planet = new Planet().set(builtRadius, builtRelief);
+        world = new SkyWorld(7L, planet);
+        builtRace = raceSignature();
+        levelRun = level != null ? new LevelRun(level, world) : null;   // first: clears pillars round its rings and core
+        dogfight = tunables.dogfight ? new Dogfight(world, tunables, level) : null;   // clears pillars round its balloons
+        track = tunables.race && dogfight == null ? new RaceTrack(planet, level != null ? level.trackSeed : 11L, tunables) : null;
+        race = track != null ? new Race(track) : null;
+        levelPar = level != null ? LevelRun.par(level, track) : -1f;
+        if (track != null)   // keep the gates clear
+            for (RaceTrack.Gate g : track.gates) world.clearAround(g.centre, g.radius + 20f);
+
+        ModelBuilder mb = new ModelBuilder();
+        long pn = Usage.Position | Usage.Normal;
+        IntAttribute noCull = IntAttribute.createCullFace(GL20.GL_NONE);
+        Material groundMat = new Material("ground", TextureAttribute.createDiffuse(checker), noCull);
+        Model groundModel = planet.isGlobe() ? buildPlanetMesh(mb, planet, groundMat, pn | Usage.TextureCoordinates)
+                : buildFlatGround(mb, groundMat, pn | Usage.TextureCoordinates);
+        worldModels.add(groundModel);
+        ground = new ModelInstance(groundModel);
+
+        // Pillars: rock spires, one unit box placed and scaled per instance (exactly the hitbox),
+        // banded and mossy-topped by the world shader, each a slightly different stone.
+        Model box = mb.createBox(1, 1, 1, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)), pn);
+        worldModels.add(box);
+        for (SkyWorld.Pillar p : world.pillars) {
+            ModelInstance inst = new ModelInstance(box);
+            p.transform(inst.transform);
+            scenery.add(inst);
+            sceneryCentres.add(new Vector3(p.base));
+            sceneryReach.add(4000f + 4f * p.height);   // a 450 m monolith shows from 5.8 km
+        }
+
+        targetInsts.clear();
+        barrelInsts.clear();
+        particles.clear();
+        clouds = new Clouds(23L, planet, theme.cloudDensity);
+        if (dogfight != null) for (Dogfight.Target g : dogfight.targets) {
+            ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
+            targetInsts.add(inst);
+            barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
+        }
+        buildRings();
+
+        // The globe's horizon hides the far side, so the view can reach much further than the
+        // flat world's fogged 1.6 km.
+        chase.cam.far = planet.isGlobe() ? 30000f : 1600f;
+        fogBase = planet.isGlobe() ? 3800f : 1550f;   // scenery is culled at 4 km on the globe
+        WorldShader.setFogEnd(fogBase * theme.fogScale);
+        tintScenery();
+        WorldShader.planetCentre.set(planet.centre);
+        WorldShader.planetRadius = planet.radius;
+        Gdx.app.log("RelicRider", (planet.isGlobe() ? "globe r=" + (int) builtRadius : "flat") + ": "
+                + world.pillars.size + " pillars, " + world.rings.size + " rings");
+    }
+
+    /** The bases of the pillars nearest `at`, for the circuit traces' glow (unused slots far away). */
+    private void nearestPylons(Vector3 at) {
+        float[] out = WorldShader.pylons, best = pylonDist;
+        java.util.Arrays.fill(best, Float.MAX_VALUE);
+        java.util.Arrays.fill(out, 1e6f);
+        for (SkyWorld.Pillar p : world.pillars) {
+            if (p.kind == SkyWorld.LINTEL) continue;   // its base is in the air
+            float d = p.base.dst2(at);
+            if (d >= best[best.length - 1]) continue;
+            int i = best.length - 1;
+            while (i > 0 && best[i - 1] > d) {
+                best[i] = best[i - 1];
+                out[i * 3] = out[i * 3 - 3]; out[i * 3 + 1] = out[i * 3 - 2]; out[i * 3 + 2] = out[i * 3 - 1];
+                i--;
+            }
+            best[i] = d;
+            out[i * 3] = p.base.x; out[i * 3 + 1] = p.base.y; out[i * 3 + 2] = p.base.z;
+        }
+    }
+
+    private final float[] pylonDist = new float[WorldShader.PYLONS];
+
+    /** Board materials 0 deck, 1 accent (nose, stripe, fin, helmet), 2 suit, 3 skin, in the theme's colours. */
+    private void paintBoard(Array<Material> ms) {
+        float[][] cs = {theme.deck, theme.accent, theme.suit, theme.skin};
+        for (int i = 0; i < 4; i++) ((ColorAttribute) ms.get(i).get(ColorAttribute.Diffuse)).color.set(cs[i][0], cs[i][1], cs[i][2], 1f);
+    }
+
+    /**
+     * Scenery rings (free flight and dogfights; races have gates, levels their own rings) and race
+     * gates, and a level's rings, in the look's shape. Every gate is drawn inside its pass radius (the race counts a pass within
+     * raceGateRadius of the centre), so wherever you fly through what you see, it counts.
+     */
+    private void buildRings() {
+        for (Model m : ringModels) m.dispose();
+        ringModels.clear();
+        ringInsts.clear();
+        ringCentres.clear();
+        gateInsts.clear();
+        ringShape = theme.ringShape();
+        ModelBuilder mb = new ModelBuilder();
+        long pn = Usage.Position | Usage.Normal;
+        if (track == null && levelRun == null) {
+            mb.begin();
+            MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
+                    new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+            Meshes.ring(rp, ringShape, ringOpening() + RING_BAR / 2f, RING_BAR / 2f, 40, 10);
+            Model ring = mb.end();
+            ringModels.add(ring);
+            for (Matrix4 m : world.rings) {
+                ModelInstance inst = new ModelInstance(ring);
+                inst.transform.set(m);
+                ringInsts.add(inst);
+                ringCentres.add(m.getTranslation(new Vector3()));
+            }
+        } else if (track != null) {   // race gates: big upright rings facing the camera, coloured by state each frame
+            mb.begin();
+            MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
+                    new Material("gate", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+            float open = ringShape.openingWithin(tunables.raceGateRadius, GATE_BAR);
+            Meshes.ring(gp, ringShape, open + GATE_BAR / 2f, GATE_BAR / 2f, 48, 8);
+            Model gateModel = mb.end();
+            ringModels.add(gateModel);
+            for (int i = 0; i < track.gates.size; i++) gateInsts.add(new ModelInstance(gateModel));
+        }
+        ringAge = new float[ringInsts.size];
+        gateAge = new float[gateInsts.size];
+        java.util.Arrays.fill(ringAge, 99f);
+        ringLock = new float[ringInsts.size];
+        java.util.Arrays.fill(gateAge, 99f);
+        for (ModelInstance inst : ringInsts)
+            inst.materials.get(0).set(ColorAttribute.createDiffuse(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f));
+        // A level's healing and relay rings and the heist's beacon: the scenery ring's shape, scaled to each pass radius.
+        levelRingInsts.clear();
+        mb.begin();
+        MeshPartBuilder lp = mb.part("objring", GL20.GL_TRIANGLES, pn,
+                new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+        Meshes.ring(lp, ringShape, ringShape.openingWithin(SkyWorld.RING_OUTER, RING_BAR) + RING_BAR / 2f, RING_BAR / 2f, 40, 10);
+        Model levelRing = mb.end();
+        ringModels.add(levelRing);
+        homeInst = new ModelInstance(levelRing);
+        if (levelRun != null)
+            for (int i = 0; i < levelRun.heals.size + levelRun.relays.size; i++) levelRingInsts.add(new ModelInstance(levelRing));
+    }
+
+    /** A level's rings surge the board like every other ring (FlightModel.boostThrough: once per pass). */
+    private void levelRingBoosts() {
+        LevelRun lr = levelRun;
+        for (int k = 0; k < lr.heals.size; k++)
+            if (LevelRun.passes(lr.heals.get(k).centre, lr.heals.get(k).radius, prevPos, board.pos)) ringBoost(1_000_000 + k, HEAL.r, HEAL.g, HEAL.b);
+        for (int k = 0; k < lr.relays.size; k++)
+            if (LevelRun.passes(lr.relays.get(k).centre, lr.relays.get(k).radius, prevPos, board.pos))
+                ringBoost(1_100_000 + k, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+        if (lr.home != null && LevelRun.passes(lr.home.centre, lr.home.radius, prevPos, board.pos)) ringBoost(1_200_000, HEAL.r, HEAL.g, HEAL.b);
+    }
+
+    /** The clockwork turn of every ring and gate now, degrees. */
+    private float ringTurn() { return ringShape.tickTurn(viewTime, theme.ringTick); }
+
+    /** A pass's pop: up within 0.05 s, eased back to exactly 1 by RING_FLASH. */
+    private static float ringPop(float age) {
+        if (age >= RING_FLASH) return 1f;
+        float f = 1f - age / RING_FLASH;
+        return 1f + RING_POP * Math.min(1f, age / 0.05f) * f * f;
+    }
+
+    private static float ringFlash(float age) {
+        if (age >= RING_FLASH) return 0f;
+        float f = 1f - age / RING_FLASH;
+        return 1.2f * f * f;
+    }
+
+    /** Pose, pop and glow of the scenery rings near the board, added to `visible`. */
+    private void drawRings(float delta, float cull) {
+        float turn = ringTurn(), t = viewTime;
+        float pulse = theme.ringPulse > 0f ? 1f + theme.ringPulseDepth * MathUtils.sin(MathUtils.PI2 * t / theme.ringPulse) : 1f;
+        float[] gl = theme.ringGlow, sp = theme.ringSpark;
+        for (int k = 0; k < ringInsts.size; k++) {
+            if (!menuOpen) ringAge[k] += delta;
+            if (ringCentres.get(k).dst2(drawPos) >= cull * cull) continue;
+            ModelInstance inst = ringInsts.get(k);
+            float pop = ringPop(ringAge[k]), flash = ringFlash(ringAge[k]) + 0.5f * ringLock[k];
+            inst.transform.set(world.rings.get(k));
+            if (turn != 0f) inst.transform.rotate(0f, 0f, 1f, turn);
+            if (pop != 1f) inst.transform.scale(pop, pop, pop);
+            float glow = pulse;
+            if (theme.ringFlicker > 0f) glow *= 1f + theme.ringFlicker * (0.55f * MathUtils.sin(t * 7.1f + k * 1.7f)
+                    + 0.3f * MathUtils.sin(t * 12.9f + k * 0.9f) + 0.15f * MathUtils.sin(t * 23.3f + k * 2.3f));
+            ((ColorAttribute) inst.materials.get(0).get(ColorAttribute.Emissive)).color.set(
+                    gl[0] * glow + sp[0] * flash, gl[1] * glow + sp[1] * flash, gl[2] * glow + sp[2] * flash, 1f);
+            visible.add(inst);
+        }
+    }
+
+    /**
+     * View only: the ring or gate the sim just counted (the ring boost) flashes, pops and throws
+     * its outline forward in light; scenery rings light up while the board is lined up to fly
+     * through one within LOCK_AHEAD s.
+     */
+    private void ringPasses(float delta) {
+        Vector3 carry = board.vel;
+        float turn = ringTurn();
+        if (gatePassed >= 0 && gatePassed < gateInsts.size) {
+            gateAge[gatePassed] = 0f;
+            Color c = gatePassed == 0 ? GATE_START : GATE_NEXT;
+            rax.set(chase.cam.up).crs(raz.set(chase.cam.direction).scl(-1f)).nor();
+            ray.set(raz).crs(rax);
+            float open = ringShape.openingWithin(tunables.raceGateRadius, GATE_BAR);
+            particles.ringBurst(track.gates.get(gatePassed).centre, rax, ray, carry, ringShape, open + GATE_BAR / 2f,
+                    turn, c.r, c.g, c.b);
+        }
+        gatePassed = -1;
+        if (ringPassed >= 0 && ringPassed < ringInsts.size) {
+            ringAge[ringPassed] = 0f;
+            ringLock[ringPassed] = 0f;
+            float[] m = world.rings.get(ringPassed).val, sp = theme.ringSpark;
+            rax.set(m[Matrix4.M00], m[Matrix4.M10], m[Matrix4.M20]);
+            ray.set(m[Matrix4.M01], m[Matrix4.M11], m[Matrix4.M21]);
+            particles.ringBurst(ringCentres.get(ringPassed), rax, ray, carry, ringShape, ringOpening() + RING_BAR / 2f, turn,
+                    sp[0], sp[1], sp[2]);
+        }
+        ringPassed = -1;
+        float range = 30f + board.speed * LOCK_AHEAD;
+        ahead.set(drawPos).mulAdd(board.vel, LOCK_AHEAD);
+        for (int k = 0; k < ringInsts.size; k++) {
+            boolean lock = ringCentres.get(k).dst2(drawPos) <= range * range
+                    && SkyWorld.throughRing(world.rings.get(k), drawPos, ahead, SkyWorld.RING_INNER);
+            ringLock[k] += ((lock ? 1f : 0f) - ringLock[k]) * Math.min(1f, LOCK_RATE * delta);
+        }
+    }
+
+    /** A scenery ring's opening apothem: the shape inscribed in the ring boost's RING_INNER circle. */
+    private float ringOpening() { return ringShape.openingWithin(SkyWorld.RING_INNER, 0f); }
+
+    /** Pillars get a stone from the theme's palette each (a fixed pick per pillar). */
+    private void tintScenery() {
+        int i = 0;
+        for (ModelInstance inst : scenery) {
+            Material m = inst.materials.get(0);
+            if ("rock".equals(m.id)) {
+                float[] stone = theme.stones[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * theme.stones.length * 0.999f)];
+                float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
+                m.set(ColorAttribute.createDiffuse(stone[0] * v, stone[1] * v, stone[2] * v, 1f));
+            }
+        }
+    }
+
+    /**
+     * Switch the visual type: recompile the world and sky shaders with its numbers, recolour the
+     * board, scenery, trails, dust, vignette and HUD. View only; the flight carries on.
+     */
+    private void applyTheme(Theme t) {
+        theme = t;
+        if (modelBatch != null) modelBatch.dispose();
+        modelBatch = new ModelBatch(new WorldShader.Provider(t), new DistanceSorter());   // the default sorter's int maths breaks in the browser
+        if (sky != null) sky.dispose();
+        sky = new SkyDome(t);
+        if (vignette != null) vignette.dispose();
+        vignette = Textures.vignette(t);
+        trails.trailColor = t.trail;
+        trails.streakColor = t.streak;
+        trails.additive = t.trailAdditive;
+        particles.dust = t.dust;
+        WorldShader.setFogEnd(fogBase * t.fogScale);
+        HUD_TEXT.set(t.hudText); HUD_MUTED.set(t.hudMuted); HUD_GOOD.set(t.hudGood); HUD_BAD.set(t.hudBad);
+        HUD_TRACK.set(t.hudTrack); MENU_ACCENT.set(t.hudAccent); MENU_DIM.set(t.menuDim); MENU_PANEL.set(t.menuPanel);
+        MENU_ROW.set(t.menuRow); MENU_TEXT.set(t.menuText); MENU_MUTED.set(t.menuMuted);
+        if (boardModel != null) {
+            paintBoard(boardModel.materials);
+            paintBoard(boardInst.materials);
+        }
+        if (clouds != null && clouds.density != t.cloudDensity) clouds = new Clouds(23L, board.planet, t.cloudDensity);
+        tintScenery();
+        if (world != null) buildRings();   // the look's ring shape
+    }
+
+    // A grid, not one quad: DefaultShader fogs per vertex, so a 4-corner plane would be fully
+    // fogged everywhere. UVs are in tiles so the texture lines up across cells. Re-centred under
+    // the board in whole tiles each frame so it never ends.
+    private Model buildFlatGround(ModelBuilder mb, Material mat, long attrs) {
+        float g = 2000f, cell = 50f;
+        mb.begin();
+        MeshPartBuilder gp = mb.part("ground", GL20.GL_TRIANGLES, attrs, mat);
+        for (float x = -g; x < g; x += cell) {
+            for (float z = -g; z < g; z += cell) {
+                gp.setUVRange(x / TILE, (z + cell) / TILE, (x + cell) / TILE, z / TILE);
+                gp.rect(x, 0, z + cell, x + cell, 0, z + cell, x + cell, 0, z, x, 0, z, 0, 1, 0);
+            }
+        }
+        return mb.end();
+    }
+
+    /**
+     * A cube-sphere: each cube face is a 128 x 128 grid pushed out onto the sphere (cells ~60 m
+     * on a 5 km planet, so the facets sit within ~0.1 m of the true surface), or onto the terrain's
+     * nodes when the planet has relief (the same nodes the flight model collides with, so the board
+     * skims exactly what is drawn). Each face is split into 2 x 2 parts to stay under the 16-bit
+     * vertex limit. UVs per face, in checker tiles.
+     */
+    private Model buildPlanetMesh(ModelBuilder mb, Planet planet, Material mat, long attrs) {
+        final int n = Terrain.N, tiles = 2, per = n / tiles;
+        float repeat = planet.radius * MathUtils.PI / 2f / TILE;   // tiles across one face
+        MeshPartBuilder.VertexInfo[] v = new MeshPartBuilder.VertexInfo[4];
+        for (int k = 0; k < 4; k++) v[k] = new MeshPartBuilder.VertexInfo();
+        Vector3 dir = new Vector3(), pos = new Vector3(), nor = new Vector3();
+        int[][] corner = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        Terrain terrain = planet.terrain;
+        mb.begin();
+        for (int f = 0; f < 6; f++) {
+            float[][] fa = Terrain.FACES[f];
+            for (int ty = 0; ty < tiles; ty++) for (int tx = 0; tx < tiles; tx++) {
+                MeshPartBuilder part = mb.part("planet" + f + "_" + tx + "_" + ty, GL20.GL_TRIANGLES, attrs, mat);
+                for (int j = 0; j < per; j++) for (int i = 0; i < per; i++) {
+                    for (int k = 0; k < 4; k++) {
+                        int gi = tx * per + i + corner[k][0], gj = ty * per + j + corner[k][1];
+                        if (terrain != null) {
+                            terrain.node(f, gi, gj, pos, nor);
+                            pos.add(planet.centre);
+                        } else {
+                            float u = 2f * gi / n - 1f, w = 2f * gj / n - 1f;
+                            dir.set(fa[0][0] + fa[1][0] * u + fa[2][0] * w, fa[0][1] + fa[1][1] * u + fa[2][1] * w,
+                                    fa[0][2] + fa[1][2] * u + fa[2][2] * w).nor();
+                            planet.pointAbove(dir, 0, pos);
+                            nor.set(dir);
+                        }
+                        v[k].setPos(pos).setNor(nor).setUV((float) gi / n * repeat, (float) gj / n * repeat);
+                    }
+                    part.rect(v[0], v[1], v[2], v[3]);
+                }
+            }
+        }
+        return mb.end();
+    }
+
+    /**
+     * The free-flight / dogfight spawn. Capture runs can turn it with -PspawnHeading=<deg> (+ = right
+     * of the spawn run), e.g. to fly straight at a turret cluster.
+     */
+    private void spawnBoard() {
+        board.reset(tunables);
+        if (spawnAtSunHeight()) return;
+        String at = System.getProperty("relicrider.spawnAt");   // capture runs: -PspawnAt=<metres>,<bearing deg>
+        if (at != null) {
+            String[] da = at.split(",");
+            float d = Float.parseFloat(da[0]), az = (da.length > 1 ? Float.parseFloat(da[1]) : 0f) * MathUtils.degRad;
+            Vector3 p = board.planet.pointAtPolar(d, az, tunables.spawnAltitude, new Vector3());
+            Vector3 ahead = board.planet.pointAtPolar(d + 50f, az, tunables.spawnAltitude, new Vector3()).sub(p).nor();
+            board.resetTo(tunables, p, ahead, tunables.spawnSpeed);
+        }
+        String heading = System.getProperty("relicrider.spawnHeading");
+        if (heading == null) return;
+        Quaternion q = new Quaternion(board.localUp, -Float.parseFloat(heading));   // negative about up = nose right
+        board.rot.mulLeft(q);
+        board.rot.nor();
+        board.vel.mul(q);
+        board.updateAxes();
+    }
+
+    /**
+     * Captures of day and night on the globe (-PspawnSun=<deg>): start where the look's fixed sun
+     * stands that high (negative: below the horizon, night), facing toward it, at the spawn
+     * altitude and speed. False when unset or on the flat world (always day there).
+     */
+    private boolean spawnAtSunHeight() {
+        String want = System.getProperty("relicrider.spawnSun");
+        if (want == null || !board.planet.isGlobe()) return false;
+        Vector3 s = theme.sunAtPole;
+        float e0 = (float) Math.atan2(s.y, Math.sqrt(s.x * s.x + s.z * s.z));
+        float az = (float) Math.atan2(s.x, -s.z);   // the sun's compass bearing from the pole (0 = -Z, toward +X)
+        float arc = e0 - Float.parseFloat(want) * MathUtils.degRad;   // the sun sinks 1 rad per R metres flown away from it
+        Vector3 p = board.planet.pointAtPolar(Math.abs(arc) * board.planet.radius, arc >= 0f ? az + MathUtils.PI : az,
+                tunables.spawnAltitude, new Vector3());
+        Vector3 up = board.planet.upAt(p, new Vector3());
+        Vector3 toward = new Vector3(s).mulAdd(up, -s.dot(up));
+        if (toward.len2() < 1e-6f) toward.set(1f, 0f, 0f).mulAdd(up, -up.x);
+        board.resetTo(tunables, p, toward.nor(), tunables.spawnSpeed);
+        return true;
+    }
+
+    private boolean canQuit() { return Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL; }
+
+    /** Menu keys arrive as events, so a tap shorter than a frame still counts. */
+    private boolean menuKey(int key) {
+        switch (key) {
+            case Input.Keys.UP: case Input.Keys.W: menu.move(-1); break;
+            case Input.Keys.DOWN: case Input.Keys.S: menu.move(1); break;
+            case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
+            case Input.Keys.ESCAPE:
+                if (menu.levelsPage) backToMain();
+                else if (inGame) closeMenu();
+                break;
+            case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
+                if (MainMenu.isSlider(menu.current()))
+                    setSlider(menu.current(), menu.stepOf(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
+                break;
+            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: case Input.Keys.NUM_5:
+            case Input.Keys.NUM_6: case Input.Keys.NUM_7: case Input.Keys.NUM_8: case Input.Keys.NUM_9: {
+                int n = key - Input.Keys.NUM_1 + 1, i = menu.levelsPage ? menu.indexOfLevel(n) : menu.indexOfMode(n);
+                if (i >= 0) { menu.selected = i; activate(menu.current()); }
+                break;
+            }
+            default: break;
+        }
+        return true;
+    }
+
+    private void activate(MainMenu.Item item) {
+        if (item == MainMenu.Item.RESUME) closeMenu();
+        else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
+        else if (item == MainMenu.Item.CAMPAIGN) menu.openLevels();
+        else if (item == MainMenu.Item.BACK) backToMain();
+        else if (item == MainMenu.Item.LEVEL) {
+            int i = menu.levelAt(menu.selected);
+            if (menu.isUnlocked(i)) startLevel(i);   // a locked row says what opens it
+        }
+        else if (MainMenu.isChoice(item)) setLook(1);
+        else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
+    }
+
+    /** Step the visual type and save it (the menu shows the world behind it, so the change is seen at once). */
+    private void setLook(int d) {
+        if (!menu.cycleLook(d)) return;
+        applyTheme(Theme.ALL[menu.look]);
+        if (prefs == null) return;
+        prefs.putString("look", theme.label);
+        prefs.flush();
+    }
+
+    /** Set a slider row's step and save it straight away (a browser tab can close without warning). */
+    private void setSlider(MainMenu.Item item, int step) {
+        boolean shake = item == MainMenu.Item.SHAKE;
+        if (!(shake ? menu.setShakeStep(step) : menu.setStep(step)) || prefs == null) return;
+        if (shake) prefs.putInteger("screenShakeStep", menu.shakeStep);
+        else prefs.putInteger("mouseSensitivityStep", menu.sensStep);
+        prefs.flush();
+    }
+
+    /** The campaign page back to the main page, with the Campaign row selected. */
+    private void backToMain() {
+        menu.open(inGame, mode, levelIndex(), canQuit());
+        menu.selected = menu.items.indexOf(MainMenu.Item.CAMPAIGN, true);
+    }
+
+    private int levelIndex() { return level != null ? level.number - 1 : -1; }
+
+    /** Pause and show the menu, with the mouse freed. */
+    private void openMenu() {
+        if (script != null || (shotPath != null && System.getProperty("relicrider.menu") == null)) return;
+        menuOpen = true;
+        menu.open(inGame, mode, levelIndex(), canQuit());
+        Gdx.input.setCursorCatched(false);
+    }
+
+    private void closeMenu() {
+        menuOpen = false;
+        inGame = true;
+        fireArmed = false;   // the click or key that closed the menu doesn't fire
+        pendingMouseX = pendingMouseY = 0;
+        accumulator = 0;
+        if (shotPath == null && script == null && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
+            Gdx.input.setCursorCatched(true);   // the browser grabs on the click itself
+    }
+
+    /** Fly a mode from its start (picking the mode already flown restarts it). */
+    private void startMode(GameMode m) {
+        mode = m;
+        level = null;
+        retune();
+        beginRun();
+        flash(m.label);
+    }
+
+    /** Fly level i of the campaign (index into Level.ALL) from its start. */
+    private void startLevel(int i) {
+        level = Level.ALL[i];
+        mode = level.mode();
+        retune();
+        beginRun();
+        introTime = 7f;
+    }
+
+    /** After a level is complete: the next one, or back to the campaign's page after the last. */
+    private void nextLevel() {
+        if (level.number < Level.ALL.length) startLevel(level.number);
+        else { openMenu(); menu.openLevels(); }
+    }
+
+    /** Build what the mode or level needs (if it changed), put everything back and fly. */
+    private void beginRun() {
+        if (!raceSignature().equals(builtRace)) buildWorld();
+        if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
+        else if (race != null) { race.restart(); spawnAtStart(); }
+        else spawnBoard();
+        if (levelRun != null) levelRun.restart();
+        clearEffects();
+        snapshot();
+        chase.snap();
+        closeMenu();
+        hintTime = 9f;
+        introTime = 0f;
+    }
+
+    /** A level was just completed: open the next, keep the best time (saved per player). */
+    private void saveLevel() {
+        int i = level.number - 1;
+        menu.done[i] = true;
+        menu.unlocked = Math.max(menu.unlocked, Math.min(Level.ALL.length, i + 2));
+        if (levelBest[i] < 0f || levelRun.result < levelBest[i]) levelBest[i] = levelRun.result;
+        if (prefs == null) return;
+        prefs.putInteger("levelsUnlocked", menu.unlocked);
+        prefs.putBoolean("levelDone" + i, true);
+        prefs.putFloat("levelBest" + i, levelBest[i]);
+        prefs.flush();
+    }
+
+    private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); prevEdge = board.edge; }
+
+    /** The board broke up: debris and a jolt, the world holds on the wreck, then the reset. */
+    private void startCrash(String why, boolean ground) {
+        crashWhy = why;
+        crashHold = CRASH_HOLD;
+        // Puffs are flat sprites: lifted clear of the ground, or their lower half is cut off by it.
+        board.planet.upAt(board.pos, lu);
+        float lift = Math.max(0f, 4f - board.planet.altitude(board.pos));
+        particles.crash(tmpV.set(board.pos).mulAdd(lu, lift), board.vel, ground);
+        if (ground) particles.dust(tmpV.set(board.pos).mulAdd(lu, 4f), 6f);
+        feel.add(0.85f);
+        if (wind != null) wind.boom(0.8f);
+    }
+
+    /**
+     * The rider leans toward the turn (A/D and the roll rate), and the rails leave vapour trails (thick while a turn bleeds speed);
+     * view only, from the drawn pose.
+     */
+    private void animateRider(float delta, boolean shown) {
+        float roll = board.rollDeg, rate = roll - lastRoll;
+        if (rate > 180f) rate -= 360f; else if (rate < -180f) rate += 360f;
+        rate /= Math.max(delta, 1e-3f);
+        lastRoll = roll;
+        float target = MathUtils.clamp(input.tail * 14f + rate * 0.05f, -20f, 20f);
+        riderLean += (target - riderLean) * (1f - (float) Math.exp(-8f * delta));
+        com.badlogic.gdx.graphics.g3d.model.Node rider = boardInst.getNode(Meshes.RIDER);
+        rider.rotation.set(Vector3.Z, riderLean);
+        boardInst.calculateTransforms();
+        float edgeShare = tunables.edgeMax > 0f ? drawEdge / (tunables.edgeMax * MathUtils.degRad) : 0f;
+        if (shown) trails.record(drawPos, drawRot, board.speed, board.turnShed, edgeShare, delta);
+        else trails.clear();
+    }
+
+    /** Over the 3D view: edge darkening, the white veil inside a cloud, the crash flash and fade. */
+    private void drawScreenFx(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        batch.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        batch.begin();
+        batch.setColor(Color.WHITE);
+        batch.draw(vignette, 0, 0, w, h);
+        float veil = billboards.inCloud * 0.75f;
+        float flash = crashHold > 0f ? 0.6f * MathUtils.clamp((crashHold - (CRASH_HOLD - 0.12f)) / 0.12f, 0f, 1f)
+                + 0.85f * MathUtils.clamp(1f - crashHold / 0.25f, 0f, 1f) : 0f;   // a white pop, then white into the reset
+        if (fadeIn > 0f) {
+            flash = Math.max(flash, fadeIn / 0.45f * 0.85f);
+            fadeIn = Math.max(0f, fadeIn - delta);
+        }
+        if (veil > 0.003f) {   // inside a cloud: the theme's cloud veil
+            batch.setColor(theme.veil[0], theme.veil[1], theme.veil[2], veil);
+            batch.draw(white, 0, 0, w, h, 0.5f, 0.5f, 0.5f, 0.5f);
+        }
+        if (flash > 0.003f) {
+            batch.setColor(theme.flash[0], theme.flash[1], theme.flash[2], flash);
+            batch.draw(white, 0, 0, w, h, 0.5f, 0.5f, 0.5f, 0.5f);
+        }
+        batch.setColor(Color.WHITE);
+        batch.end();
+    }
+
+    /**
+     * Flew through a ring or gate: the board's boost (FlightModel.boostThrough, which refuses the
+     * same ring twice in a pass) and, if it took, the view's answer: a FOV kick, a halo round the
+     * board, a whoosh and a rush of carve streaks. No shake: in a race it fires every ~1.5 s.
+     */
+    private void ringBoost(int id, float r, float g, float b) {
+        if (!board.boostThrough(id, tunables)) return;
+        boostFx = 1f;
+        boostColor.set(r, g, b, 1f);
+        trails.burst();
+        if (wind != null) wind.whoosh(0.8f);
+    }
+
+    /** The FOV kick's shape over its life p 0..1: up in the first 15%, then eased back to 0. */
+    static float boostKick(float p) {
+        if (p <= 0f || p >= 1f) return 0f;
+        if (p < 0.15f) return p / 0.15f;
+        float q = 1f - (p - 0.15f) / 0.85f;
+        return q * q;
+    }
+
+    private void clearEffects() {
+        particles.clear();
+        if (trails != null) trails.clear();
+        boostFx = 0f;
+    }
+
+    private void gatherInput() {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) reloadTunables();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) { reportMouse(); resetBoard("reset"); }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F8)) { reportMouse(); mouse.toggleRaw(); }
+        float mx = mouse.takeX(), my = mouse.takeY();   // always taken, so motion while released is dropped
+        if (Gdx.input.isCursorCatched()) {
+            mouseTravel += Math.abs(mx);   // raw counts, before any scaling: the HUD calibration readout
+            mouseTravelY += Math.abs(my);
+            if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL && !mouse.isRaw()) {
+                mx *= tunables.webMouseScale;
+                my *= tunables.webMouseScale;
+            }
+            mx *= tunables.mouseScale * menu.sensitivity();   // the units the sensitivities were tuned in, times the player's own setting
+            my *= tunables.mouseScale * menu.sensitivity();
+            mouseApplied += Math.abs(mx);   // what the board gets, after any scaling
+            pendingMouseX += mx;
+            pendingMouseY -= my;   // screen y grows downward
+        }
+    }
+
+    private void fillLiveInput() {
+        input.thrust = Gdx.input.isKeyPressed(Input.Keys.W);
+        input.tail = (Gdx.input.isKeyPressed(Input.Keys.D) ? 1 : 0) - (Gdx.input.isKeyPressed(Input.Keys.A) ? 1 : 0);
+        // Left mouse fires, only once the pointer is grabbed and the grabbing click has been let go.
+        boolean caught = Gdx.input.isCursorCatched(), down = Gdx.input.isButtonPressed(Input.Buttons.LEFT);
+        if (!caught) fireArmed = false;
+        else if (!down) fireArmed = true;
+        input.fire = caught && down && fireArmed;
+        input.mouseDx = pendingMouseX;   // the whole frame's mouse motion goes into one step
+        input.mouseDy = pendingMouseY;
+        pendingMouseX = pendingMouseY = 0;
+    }
+
+    private void resetBoard(String why) {
+        boolean restart = why.equals("reset");   // R; anything else is a crash
+        if (levelRun != null && restart) { levelRun.restart(); introTime = 0f; }
+        else if (levelRun != null) levelRun.onDeath();
+        if (dogfight != null) {
+            dogfight.restart(tunables);
+            spawnBoard();
+            clearEffects();
+            why = level != null ? "level restarted" : "wave restarted";
+        } else if (race == null) { spawnBoard(); if (level != null && restart) why = "level restarted"; }
+        else if (restart) { race.restart(); spawnAtStart(); why = level != null ? "level restarted" : "race restarted"; }
+        else respawnAtLastGate();
+        snapshot();
+        chase.snap();
+        resets++;
+        flash(why);
+    }
+
+    private String raceSignature() {
+        Tunables t = tunables;
+        return t.race + "/" + t.dogfight + "/" + t.pursuit + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
+                + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
+                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius + "/" + (level != null ? level.number : 0);
+    }
+
+    /** 300 m before the start/finish gate, lined up with it, at spawn speed. */
+    private void spawnAtStart() {
+        RaceTrack.Gate g = track.gates.first();
+        board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, -300f), g.forward, tunables.spawnSpeed);
+    }
+
+    /** Just past the last gate passed (the clock keeps running), or back to the start. */
+    private void respawnAtLastGate() {
+        if (race.lastPassed < 0) { spawnAtStart(); return; }
+        RaceTrack.Gate g = track.gates.get(race.lastPassed);
+        board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, 20f), g.forward, tunables.raceRespawnSpeed);
+    }
+
+    @Override public void render() {
+        float delta = Gdx.graphics.getDeltaTime();
+        if (menuOpen) {   // the world waits: no polled keys, mouse motion dropped
+            mouse.takeX();
+            mouse.takeY();
+            accumulator = 0;
+        } else gatherInput();
+        // The browser drops pointer lock on Esc or a tab switch: treat that as opening the menu.
+        boolean caught = Gdx.input.isCursorCatched();
+        if (!menuOpen && inGame && wasCaught && !caught) openMenu();
+        wasCaught = caught;
+
+        accumulator += Math.min(delta, 0.25f);
+        if (crashHold > 0f && !menuOpen) {   // the world holds on the wreck, then resets
+            accumulator = 0f;
+            crashHold -= delta;
+            if (crashHold <= 0f) {
+                crashHold = 0f;
+                resetBoard(crashWhy);
+                fadeIn = 0.45f;
+            }
+        }
+        while (!menuOpen && crashHold <= 0f && accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
+            snapshot();
+            if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
+            stepCount++;
+            if (dogfight != null && dogfight.dead) {   // shot down: the wreck waits out the pause
+                dogfight.step(board, false, tunables, STEP);
+                if (dogfight.takeRespawn()) {
+                    if (levelRun != null) levelRun.onDeath();
+                    spawnBoard();
+                    snapshot();
+                    chase.snap();
+                    clearEffects();
+                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                            ? "level restarted" : "wave restarted");
+                }
+                accumulator -= STEP;
+                continue;
+            }
+            board.step(input, tunables, STEP);
+            boolean crash = board.crashed, pillar = !crash && world.hitsPillarAlong(prevPos, board.pos, 0.6f);
+            if (dogfight != null) {
+                if (crash || pillar) dogfight.die(board.pos);
+                else dogfight.step(board, input.fire, tunables, STEP);
+            } else if (crash || pillar) startCrash(crash ? "Crashed into the ground" : "Hit a pillar", crash);
+            else if (race != null) {
+                int gate = race.next;
+                String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
+                if (race.next != gate) {
+                    ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
+                    gatePassed = gate;
+                }
+                if (msg != null) flash(msg);
+            }
+            if (track == null && levelRun == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
+                int ring = world.ringAlong(prevPos, board.pos);
+                if (ring >= 0) {
+                    ringBoost(ring, theme.ringSpark[0], theme.ringSpark[1], theme.ringSpark[2]);
+                    ringPassed = ring;
+                }
+            }
+            if (levelRun != null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {
+                levelRingBoosts();
+                levelEvents(levelRun.update(prevPos, board.pos, dogfight, race, tunables, STEP));
+            }
+            if (levelRun != null && dogfight != null && dogfight.core != null && stepCount == 30 && shotPath != null
+                    && "home".equals(System.getProperty("relicrider.levelStage"))) {   // captures: the heist with the core down, hunters cleared
+                dogfight.core.alive = false;
+            }
+            if (levelRun != null && dogfight != null && levelRun.coreDown && stepCount == 32 && shotPath != null
+                    && "home".equals(System.getProperty("relicrider.levelStage"))) dogfight.clearNow();
+            if (levelRun != null && stepCount == 60 && shotPath != null && Boolean.getBoolean("relicrider.levelDone")) {
+                levelRun.finishNow(dogfight);   // captures: -PlevelDone=true shows the result card
+                levelEvents(LevelRun.EV_COMPLETE);
+            }
+            accumulator -= STEP;
+        }
+        float alpha = shotPath != null ? 1f : accumulator / STEP;
+        drawPos.set(prevPos).lerp(board.pos, alpha);
+        drawRot.set(prevRot).slerp(board.rot, alpha);
+        drawEdge = prevEdge + (board.edge - prevEdge) * alpha;
+
+        Planet planet = board.planet;
+        planet.upAt(drawPos, lu);
+        boostFx = Math.max(0f, boostFx - delta / BOOST_FX);
+        chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * menu.shake();
+        chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
+        if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
+        viewTime += delta;
+        if (dogfight != null) takeDogfightEvents();
+        shakeCamera(delta);
+        if (!menuOpen) particles.update(delta, planet);
+
+        boardInst.transform.set(drawPos, drawRot);
+        boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
+        if (!menuOpen) animateRider(delta, boardShown);
+        // Shadow on the ground straight below, along local up, facing the board's heading.
+        // On a hillside it lies along the slope (the ground's normal), lifted 0.15 m off it.
+        float alt = planet.altitude(drawPos);
+        sp.set(drawPos).mulAdd(lu, -alt);
+        planet.groundNormal(sp, gn);
+        sp.mulAdd(gn, 0.15f);
+        hf.set(0, 0, -1).mul(drawRot);
+        hf.mulAdd(gn, -hf.dot(gn));
+        if (hf.len2() < 1e-6f) hf.set(1, 0, 0).mul(drawRot).crs(gn);
+        sz.set(hf).nor().scl(-1f);
+        sx.set(gn).crs(sz);
+        Basis.set(shadow.transform, sx, gn, sz, sp);
+        ((BlendingAttribute) shadow.materials.get(0).get(BlendingAttribute.Type)).opacity =
+                0.45f * MathUtils.clamp(1f - alt / 150f, 0f, 1f);
+        if (!planet.isGlobe()) ground.transform.setToTranslation(MathUtils.floor(drawPos.x / TILE) * TILE, 0,
+                MathUtils.floor(drawPos.z / TILE) * TILE);
+
+        // Only draw scenery near the board (the globe has thousands of pillars).
+        visible.clear();
+        for (int k = 0; k < scenery.size; k++) {
+            float cull = sceneryReach.get(k);
+            if (!planet.isGlobe() || sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
+        }
+        if (!menuOpen) ringPasses(delta);
+        drawRings(delta, planet.isGlobe() ? 4000f : Float.MAX_VALUE);
+
+        planet.upAt(chase.cam.position, WorldShader.viewUp);
+        WorldShader.sunDir.set(theme.sunAtPole);   // fixed in the world: the far side of the globe is night
+        float viewDay = Look.daylight(WorldShader.sunDir, WorldShader.viewUp);
+        float[] hn = theme.nightHorizon, hd = theme.horizon;
+        ScreenUtils.clear(hn[0] + (hd[0] - hn[0]) * viewDay, hn[1] + (hd[1] - hn[1]) * viewDay, hn[2] + (hd[2] - hn[2]) * viewDay, 1f, true);
+        WorldShader.time = viewTime % 60f;   // wrapped: every pulse period divides 60 s
+        if (theme.circuitBase + theme.circuitNear > 0f) nearestPylons(drawPos);
+        sky.render(chase.cam);
+        modelBatch.begin(chase.cam);
+        modelBatch.render(ground, env);
+        modelBatch.render(visible, env);
+        if (boardShown) modelBatch.render(boardInst, env);
+        if (dogfight != null) renderDogfight(delta, alpha);
+        if (levelRun != null) renderLevel();
+        if (race != null) {
+            for (int k = 0; k < gateInsts.size; k++) {
+                Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
+                        : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
+                Material gm = gateInsts.get(k).materials.get(0);
+                ((ColorAttribute) gm.get(ColorAttribute.Diffuse)).color.set(c);
+                if (!menuOpen) gateAge[k] += delta;
+                float flash = ringFlash(gateAge[k]), pop = ringPop(gateAge[k]);
+                Color fc = k == 0 ? GATE_START : GATE_NEXT;
+                ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(k == race.next ? 0.55f : 0.2f)
+                        .add(fc.r * flash, fc.g * flash, fc.b * flash, 0f);
+                ModelInstance gi = gateInsts.get(k);
+                billboard(gi, track.gates.get(k).centre);
+                float turn = ringTurn();
+                if (turn != 0f) gi.transform.rotate(0f, 0f, 1f, turn);
+                if (pop != 1f) gi.transform.scale(pop, pop, pop);
+            }
+            modelBatch.render(gateInsts, env);
+            int ghostStep = Math.round(race.lapTime(stepCount * STEP) / STEP);
+            if (race.timing && race.ghostPose(ghostStep, ghostPos, ghostRot)) {
+                ghostInst.transform.set(ghostPos, ghostRot);
+                modelBatch.render(ghostInst, env);
+            }
+        }
+        if (boardShown) modelBatch.render(shadow);
+        modelBatch.end();
+
+        billboards.begin();
+        billboards.clouds(clouds, fogBase, fogBase * theme.fogScale, theme, viewDay);
+        billboards.particles(particles);
+        if (dogfight != null) for (Rounds.Round r : dogfight.rounds.live) {   // halos on rounds and shells
+            Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;
+            float size = Math.max(1.2f, r.pos.dst(chase.cam.position) * 0.012f);
+            billboards.glow(r.pos, size, c.r, c.g, c.b, 0.55f);
+        }
+        if (boostFx > 0f && boardShown) {   // a halo bursting out round the board (the ring itself is already behind the camera)
+            float p = 1f - boostFx;
+            billboards.glow(drawPos, 4f + 14f * p, boostColor.r, boostColor.g, boostColor.b, 0.6f * boostFx * boostFx);
+        }
+        if (race != null) billboards.glow(track.gates.get(race.next).centre, tunables.raceGateRadius * 2.8f,
+                GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));
+        if (levelRun != null) levelGlows();
+        billboards.end();
+        trails.render(chase.cam, board.vel, boardShown ? board.speed : 0f);
+        drawScreenFx(delta);
+        if (menuOpen) drawMenu();
+        else {
+            if (race != null) drawGateMarker();
+            if (levelRun != null) drawLevelMarkers();
+            if (dogfight != null) drawDogfightOverlay(delta);
+            drawHud(delta);
+        }
+
+        // A shot due within a second of a crash is taken 0.3 s into the crash hold, to show the wreck.
+        boolean wreck = crashHold > 0f && crashHold <= CRASH_HOLD - 0.3f && stepCount >= shotStep - 60;
+        if (shotPath != null && (stepCount >= shotStep || wreck || (menuOpen && ++menuFrames > 5))) {
+            saveFrame(Gdx.files.absolute(shotPath));
+            Gdx.app.log("RelicRider", "shot saved " + shotPath);
+            Gdx.app.exit();
+        }
+    }
+
+    private final Vector3 bx = new Vector3(), by = new Vector3(), bz = new Vector3();
+
+    /**
+     * Turn a ring (mesh facing +Z) parallel to the screen. Facing the camera's position instead
+     * left rings near the edge of the wide view stretched into ellipses; parallel to the image
+     * plane, a circle always projects as a circle.
+     */
+    private void billboard(ModelInstance inst, Vector3 centre) {
+        bz.set(chase.cam.direction).scl(-1f);
+        bx.set(chase.cam.up).crs(bz).nor();
+        by.set(bz).crs(bx);
+        Basis.set(inst.transform, bx, by, bz, centre);
+    }
+
+    /** A green dot on the next gate, pinned to the screen edge when it is off screen or behind. */
+    private void drawGateMarker() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        drawMarker(track.gates.get(race.next).centre, GATE_NEXT, 8f, 12f);
+        shapes.end();
+    }
+
+    /**
+     * A dot on a world point, pinned to the screen edge when it is off screen or behind (then
+     * drawn at `offSize`). Call between shapes.begin(Filled) and end.
+     */
+    private void drawMarker(Vector3 world, Color c, float size, float offSize) { drawMarker(world, c, size, offSize, true); }
+
+    /** As above; unpinned (`pin` false), a point off screen or behind is not drawn at all. */
+    private float markX, markY;   // where drawMarker last drew
+
+    private void drawMarker(Vector3 world, Color c, float size, float offSize, boolean pin) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        boolean behind = marker.set(world).sub(chase.cam.position).dot(chase.cam.direction) < 0;
+        chase.cam.project(marker.set(world));
+        float x = marker.x, y = marker.y, cx = w / 2f, cy = h / 2f;
+        if (behind) { x = 2 * cx - x; y = 2 * cy - y; }
+        float m = 30f;
+        boolean off = behind || x < m || x > w - m || y < m || y > h - m;
+        if (off && !pin) return;
+        if (off) {   // push it out along its direction from the centre to the screen edge
+            float dx = x - cx, dy = y - cy;
+            float sc = Math.min((cx - m) / Math.max(1e-3f, Math.abs(dx)), (cy - m) / Math.max(1e-3f, Math.abs(dy)));
+            x = cx + dx * sc;
+            y = cy + dy * sc;
+        }
+        float r = off ? offSize : size;
+        markX = x;
+        markY = y;
+        shapes.setColor(c);
+        shapes.circle(x, y, r);
+        shapes.setColor(Color.BLACK);
+        shapes.circle(x, y, r * 0.4f);
+    }
+
+    // ---- Dogfight view (dogfight-brief.md) ------------------------------------------------------
+
+    /** The target an EV_DOWN event is about (it has just died where the event happened), or null. */
+    private Dogfight.Target downed(Vector3 at) {
+        for (Dogfight.Target g : dogfight.targets) if (!g.alive && g.pos.dst2(at) < 1e-4f) return g;
+        return null;
+    }
+
+    /** Sounds and effects for what the dogfight reported since the last frame. */
+    private void takeDogfightEvents() {
+        for (Dogfight.Event e : dogfight.events) {
+            float dist = e.pos.dst(board.pos);
+            switch (e.type) {
+                case Dogfight.EV_FIRE:
+                    if (wind != null) wind.fire();
+                    particles.muzzle(e.pos, board.vel, TRACER.r, TRACER.g, TRACER.b, 0.9f);
+                    break;
+                case Dogfight.EV_HIT:
+                    particles.sparks(e.pos);
+                    break;
+                case Dogfight.EV_DOWN: {
+                    Dogfight.Target g = downed(e.pos);
+                    if (g != null && g.kind == Dogfight.CORE) {   // the level's EV_DESTROYED adds the rest
+                        particles.explosion(e.pos, tmpV.setZero(), 1.8f);
+                        particles.pop(e.pos, LevelRun.SHIELD_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+                        break;
+                    }
+                    if (g != null && g.kind == Dogfight.BALLOON) particles.pop(e.pos, g.radius, BALLOON.r, BALLOON.g, BALLOON.b);
+                    else particles.explosion(e.pos, g != null && g.kind == Dogfight.PURSUER ? tmpV.set(g.body.body.vel).scl(0.3f)
+                            : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
+                    if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
+                    if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
+                    flash(g != null && g.kind == Dogfight.PURSUER ? "Pursuer down" : g != null && g.kind == Dogfight.BALLOON ? "Balloon down" : "Target down");
+                    break;
+                }
+                case Dogfight.EV_SHIELD: {   // rounds on the sealed core: sparks on the shell, and why
+                    particles.sparks(e.pos);
+                    flash(level != null && level.relic == Level.Relic.RELAYS ? "Sealed: wake every relay first" : "Shielded: down every turret first");
+                    break;
+                }
+                case Dogfight.EV_BURST:
+                    particles.flak(e.pos, tunables.flakBlastRadius);
+                    if (wind != null && dist < 500f) wind.boom(0.6f * (1f - dist / 500f));
+                    break;
+                case Dogfight.EV_PLAYER_HIT:
+                    // A burst's shells land within ~0.5 s: shake and flash once per burst, not per
+                    // shell (game-feel budget: no more than ~2 flashes a second).
+                    if (hurtAge >= 0.5f) {
+                        feel.add(0.55f);
+                        hurtFlash = 0.35f;
+                    }
+                    hurtAge = 0f;
+                    hurtFrom.set(e.dir);
+                    break;
+                case Dogfight.EV_PLAYER_DOWN:
+                    particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
+                    feel.add(1f);
+                    if (wind != null) wind.boom(1f);
+                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                            ? "Shot down - the level restarts" : "Shot down - the wave restarts");
+                    break;
+                case Dogfight.EV_STOP:
+                    if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, lu), 1.5f), 2.5f);
+                    break;
+                case Dogfight.EV_ENEMY_FIRE:
+                    if (dist < 1500f) particles.muzzle(e.pos, tmpV.setZero(), ENEMY_TRACER.r, ENEMY_TRACER.g, ENEMY_TRACER.b, 2f);
+                    if (wind != null && dist < 900f) wind.enemyShot(0.8f * (1f - dist / 900f));
+                    break;
+                case Dogfight.EV_WAVE:
+                    flash("Wave " + dogfight.wave + ": " + dogfight.wave + (dogfight.wave == 1 ? " pursuer" : " pursuers") + " incoming");
+                    break;
+                case Dogfight.EV_FLAK_FIRE:
+                    particles.muzzle(e.pos, tmpV.setZero(), FIRE.r, FIRE.g, FIRE.b, 3f);
+                    break;
+                case Dogfight.EV_CLEARED:
+                    if (level != null) {   // the level says what clearing means
+                        if (level.relic == Level.Relic.HEIST) flash("Hunters down: the beacon is open");
+                        break;
+                    }
+                    flash("Wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  -  best" : "")
+                            + "   R to fly it again");
+                    break;
+                default:
+                    break;
+            }
+        }
+        dogfight.clearEvents();
+    }
+
+    /**
+     * Hits and crashes rock the view (Feel: trauma squared, smooth noise at a fixed rate, so the
+     * shake speed doesn't follow the frame rate). Rotation only: the camera is rebuilt from the
+     * board each frame, so nothing is left behind. The designer's hitShake times the player's
+     * screen shake setting; either at 0 turns it off.
+     */
+    private void shakeCamera(float delta) {
+        feel.motion = tunables.hitShake * menu.shake();
+        feel.update(delta);
+        float yaw = feel.yawDeg(), pitch = feel.pitchDeg();
+        if (yaw == 0f && pitch == 0f) return;
+        tmpV.set(chase.cam.direction).crs(chase.cam.up).nor();   // camera right
+        chase.cam.direction.rotate(chase.cam.up, yaw).rotate(tmpV, pitch).nor();
+        chase.cam.up.rotate(tmpV, pitch).nor();
+        chase.cam.update();
+    }
+
+    /** Targets, rounds, shells and effects. Inside modelBatch.begin/end. */
+    private void renderDogfight(float delta, float alpha) {
+        int enemies = 0;
+        for (int i = 0; i < dogfight.targets.size; i++) {
+            Dogfight.Target g = dogfight.targets.get(i);
+            if (g.kind == Dogfight.PURSUER) {   // added per wave, after the fixed targets
+                if (!g.alive) continue;
+                while (enemyInsts.size <= enemies) enemyInsts.add(new ModelInstance(hunterModel));
+                ModelInstance e = enemyInsts.get(enemies++);
+                enemyRot.set(g.body.body.rot);
+                // Drawn at its true size (15 m, inside its 18 m hitbox): ~15 px at 400 m.
+                e.transform.set(sp.set(g.prevPos).lerp(g.pos, alpha), enemyRot);
+                boolean hit = g.hitFlash > 0f;
+                ((ColorAttribute) e.materials.get(0).get(ColorAttribute.Emissive)).color.set(hit ? Color.WHITE : Color.BLACK);
+                ((ColorAttribute) e.materials.get(1).get(ColorAttribute.Emissive)).color.set(hit ? Color.WHITE : HUNTER_GLOW);
+                modelBatch.render(e, env);
+                continue;
+            }
+            if (g.kind == Dogfight.CORE) continue;   // drawn with its level (renderLevel)
+            ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
+            Material mat = inst.materials.get(0);
+            Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
+            Color glow = ((ColorAttribute) mat.get(ColorAttribute.Emissive)).color.set(Color.BLACK);
+            if (g.kind == Dogfight.BALLOON) {
+                if (!g.alive) continue;
+                inst.transform.setToTranslationAndScaling(g.pos, tmpV.set(g.radius, g.radius, g.radius));
+                diffuse.set(BALLOON);
+            } else {
+                // Upright on the pillar top; the barrel points where the turret is aiming.
+                hf.set(1, 0, 0);
+                if (Math.abs(hf.dot(g.up)) > 0.9f) hf.set(0, 0, 1);
+                sx.set(g.up).crs(hf).nor();
+                sz.set(sx).crs(g.up).nor();
+                Basis.set(inst.transform, sx, g.up, sz, g.pos);
+                diffuse.set(g.alive ? TURRET : TURRET_DEAD);
+                if (g.alive && g.state == Dogfight.WARN)   // the telegraph: ramps up over the glow
+                    glow.set(WARN).mul(1f - g.timer / Math.max(0.01f, tunables.flakWarn));
+                else if (g.alive && g.state == Dogfight.BURST) glow.set(WARN);
+            }
+            if (g.hitFlash > 0f) glow.set(Color.WHITE);
+            modelBatch.render(inst, env);
+            if (barrel != null && g.alive) {
+                Material bm = barrel.materials.get(0);
+                ((ColorAttribute) bm.get(ColorAttribute.Diffuse)).color.set(TURRET);
+                ((ColorAttribute) bm.get(ColorAttribute.Emissive)).color.set(glow);
+                sz.set(g.aim).scl(-1f);   // the barrel box runs along z; its -z end points out
+                hf.set(Math.abs(sz.dot(g.up)) > 0.95f ? sx : g.up);
+                sx.set(hf).crs(sz).nor();
+                by.set(sz).crs(sx).nor();
+                sp.set(g.pos).mulAdd(g.up, 1.5f).mulAdd(g.aim, 3.5f);
+                Basis.set(barrel.transform, sx, by, sz, sp);
+                modelBatch.render(barrel, env);
+            }
+        }
+
+        // Rounds and shells as streaks along their flight, wider with distance so they stay visible.
+        fxDraw.clear();
+        int used = 0;
+        for (Rounds.Round r : dogfight.rounds.live) {
+            ModelInstance inst = pooled(used++, tracerModel);
+            boolean flak = r.kind == Rounds.FLAK, enemy = r.kind == Rounds.ENEMY;
+            // 30 m: a round covers ~17 m a frame at 60 fps, so the streaks join up into a line.
+            // The tail stops at the gun (player rounds: the board's position now, not where it fired
+            // from, which the camera has flown into a few frames later).
+            sz.set(r.vel).nor().scl(-1f);
+            float len = Math.min(flak ? 10f : 30f, flak || enemy ? r.pos.dst(r.origin) : -tmpV.set(r.pos).sub(board.pos).dot(sz));
+            if (len < 0.5f) { used--; continue; }
+            hf.set(Math.abs(sz.y) > 0.9f ? 1f : 0f, Math.abs(sz.y) > 0.9f ? 0f : 1f, 0f);
+            sx.set(hf).crs(sz).nor();
+            by.set(sz).crs(sx).nor();
+            sp.set(r.pos).mulAdd(sz, len / 2f);
+            float wdt = Math.max(0.03f, sp.dst(chase.cam.position) * (flak ? 0.007f : 0.005f));   // ~2.5 px at 720p, near or far
+            Basis.set(inst.transform, sx, by, sz, sp).scale(wdt, wdt, len);
+            Material m = inst.materials.get(0);
+            Color c = flak ? SHELL : enemy ? ENEMY_TRACER : TRACER;
+            ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(c);
+            ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(c);
+            fxDraw.add(inst);
+        }
+        modelBatch.render(fxDraw, env);
+
+    }
+
+    /** The i-th pooled instance, re-made if it was last used for another model. */
+    private ModelInstance pooled(int i, Model model) {
+        while (fxPool.size <= i) fxPool.add(new ModelInstance(model));
+        ModelInstance inst = fxPool.get(i);
+        if (inst.model != model) fxPool.set(i, inst = new ModelInstance(model));
+        if (inst.materials.get(0).get(BlendingAttribute.Type) != null)
+            ((BlendingAttribute) inst.materials.get(0).get(BlendingAttribute.Type)).opacity = 1f;
+        return inst;
+    }
+
+    /** Pipper, turret markers, the hit arrow and the red edge. */
+    private void drawDogfightOverlay(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        hurtAge += delta;
+        hurtFlash = Math.max(0f, hurtFlash - delta);
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        // Live turrets: dark red dots, orange and bigger while one is about to fire.
+        for (Dogfight.Target g : dogfight.targets) {
+            if (!g.alive || g.kind != Dogfight.TURRET) continue;
+            boolean firing = g.state == Dogfight.WARN || g.state == Dogfight.BURST;
+            drawMarker(g.pos, firing ? WARN : MARK, firing ? 7f : 5f, firing ? 12f : 9f);
+        }
+        // Pursuers: pink dots, pinned to the screen edge when off screen or behind.
+        for (Dogfight.Target g : dogfight.targets)
+            if (g.alive && g.kind == Dogfight.PURSUER) drawMarker(g.pos, ENEMY_MARK, 5f, 10f);
+        // Where the rounds meet a locked pursuer: put the pipper on this diamond.
+        if (!dogfight.dead && dogfight.locked != null && dogfight.locked.kind == Dogfight.PURSUER && dogfight.haveLead
+                && marker.set(dogfight.lead).sub(chase.cam.position).dot(chase.cam.direction) > 0) {
+            chase.cam.project(marker.set(dogfight.lead));
+            for (int k = 0; k < 2; k++) {
+                float r = k == 0 ? 8f : 6f;
+                shapes.setColor(k == 0 ? Color.BLACK : MENU_ACCENT);
+                shapes.triangle(marker.x - r, marker.y, marker.x + r, marker.y, marker.x, marker.y + r);
+                shapes.triangle(marker.x - r, marker.y, marker.x + r, marker.y, marker.x, marker.y - r);
+            }
+        }
+        // Where the last hit came from: a red wedge around the centre, fading over a second.
+        if (hurtAge < 1.2f && !dogfight.dead) {
+            float a = 1f - hurtAge / 1.2f;
+            tmpV.set(hurtFrom);
+            float sxv = tmpV.dot(sx.set(chase.cam.direction).crs(chase.cam.up).nor());
+            float syv = tmpV.dot(chase.cam.up);
+            float ang = MathUtils.atan2(syv, sxv);
+            float cx = w / 2f, cy = h / 2f, r0 = Math.min(w, h) * 0.16f;
+            shapes.setColor(0.9f, 0.1f, 0.05f, 0.85f * a);
+            float spread = 0.22f;
+            shapes.triangle(cx + MathUtils.cos(ang) * (r0 + 26), cy + MathUtils.sin(ang) * (r0 + 26),
+                    cx + MathUtils.cos(ang - spread) * r0, cy + MathUtils.sin(ang - spread) * r0,
+                    cx + MathUtils.cos(ang + spread) * r0, cy + MathUtils.sin(ang + spread) * r0);
+        }
+        // Red edge when hit.
+        if (hurtFlash > 0f) {
+            float a = 0.45f * hurtFlash / 0.35f, e = Math.min(w, h) * 0.05f;
+            Color in = new Color(0.8f, 0f, 0f, a), out = new Color(0.8f, 0f, 0f, 0f);
+            shapes.rect(0, 0, w, e, in, in, out, out);
+            shapes.rect(0, h - e, w, e, out, out, in, in);
+            shapes.rect(0, 0, e, h, in, out, out, in);
+            shapes.rect(w - e, 0, e, h, out, in, in, out);
+        }
+        shapes.end();
+
+        // The pipper: where the rounds will be at the nearest target ahead's range (or 400 m).
+        if (!dogfight.dead) {
+            // Ranged on the locked target (or 400 m). Green when the rounds will hit it: inside the
+            // hitbox, or with the nose inside the assist cone, which sends them straight at it.
+            Dogfight.Target aimed = dogfight.locked;
+            float range = aimed != null ? aimed.pos.dst(board.pos) : 400f;
+            Dogfight.pipper(board, tunables, range, pip);
+            boolean onTarget = false;
+            if (aimed != null) {
+                float off = dogfight.lockedOffDeg(board, tunables);
+                Vector3 meet = aimed.kind == Dogfight.PURSUER && dogfight.haveLead ? dogfight.lead : aimed.pos;
+                onTarget = pip.dst(meet) <= aimed.radius || (off >= 0f && off <= tunables.gunAssistDeg);
+                drawLockBracket(aimed, onTarget);
+            }
+            boolean behind = hf.set(pip).sub(chase.cam.position).dot(chase.cam.direction) < 0;
+            if (!behind) {
+                chase.cam.project(marker.set(pip));
+                shapes.begin(ShapeRenderer.ShapeType.Line);
+                Color c = dogfight.gun.overheated() ? WARN : onTarget ? GATE_NEXT : Color.WHITE;
+                for (int k = 0; k < 2; k++) {   // a dark ring under a bright one reads on sky and ground
+                    shapes.setColor(k == 0 ? Color.BLACK : c);
+                    float rr = k == 0 ? 13f : 12f;
+                    shapes.circle(marker.x, marker.y, rr, 24);
+                    shapes.line(marker.x - rr - 6, marker.y, marker.x - rr + 3, marker.y);
+                    shapes.line(marker.x + rr - 3, marker.y, marker.x + rr + 6, marker.y);
+                    shapes.line(marker.x, marker.y + rr - 3, marker.x, marker.y + rr + 6);
+                }
+                shapes.end();
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(c);
+                shapes.circle(marker.x, marker.y, 2f);
+                shapes.end();
+            }
+        }
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Corner brackets round the locked target, sized to its hitbox on screen (at least 18 px). */
+    private void drawLockBracket(Dogfight.Target g, boolean onTarget) {
+        if (marker.set(g.pos).sub(chase.cam.position).dot(chase.cam.direction) <= 0) return;
+        chase.cam.project(marker.set(g.pos));
+        float x = marker.x, y = marker.y;
+        chase.cam.project(marker.set(g.pos).mulAdd(chase.cam.up, g.radius));
+        float r = Math.max(18f, Math.abs(marker.y - y) * 1.4f), l = r * 0.45f;
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        for (int k = 0; k < 2; k++) {   // dark under bright, so it reads on sky and ground
+            shapes.setColor(k == 0 ? Color.BLACK : onTarget ? GATE_NEXT : MENU_ACCENT);
+            float wdt = k == 0 ? 4f : 2f;
+            for (int sxs = -1; sxs <= 1; sxs += 2) for (int sys = -1; sys <= 1; sys += 2) {
+                float cx = x + sxs * r, cy = y + sys * r;
+                shapes.rectLine(cx, cy, cx - sxs * l, cy, wdt);
+                shapes.rectLine(cx, cy, cx, cy - sys * l, wdt);
+            }
+        }
+        shapes.end();
+    }
+
+    // ---- Campaign view (levels-brief.md) --------------------------------------------------------
+
+    /** Effects and messages for what the level reported this step. */
+    private void levelEvents(int ev) {
+        if (ev == 0) return;
+        LevelRun lr = levelRun;
+        if ((ev & LevelRun.EV_HEAL) != 0) {
+            particles.pop(lr.eventAt, LevelRun.HEAL_RADIUS, HEAL.r, HEAL.g, HEAL.b);
+            flash("Hull mended +" + Math.round(level.healAmount));
+        }
+        if ((ev & LevelRun.EV_HULL_FULL) != 0) flash("Hull full: the ring keeps its charge");
+        if ((ev & LevelRun.EV_RELAY) != 0) {
+            particles.pop(lr.eventAt, LevelRun.RELAY_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+            flash("Relay " + lr.relaysLit() + "/" + lr.relays.size + " awake");
+            if (wind != null) wind.boom(0.25f);
+        }
+        if ((ev & LevelRun.EV_UNSEALED) != 0) {
+            flash(level.relic == Level.Relic.RELAYS ? "The seal breaks: destroy the core" : "The shield is down: destroy the core");
+            if (wind != null) wind.boom(0.5f);
+        }
+        if ((ev & LevelRun.EV_DESTROYED) != 0) {
+            feel.add(MathUtils.clamp(0.45f - lr.core.dst(board.pos) / 1500f, 0.15f, 0.4f));
+            if (wind != null) wind.boom(1f);
+            flash(level.relic == Level.Relic.HEIST ? "Core destroyed: the hunters are coming" : "Core destroyed");
+        }
+        if ((ev & LevelRun.EV_HOME_SHUT) != 0) flash("The beacon stays shut while hunters fly");
+        if ((ev & LevelRun.EV_COMPLETE) != 0) {
+            saveLevel();
+            introTime = 0f;
+            statusTime = 0f;   // the result card says it; a lap's message would only repeat it
+            if (wind != null) wind.boom(0.4f);
+        }
+    }
+
+    /** Healing and relay rings (facing the screen, as the gates do), the home beacon, and the relic. Inside modelBatch. */
+    private void renderLevel() {
+        LevelRun lr = levelRun;
+        int k = 0;
+        for (LevelRun.Ring r : lr.heals) {
+            ModelInstance inst = levelRingInsts.get(k++);
+            ringColour(inst, r.taken ? SPENT : HEAL, r.taken ? 0f : 0.55f);
+            billboard(inst, r.centre);
+            inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
+            modelBatch.render(inst, env);
+        }
+        for (LevelRun.Ring r : lr.relays) {
+            ModelInstance inst = levelRingInsts.get(k++);
+            ringColour(inst, r.taken ? MENU_ACCENT : tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f),
+                    r.taken ? 0.8f : 0.15f);
+            if (!r.taken) ((ColorAttribute) inst.materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.25f);
+            billboard(inst, r.centre);
+            inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
+            modelBatch.render(inst, env);
+        }
+        if (lr.home != null) {
+            // The beacon is an objective, so it wears the objective's accent (the core's, the relays'),
+            // never the healing rings' green; and it is a gyroscope like the core, not a flat ring:
+            // two rings turn inside it, slowly while it is shut, fast once it lets the board in.
+            boolean open = lr.homeOpen(dogfight);
+            float pulse = 0.75f + 0.25f * MathUtils.sin(viewTime * 5f);
+            Color dull = tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f);
+            if (open) ringColour(homeInst, MENU_ACCENT, pulse);
+            else {
+                ringColour(homeInst, dull, 0f);
+                ((ColorAttribute) homeInst.materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(lr.coreDown ? 0.3f : 0.12f);
+            }
+            billboard(homeInst, lr.home.centre);
+            float sc = lr.home.radius / SkyWorld.RING_OUTER;
+            homeInst.transform.scale(sc, sc, sc);
+            modelBatch.render(homeInst, env);
+            for (int i = 0; i < homeGyro.length; i++) {
+                float gs = sc * (i == 0 ? 0.68f : 0.5f), spin = (open ? 90f : 20f) * (i == 0 ? 1f : -1.4f);
+                homeGyro[i].transform.setToTranslation(lr.home.centre).rotate(lr.home.up, viewTime * spin)
+                        .rotate(Vector3.X, 90f + i * 70f + viewTime * spin * 0.6f).scale(gs, gs, gs);
+                if (open) ringColour(homeGyro[i], MENU_ACCENT, 0.6f * pulse);
+                else {
+                    ringColour(homeGyro[i], dull, 0f);
+                    ((ColorAttribute) homeGyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.1f);
+                }
+                modelBatch.render(homeGyro[i], env);
+            }
+            // Nearly opaque when open: a thin gold over blue sky reads green, the healing rings' colour.
+            if (lr.coreDown && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, MENU_ACCENT, open ? 9f : 4f, open ? 0.85f : 0.25f);
+        }
+        if (!lr.hasCore || lr.coreDown) return;
+        boolean sealed = lr.sealed(dogfight);
+        // Its column of light: thin and faint while sealed, bright once it can be shot.
+        beam(lr.core, lr.coreUp, 9f, MENU_ACCENT, sealed ? 4f : 7f, sealed ? 0.3f : 0.5f);   // ~3 px wide at 2 km
+        // The core: a glowing sphere in a turning gyroscope, white for a moment when a round lands.
+        Vector3 at = sp.set(lr.core);
+        float pulse = 0.75f + 0.25f * MathUtils.sin(viewTime * 3f);
+        coreInst.transform.setToTranslationAndScaling(at, tmpV.set(4.5f, 4.5f, 4.5f));
+        boolean hit = dogfight != null && dogfight.core != null && dogfight.core.hitFlash > 0f;
+        ringColour(coreInst, hit ? Color.WHITE : MENU_ACCENT, hit ? 1f : pulse);
+        modelBatch.render(coreInst, env);
+        for (int i = 0; i < gyro.length; i++) {
+            float sc = 0.8f;   // the gyroscope's rings: 8.4 m, inside the 12 m shield
+            gyro[i].transform.setToTranslation(at).rotate(lr.coreUp, viewTime * (i == 0 ? 70f : -45f))
+                    .rotate(Vector3.X, 90f + i * 60f + viewTime * (i == 0 ? 25f : 40f)).scale(sc, sc, sc);
+            ringColour(gyro[i], tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f), 0f);
+            ((ColorAttribute) gyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.35f);
+            modelBatch.render(gyro[i], env);
+        }
+        if (sealed) {   // the shield: a faint shell where it stops rounds
+            shieldInst.transform.setToTranslationAndScaling(lr.core, tmpV.set(1f, 1f, 1f).scl(LevelRun.SHIELD_RADIUS));
+            ringColour(shieldInst, MENU_ACCENT, 0.3f);
+            ((BlendingAttribute) shieldInst.materials.get(0).get(BlendingAttribute.Type)).opacity = 0.16f + 0.05f * MathUtils.sin(viewTime * 2f);
+            modelBatch.render(shieldInst, env);
+        }
+    }
+
+    /** A translucent column of light `width` wide, from `from` (plus `lift` along up) 400 m up. */
+    private void beam(Vector3 from, Vector3 up, float lift, Color c, float width, float opacity) {
+        hf.set(Math.abs(up.x) < 0.9f ? 1f : 0f, Math.abs(up.x) < 0.9f ? 0f : 1f, 0f);
+        bx.set(hf).crs(up).nor();
+        bz.set(bx).crs(up).nor();
+        float len = 400f;
+        Basis.set(beamInst.transform, bx, up, bz, tmpV.set(from).mulAdd(up, lift + len / 2f)).scale(width, len, width);
+        ringColour(beamInst, c, 1f);
+        ((BlendingAttribute) beamInst.materials.get(0).get(BlendingAttribute.Type)).opacity = opacity;
+        modelBatch.render(beamInst, env);
+    }
+
+    /** Set an instance's first material to colour c, glowing at `glow` of it. */
+    private static void ringColour(ModelInstance inst, Color c, float glow) {
+        Material m = inst.materials.get(0);
+        ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(c);
+        ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(c).mul(glow);
+    }
+
+    /** Halos: lit healing rings, the core, and the open beacon (between billboards.begin and end). */
+    private void levelGlows() {
+        LevelRun lr = levelRun;
+        float pulse = 0.5f + 0.5f * MathUtils.sin(viewTime * 4f);
+        for (LevelRun.Ring r : lr.heals)
+            if (!r.taken) billboards.glow(r.centre, r.radius * 2.4f, HEAL.r, HEAL.g, HEAL.b, 0.07f + 0.04f * pulse);
+        if (lr.hasCore && !lr.coreDown)
+            billboards.glow(lr.core, lr.sealed(dogfight) ? 40f : 60f, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b, 0.2f + 0.1f * pulse);
+        if (lr.home != null && lr.coreDown)
+            billboards.glow(lr.home.centre, lr.home.radius * (lr.homeOpen(dogfight) ? 3.2f : 2f), MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b,
+                    lr.homeOpen(dogfight) ? 0.2f + 0.1f * pulse : 0.06f);
+    }
+
+    /**
+     * Where to go: dark relays and the core (pinned to the screen edge), the beacon while the core
+     * is down, and healing rings once the hull is hurt (pinned only when it is low).
+     */
+    private void drawLevelMarkers() {
+        LevelRun lr = levelRun;
+        if (lr.complete) return;
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        if (dogfight != null && !dogfight.dead && dogfight.hp < tunables.playerHp) {
+            boolean low = dogfight.hp < tunables.playerHp * 0.5f;
+            for (LevelRun.Ring r : lr.heals) if (!r.taken) drawMarker(r.centre, HEAL, 5f, 9f, low);
+        }
+        for (LevelRun.Ring r : lr.relays) if (!r.taken) drawMarker(r.centre, MENU_ACCENT, 6f, 10f, true);
+        // The core's marker leaves it once it is near and in view: the core and its beam show themselves.
+        if (lr.hasCore && !lr.coreDown && !(lr.core.dst(board.pos) < 900f && inView(lr.core))) {
+            boolean sealed = lr.sealed(dogfight);
+            drawMarker(lr.core, sealed ? HUD_MUTED : MENU_ACCENT, sealed ? 5f : 8f, sealed ? 9f : 13f, true);
+        }
+        homeMarked = false;
+        if (lr.home != null && lr.coreDown) {   // a ringed marker, labelled in the text pass (drawLevelText)
+            boolean open = lr.homeOpen(dogfight);
+            homeBeside = open && inView(lr.home.centre);
+            if (homeBeside) {   // in view the beacon shows itself; only its label, beside its right edge (the rider sits in front of it)
+                homeRight.set(chase.cam.direction).crs(chase.cam.up).nor();
+                chase.cam.project(marker.set(lr.home.centre).mulAdd(homeRight, lr.home.radius + 4f));
+                markX = Math.max(marker.x, w / 2f + 40f);
+                markY = marker.y;
+            } else if (open) {
+                drawMarker(lr.home.centre, MENU_ACCENT, 13f, 17f, true);
+                shapes.setColor(Color.BLACK);
+                shapes.circle(markX, markY, 10f);
+                shapes.setColor(MENU_ACCENT);
+                shapes.circle(markX, markY, 7.5f);
+                shapes.setColor(Color.BLACK);
+                shapes.circle(markX, markY, 3f);
+            } else drawMarker(lr.home.centre, HUD_MUTED, 6f, 9f, true);
+            homeMarkX = markX;
+            homeMarkY = markY;
+            homeMarked = open;
+        }
+        shapes.end();
+    }
+
+    /** True if a world point is in front of the camera and on screen. */
+    private boolean inView(Vector3 p) {
+        if (marker.set(p).sub(chase.cam.position).dot(chase.cam.direction) <= 0) return false;
+        chase.cam.project(marker.set(p));
+        return marker.x >= 0 && marker.y >= 0 && marker.x <= Gdx.graphics.getWidth() && marker.y <= Gdx.graphics.getHeight();
+    }
+
+    /** What the level asks now, in one line under its panel. */
+    private String objective() {
+        LevelRun lr = levelRun;
+        String o;
+        switch (level.relic) {
+            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay to break the seal" : "Destroy the core" + coreLeft(); break;
+            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: destroy the core" + coreLeft(); break;
+            case HEIST:
+                o = !lr.coreDown ? "Destroy the core among the turrets" + coreLeft()
+                        : lr.homeOpen(dogfight) ? "Fly home through the beacon: " + distance(lr.home.centre) : "Shoot down the hunters, then fly home";
+                break;
+            default:
+                o = level.kind == Level.Kind.RACE ? "" : dogfight != null && dogfight.turretCount() > 0 ? "Down every turret"
+                        : dogfight != null && dogfight.balloonCount() > 0 ? "Pop every balloon" : "Shoot down every pursuer";
+                break;
+        }
+        return o;
+    }
+
+    /** ": 64% left" once the core has taken a round, else "". */
+    private String coreLeft() {
+        Dogfight.Target c = dogfight != null ? dogfight.core : null;
+        if (c == null || c.hp >= tunables.coreHp) return "";
+        return ": " + Math.max(1, Math.round(100f * c.hp / tunables.coreHp)) + "% left";
+    }
+
+    /** The level's name, the intro card while it is new, and the result card once it is complete. */
+    /** "640 m" or "1.4 km" from the board. */
+    private String distance(Vector3 p) {
+        float d = p.dst(board.pos);
+        return d < 1000f ? Math.round(d / 10f) * 10 + " m" : String.format(java.util.Locale.ROOT, "%.1f km", d / 1000f);
+    }
+
+    private void drawLevelText(int w, int h, float k, float m, float delta) {
+        LevelRun lr = levelRun;
+        if (homeMarked && !lr.complete) {   // the open beacon's marker says what it is
+            String label = "Home  " + distance(lr.home.centre);
+            if (homeBeside) fonts.draw(batch, fonts.ui, label, homeMarkX + 8f * k, homeMarkY + 7f * k, 16f * k, MENU_ACCENT, Align.left);
+            else {
+                boolean below = homeMarkY > h - 60f * k;   // under a marker pinned to the top edge, else above
+                float ly = below ? homeMarkY - 24f * k : homeMarkY + 28f * k;
+                float lx = MathUtils.clamp(homeMarkX, 60f * k, w - 60f * k);
+                fonts.draw(batch, fonts.ui, label, lx, ly, 16f * k, MENU_ACCENT, Align.center);
+            }
+        }
+        float lw = fonts.draw(batch, fonts.ui, "Level " + level.number + " of " + Level.ALL.length, m, h - m, 15f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, level.name, m + lw + 10f * k, h - m, 15f * k, HUD_TEXT, Align.left);
+        introTime = Math.max(0f, introTime - delta);
+        float cy = h * 0.70f;
+        if (lr.complete) {
+            boolean last = level.number == Level.ALL.length;
+            fonts.draw(batch, fonts.display, last ? "Campaign complete" : "Level complete", w / 2f, cy + 40f * k, 40f * k, HUD_GOOD, Align.center);
+            String time = (level.kind == Level.Kind.RACE ? "Lap " : "Time ") + clock(lr.result)
+                    + (levelPar > 0f ? "     Par " + clock(levelPar) + (lr.result <= levelPar ? ", beaten" : "") : "")
+                    + "     Best " + clock(levelBest[level.number - 1]);
+            fonts.draw(batch, fonts.ui, time, w / 2f, cy - 6f * k, 20f * k, HUD_TEXT, Align.center);
+            fonts.draw(batch, fonts.ui, (last ? "Enter  Campaign" : "Enter  Next: " + Level.ALL[level.number].name)
+                    + "        R  Fly it again        Esc  Menu", w / 2f, cy - 38f * k, 17f * k, HUD_MUTED, Align.center);
+        } else if (introTime > 0f) {
+            float a = MathUtils.clamp(introTime / 1f, 0f, 1f);
+            fonts.draw(batch, fonts.display, level.name, w / 2f, cy + 30f * k, 40f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+            fonts.draw(batch, fonts.ui, level.intro, w / 2f, cy - 14f * k, 19f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+        }
+    }
+
+    // ---- HUD and menu (ui-design: one hero per mode, quiet labels, text outlined over the world) ----
+
+    // Palette: text, muted text, accent (amber), good (green), danger (red); panels are dark glass.
+    private static final Color HUD_TEXT = new Color(0.97f, 0.98f, 1f, 1f), HUD_MUTED = new Color(0.84f, 0.89f, 0.96f, 0.9f),
+            HUD_GOOD = new Color(0.45f, 0.95f, 0.5f, 1f), HUD_BAD = new Color(1f, 0.38f, 0.3f, 1f),
+            HUD_TRACK = new Color(0.05f, 0.08f, 0.13f, 0.5f);
+    private final Color tmpC = new Color();
+    private float hintTime = 9f;   // the controls strip shows for this long after a mode starts
+    private boolean debugHud = Boolean.getBoolean("relicrider.debug");
+
+    /** HUD scale: 1 at 720p, up to 2.5 at 4K (as the menu). */
+    private static float hudScale(int h) { return MathUtils.clamp(h / 720f, 1f, 2.5f); }
+
+    /** A filled rectangle with round corners (between shapes.begin(Filled) and end). */
+    private void roundRect(float x, float y, float w, float h, float r, Color c) {
+        r = Math.min(r * theme.corner, Math.min(w, h) / 2f);
+        if (r < 0.5f) { shapes.setColor(c); shapes.rect(x, y, w, h); return; }
+        shapes.setColor(c);
+        shapes.rect(x + r, y, w - 2 * r, h);
+        shapes.rect(x, y + r, r, h - 2 * r);
+        shapes.rect(x + w - r, y + r, r, h - 2 * r);
+        int seg = Math.max(6, (int) (r * 1.5f));
+        shapes.arc(x + r, y + r, r, 180f, 90f, seg);
+        shapes.arc(x + w - r, y + r, r, 270f, 90f, seg);
+        shapes.arc(x + w - r, y + h - r, r, 0f, 90f, seg);
+        shapes.arc(x + r, y + h - r, r, 90f, 90f, seg);
+    }
+
+    /** A thin rounded bar filled to `fill` (0..1). */
+    private void meter(float x, float y, float w, float h, float fill, Color c) {
+        roundRect(x, y, w, h, h / 2f, HUD_TRACK);
+        if (fill > 0.01f) roundRect(x, y, Math.max(h, w * MathUtils.clamp(fill, 0f, 1f)), h, h / 2f, c);
+    }
+
+    private static String sentence(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private void drawHud(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        float k = hudScale(h), m = 24f * k;
+        hudMatrix.setToOrtho2D(0, 0, w, h);
+        shapes.setProjectionMatrix(hudMatrix);
+        batch.setProjectionMatrix(hudMatrix);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) debugHud = !debugHud;
+        hintTime = Math.max(0f, hintTime - delta);
+        if (statusTime > 0) statusTime -= delta;
+
+        // Bars and chips first (shapes), then every word on top (one text pass).
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        float speedFill = board.speed / Math.max(1f, tunables.maxThrust);
+        float sw = 220f * k, sx0 = w / 2f - sw / 2f, sy0 = m;
+        meter(sx0, sy0, sw, 5f * k, speedFill, input.thrust ? MENU_ACCENT : HUD_MUTED);
+        float panelY = h - m - (level != null ? 28f * k : 0f);   // a level's name sits above its panel
+        if (dogfight != null && showMeters()) {
+            float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
+            float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
+            float bx = m + 52f * k, bw = 150f * k;
+            meter(bx, panelY - 104f * k, bw, 7f * k, hull, hull > 0.35f ? HUD_GOOD : HUD_BAD);
+            meter(bx, panelY - 128f * k, bw, 7f * k, heat, dogfight.gun.overheated() ? HUD_BAD : MENU_ACCENT);
+        }
+        float hintA = MathUtils.clamp(hintTime / 1.5f, 0f, 1f);
+        if (hintA > 0f) keyChips(w, k, hintA, true);
+        if (debugHud) roundRect(w - m - DEBUG_W * k - 8f * k, h - m - debugHeight(k) - 8f * k, DEBUG_W * k + 16f * k,
+                debugHeight(k) + 16f * k, 8f * k, theme.hudDebug);
+        shapes.end();
+
+        batch.begin();
+        fonts.begin(batch);
+        // Speed (always) and altitude: bottom centre, above the speed bar.
+        String spd = String.valueOf(Math.round(board.speed));
+        float numW = fonts.width(fonts.display, spd, 46f * k);
+        fonts.draw(batch, fonts.display, spd, w / 2f + numW / 2f - 26f * k, sy0 + 62f * k, 46f * k, HUD_TEXT, Align.right);
+        fonts.draw(batch, fonts.ui, "m/s", w / 2f + numW / 2f - 20f * k, sy0 + 44f * k, 17f * k, HUD_MUTED, Align.left);
+        // In the ceiling's band (where climbs start to flatten) the label says so, in the accent.
+        boolean thin = tunables.ceiling > 0f && tunables.dogfight && board.altitude > tunables.ceiling - tunables.ceilingBand;
+        fonts.draw(batch, fonts.ui, thin ? "ceiling " + Math.round(tunables.ceiling) + " m" : "alt", sx0 + sw + 16f * k, sy0 + 34f * k,
+                14f * k, thin ? MENU_ACCENT : HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, Math.round(Math.max(0f, board.altitude - FlightModel.GROUND_CLEARANCE)) + " m",
+                sx0 + sw + 16f * k, sy0 + 18f * k, 19f * k, thin ? MENU_ACCENT : HUD_TEXT, Align.left);
+        if (Math.abs(board.slipDeg) >= 3f)
+            fonts.draw(batch, fonts.ui, "slip " + Math.round(Math.abs(board.slipDeg)) + "°", sx0 - 16f * k, sy0 + 18f * k, 17f * k, HUD_MUTED, Align.right);
+
+        if (race != null) drawRacePanel(m, panelY, k);
+        if (dogfight != null) drawDogfightPanel(m, panelY, k);
+        if (levelRun != null) {
+            float oy = panelY - (race != null ? 128f : dogfight != null ? (showMeters() ? 152f : 76f) : 76f) * k;
+            if (!levelRun.complete) {   // what to do (accent), then the rings left (green), each on its own short line
+                String o = objective();
+                if (!o.isEmpty()) { fonts.draw(batch, fonts.ui, o, m, oy, 16f * k, MENU_ACCENT, Align.left); oy -= 22f * k; }
+                if (levelRun.heals.size > 0)
+                    fonts.draw(batch, fonts.ui, "Green rings mend the hull: " + levelRun.healsLeft() + " left", m, oy, 16f * k, HUD_GOOD, Align.left);
+            }
+            drawLevelText(w, h, k, m, delta);
+        }
+
+        // The latest event, top centre, fading out over its last 0.6 s.
+        if (statusTime > 0 && !status.isEmpty()) {
+            float a = MathUtils.clamp(statusTime / 0.6f, 0f, 1f);
+            fonts.draw(batch, fonts.display, sentence(status), w / 2f, h - m - 4f * k, 28f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+        }
+        if (!Gdx.input.isCursorCatched() && shotPath == null && script == null)
+            fonts.draw(batch, fonts.display, "Click to fly", w / 2f, h / 2f - 60f * k, 30f * k, HUD_TEXT, Align.center);
+        if (hintA > 0f) keyChips(w, k, hintA, false);
+        if (debugHud) drawDebugText(w, h, k, m);
+        fonts.end(batch);
+        batch.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Lap clock (the hero), gate and distance, last and best laps: top left. */
+    private void drawRacePanel(float x, float top, float k) {
+        RaceTrack.Gate g = track.gates.get(race.next);
+        int gate = race.next == 0 && race.timing ? track.gates.size : race.next + (race.timing ? 0 : 1);
+        fonts.draw(batch, fonts.ui, "Lap", x, top, 16f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.display, race.timing ? clock(race.lapTime(stepCount * STEP)) : "Ready", x, top - 18f * k, 46f * k, HUD_TEXT, Align.left);
+        float gw = fonts.draw(batch, fonts.ui, "Gate " + gate + "/" + track.gates.size, x, top - 72f * k, 20f * k, HUD_TEXT, Align.left);
+        fonts.draw(batch, fonts.ui, Math.round(g.centre.dst(board.pos)) + " m", x + gw + 12f * k, top - 72f * k, 20f * k, HUD_MUTED, Align.left);
+        String times = "Last " + clock(race.lastLap) + "     Best " + clock(race.bestLap) + (levelPar > 0f ? "     Par " + clock(levelPar) : "");
+        fonts.draw(batch, fonts.ui, race.timing ? times : "Fly through the green gate to start" + (levelPar > 0f ? "     Par " + clock(levelPar) : ""),
+                x, top - 100f * k, 16f * k, HUD_MUTED, Align.left);
+    }
+
+    /** Wave or turret count (the hero), the clock, and the hull and gun meters: top left. */
+    private void drawDogfightPanel(float x, float top, float k) {
+        String hero, sub;
+        Color heroC = HUD_TEXT;
+        boolean whole = level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST);
+        if (dogfight.dead) { hero = "Shot down"; sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
+        else if (levelRun != null && levelRun.complete) {
+            hero = "Complete";
+            heroC = HUD_GOOD;
+            sub = clock(levelRun.result) + "     Best " + clock(levelBest[level.number - 1]);
+        } else if (dogfight.cleared && levelRun != null) {   // the heist: hunters down, the core still to bring home
+            hero = "Hunters down";
+            heroC = HUD_GOOD;
+            sub = clock(levelRun.time);
+        } else if (dogfight.wavesHeld) {
+            hero = "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
+            sub = clock(levelRun != null ? levelRun.time : dogfight.time);
+        } else if (dogfight.cleared) {
+            hero = "Cleared";
+            heroC = HUD_GOOD;
+            sub = clock(dogfight.lastTime) + "     Best " + clock(dogfight.best) + "     R to fly it again";
+        } else if (tunables.pursuit) {
+            hero = "Wave " + dogfight.wave + "/" + tunables.pursuitWaves;
+            sub = dogfight.spawnPending ? "Next wave in " + (int) Math.ceil(dogfight.waveTimer) + " s"
+                    : dogfight.pursuersAlive() + (dogfight.pursuersAlive() == 1 ? " pursuer left" : " pursuers left");
+        } else {
+            boolean balloons = dogfight.turretCount() == 0 && dogfight.balloonCount() > 0;
+            hero = level != null && level.relic == Level.Relic.RELAYS
+                    ? (levelRun.sealed(dogfight) ? "Relays " + levelRun.relaysLit() + "/" + levelRun.relays.size : "Seal broken")
+                    : balloons ? "Balloons " + dogfight.balloonsAlive() + "/" + dogfight.balloonCount()
+                    : "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
+            float best = level != null ? levelBest[level.number - 1] : dogfight.best;
+            sub = clock(levelRun != null ? levelRun.time : dogfight.time) + "     Best " + clock(best);
+        }
+        fonts.draw(batch, fonts.display, hero, x, top, 38f * k, heroC, Align.left);
+        if (tunables.pursuit && !dogfight.dead && !dogfight.cleared && !dogfight.wavesHeld) sub += "     " + clock(levelRun != null ? levelRun.time : dogfight.time);
+        fonts.draw(batch, fonts.ui, sub, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+        if (!showMeters()) return;
+        fonts.draw(batch, fonts.ui, "Hull", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
+        boolean hot = dogfight.gun.overheated();
+        fonts.draw(batch, fonts.ui, "Gun", x, top - 116f * k, 16f * k, hot ? HUD_BAD : HUD_MUTED, Align.left);
+        if (hot) fonts.draw(batch, fonts.ui, "Overheated", x + 214f * k, top - 116f * k, 16f * k, HUD_BAD, Align.left);
+    }
+
+    /** Hull and gun meters show while there is fighting to do (a heist keeps them until the core is home). */
+    private boolean showMeters() {
+        if (dogfight == null || dogfight.dead) return false;
+        if (levelRun != null) return !levelRun.complete;
+        return !dogfight.cleared;
+    }
+
+    /**
+     * The controls, as key caps along the bottom left, for the first seconds of a flight. Called
+     * twice: the caps in the shapes pass, their words in the text pass.
+     */
+    private void keyChips(int w, float k, float alpha, boolean caps) {
+        String[][] keys = dogfight != null
+                ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
+                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"R", race != null || level != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
+        float total = 0f;   // shrink the strip to fit a narrow window
+        for (String[] kv : keys)
+            total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;
+        float y = 24f * k + 84f * k;
+        k *= Math.min(1f, (w - 48f * k) / total);
+        float x = 24f * k, ch = 24f * k, gap = 18f * k;
+        for (String[] kv : keys) {
+            float kw = fonts.width(fonts.ui, kv[0], 15f * k) + 16f * k;
+            if (caps) roundRect(x, y, kw, ch, 5f * k, tmpC.set(theme.hudChip).mul(1f, 1f, 1f, alpha));
+            else {
+                fonts.draw(batch, fonts.ui, kv[0], x + kw / 2f, y + ch - 4f * k, 15f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, alpha), Align.center);
+            }
+            float lw = fonts.width(fonts.ui, kv[1], 16f * k);
+            if (!caps) fonts.draw(batch, fonts.ui, kv[1], x + kw + 7f * k, y + ch - 3f * k, 16f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, alpha), Align.left);
+            x += kw + 7f * k + lw + gap;
+        }
+    }
+
+    private static final float DEBUG_W = 700f, DEBUG_LINE = 15f;
+
+    /** The debug panel's height: three readout lines and the tunables six to a line. */
+    private float debugHeight(float k) {
+        int fields = ClassReflection.getFields(Tunables.class).length;
+        return (3 + (fields + 5) / 6) * DEBUG_LINE * k;
+    }
+
+    /** F3: the flight readout, mouse calibration and every tunable, for playtest notes and screenshots (top right). */
+    private void drawDebugText(int w, int h, float k, float m) {
+        float x = w - m - DEBUG_W * k, y = h - m, size = 13f * k, line = DEBUG_LINE * k;
+        m = x;
+        String flags = (board.onGround ? "  GROUND" : "") + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
+        String[] head = {
+                String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
+                        board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
+                        board.slipDeg, resets, Gdx.graphics.getFramesPerSecond(), flags),
+                String.format("mouse since R: x %.0f  y %.0f  (to the board: x %.0f)    %s  [F8 switch]",
+                        mouseTravel, mouseTravelY, mouseApplied, mouse.mode()),
+                "F5 reload tunables.json    F3 hide this"};
+        for (String l : head) { fonts.draw(batch, fonts.ui, l, m, y, size, HUD_TEXT, Align.left); y -= line; }
+        // libGDX's reflection, not java.lang.reflect, so the browser build can list them too.
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (Field f : ClassReflection.getFields(Tunables.class)) {
+            try {
+                Object v = f.get(tunables);
+                sb.append(f.getName()).append(' ').append(v instanceof Float ? trim((Float) v) : v);
+            } catch (ReflectionException ignored) { }
+            if (++n % 6 == 0) { fonts.draw(batch, fonts.ui, sb, m, y, size * 0.92f, HUD_MUTED, Align.left); y -= line; sb.setLength(0); }
+            else sb.append("   ");
+        }
+        if (sb.length() > 0) fonts.draw(batch, fonts.ui, sb, m, y, size * 0.92f, HUD_MUTED, Align.left);
+    }
+
+    /**
+     * The main menu over the dimmed, paused world: title, one row per choice (name, one line on
+     * what it is), the selected row lit with an accent bar, keys along the bottom.
+     */
+    private void drawMenu() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        menu.layout(w, h);
+        float k = menu.scale, pad = 28f * k, r = 14f * k;
+        hudMatrix.setToOrtho2D(0, 0, w, h);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.setProjectionMatrix(hudMatrix);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(MENU_DIM);
+        shapes.rect(0, 0, w, h);
+        roundRect(menu.panelX, menu.panelY, menu.panelW, menu.panelH, r, MENU_PANEL);
+        float y0 = menu.rowY(menu.selected);
+        roundRect(menu.panelX + 8f * k, y0 + 3f * k, menu.panelW - 16f * k, menu.rowH - 6f * k, 9f * k, MENU_ROW);
+        roundRect(menu.panelX + 8f * k, y0 + 14f * k, 4f * k, menu.rowH - 28f * k, 2f * k, MENU_ACCENT);
+        for (int i = 0; i < menu.items.size; i++) {   // sliders: a track, filled up to the knob
+            MainMenu.Item item = menu.items.get(i);
+            if (!MainMenu.isSlider(item)) continue;
+            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(item, menu.stepOf(item));
+            boolean lit = i == menu.selected;
+            roundRect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th, th / 2f, tmpC.set(MENU_MUTED).mul(0.45f, 0.45f, 0.45f, 1f));
+            roundRect(menu.trackX0, cy - th / 2f, Math.max(th, knob - menu.trackX0), th, th / 2f, lit ? MENU_ACCENT : MENU_MUTED);
+            if (item == MainMenu.Item.SENSITIVITY) {   // a tick at 100%, the tuned feel
+                shapes.setColor(MENU_MUTED);
+                shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
+            }
+            shapes.setColor(lit ? MENU_ACCENT : MENU_TEXT);
+            shapes.circle(knob, cy, 8f * k, 20);
+        }
+        shapes.end();
+
+        batch.setProjectionMatrix(hudMatrix);
+        batch.begin();
+        fonts.begin(batch);
+        fonts.outline(0f);   // on the panel, no outline needed
+        float left = menu.panelX + pad, top = menu.panelY + menu.panelH;
+        int doneCount = 0;
+        for (boolean d : menu.done) if (d) doneCount++;
+        fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : "Relic Rider", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
+        fonts.draw(batch, fonts.ui, menu.levelsPage ? "One new idea per level: gates, a relic, the gun, flak, pursuers, a heist"
+                : inGame ? "Paused" : "Pick a mode", left, top - 72f * k, 17f * k, MENU_MUTED, Align.left);
+        for (int i = 0; i < menu.items.size; i++) {
+            MainMenu.Item item = menu.items.get(i);
+            GameMode md = MainMenu.modeOf(item);
+            int li = menu.levelAt(i);
+            Level lv = li >= 0 ? Level.ALL[li] : null;
+            boolean locked = lv != null && !menu.isUnlocked(li);
+            float ry = menu.rowY(i) + menu.rowH;
+            boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
+            String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
+                    : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
+                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake"
+                    : item == MainMenu.Item.LOOK ? "Look" : "Quit";
+            String blurb = lv != null ? (locked ? "Finish level " + (lv.number - 1) + " to open" : lv.blurb)
+                    : md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to " + (level != null ? level.name : "the " + mode.label.toLowerCase())
+                    : item == MainMenu.Item.CAMPAIGN ? "Nine levels, from the first gates to the heist"
+                    : item == MainMenu.Item.BACK ? "To the main menu"
+                    : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
+                    : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view"
+                    : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD" : "Close the game";
+            Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
+            fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, nameC, Align.left);
+            fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
+            if (slider) fonts.draw(batch, fonts.ui, menu.valueLabel(item), menu.trackX1 + 16f * k,
+                    menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+            if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
+                    menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
+            String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1)
+                    : item == MainMenu.Item.CAMPAIGN ? (menu.playingLevel >= 0 ? "flying now     " : "") + doneCount + "/" + Level.ALL.length + " done"
+                    : lv == null ? ""
+                    : locked ? "locked"
+                    : (li == menu.playingLevel ? "flying now     " : "") + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
+            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k,
+                    lv != null && !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED, Align.right);
+        }
+        String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
+                : MainMenu.isChoice(menu.current()) ? "Left/Right, Enter or click to change     Up/Down to move"
+                : menu.levelsPage ? "Up/Down or 1-9 to choose     Enter or click to fly     Esc back"
+                : "Up/Down or 1-4 to choose     Enter or click to fly";
+        fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
+        fonts.outline(0.55f);
+        fonts.end(batch);
+        batch.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    private static String clock(float s) {
+        if (s < 0) return "\u2014";
+        int m = (int) (s / 60);
+        return String.format("%d:%05.2f", m, s - m * 60);
+    }
+
+    private static String trim(float v) {
+        return v == (int) v ? Integer.toString((int) v) : Float.toString(v);
+    }
+
+    private static void saveFrame(FileHandle out) {
+        int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
+        Pixmap pixmap = Pixmap.createFromFrameBuffer(0, 0, w, h);
+        java.nio.ByteBuffer px = pixmap.getPixels();
+        for (int i = 3; i < px.limit(); i += 4) px.put(i, (byte) 255);
+        PixmapIO.writePNG(out, pixmap, Deflater.DEFAULT_COMPRESSION, true);
+        pixmap.dispose();
+    }
+
+    @Override public void resize(int width, int height) { chase.resize(width, height); }
+
+    @Override public void dispose() {
+        if (wind != null) wind.dispose();
+        modelBatch.dispose();
+        sky.dispose();
+        billboards.dispose();
+        trails.dispose();
+        vignette.dispose();
+        white.dispose();
+        for (Model m : models) m.dispose();
+        for (Model m : worldModels) m.dispose();
+        for (Model m : ringModels) m.dispose();
+        checker.dispose();
+        batch.dispose();
+        if (shapes != null) shapes.dispose();
+        fonts.dispose();
+    }
+}

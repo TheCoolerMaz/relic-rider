@@ -1,4 +1,4 @@
-# Prototype: Sky Surf racer
+# Prototype: Relic Rider racer
 
 Started: 2026-12-06. Builds on the kept flight toy (`prototype-brief.md`). Timebox: tonight.
 

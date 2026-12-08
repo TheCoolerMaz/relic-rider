@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Feed identical, scripted mouse motion to a running Sky Surf window and read what it received.
+"""Feed identical, scripted mouse motion to a running Relic Rider window and read what it received.
 
 Creates a virtual mouse+keyboard through /dev/uinput (writable by the desktop user via an ACL on
 this machine), so the motion goes through the kernel, libinput and the compositor exactly like a
@@ -8,8 +8,8 @@ does a slow and a fast swipe of known counts, presses R again and reads the game
 "mouse readout x=... mode=..." line from a log: the desktop game's stdout, or the web build's local
 server log (the web build GETs __probe?<line> on R/F8).
 
-    python3 scripts/mouse_probe.py --title '^Sky Surf \\(prototype\\)' --log <desktop game log>
-    python3 scripts/mouse_probe.py --title '^Sky Surf' --class chromium --web --log <server log>
+    python3 scripts/mouse_probe.py --title '^Relic Rider \\(prototype\\)' --log <desktop game log>
+    python3 scripts/mouse_probe.py --title '^Relic Rider' --class chromium --web --log <server log>
 
 It takes over the pointer and keyboard focus for ~15 s, and presses Escape at the end.
 """
@@ -43,7 +43,7 @@ class VirtualMouse:
             fcntl.ioctl(self.fd, UI_SET_KEYBIT, key)
         for rel in (REL_X, REL_Y):
             fcntl.ioctl(self.fd, UI_SET_RELBIT, rel)
-        setup = struct.pack("HHHH80sI", 0x03, 0x1234, 0x5678, 1, b"skysurf-probe-mouse", 0)
+        setup = struct.pack("HHHH80sI", 0x03, 0x1234, 0x5678, 1, b"relicrider-probe-mouse", 0)
         fcntl.ioctl(self.fd, UI_DEV_SETUP, setup)
         fcntl.ioctl(self.fd, UI_DEV_CREATE)
         time.sleep(1.0)  # let libinput and the compositor pick the device up

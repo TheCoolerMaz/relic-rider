@@ -1,4 +1,4 @@
-# Sky Surf
+# Relic Rider
 
 Flying-surfboard prototype (libGDX 1.14.2, Java 11, desktop only). Read `prototype-brief.md` first:
 it holds the question under test, the numbers, playtest notes and the keep/kill decision.
@@ -49,7 +49,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   ring's plane within `RING_INNER` 9 m of its centre; edge-on through the bar doesn't count), surges any board
   (player and pursuers) `ringBoost` 50 m/s over 0.3 s, capped at `ringBoostCap` x `maxThrust`
   (`FlightModel.boostThrough`, the same ring once per pass). The view answers with a FOV kick, a
-  halo, a whoosh and a rush of carve streaks (`SkySurfGame.ringBoost`), and the ring flashes, pops
+  halo, a whoosh and a rush of carve streaks (`RelicRiderGame.ringBoost`), and the ring flashes, pops
   and launches its outline in light (`ringPasses`), no shake.
 - Terrain (2026-12-07, globe only): `Terrain` (relief `terrainRelief` 380 m, 0 = smooth sphere) is a
   height grid on the planet mesh's own cube-sphere nodes; `groundRadius` intersects the drawn
@@ -64,7 +64,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   leaning spires, groves, arches (legs + `LINTEL`), stepped towers, mesas, monoliths; `group`
   ties a structure's boxes (`clearAround` removes whole groups), `perch` marks tops a turret may use.
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
-  `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
+  `RaceTest`; the game wires them in `RelicRiderGame`. The racer's own brief is `race-brief.md`.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,
   `Rounds`, pure and tested in `DogfightTest`; phase B built (pursuers: `Pursuer`, a pilot writing
   `BoardInput` from a delayed percept, tested in `PursuerTest`; the menu's Pursuers mode, `pursuit` true).
@@ -73,7 +73,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
   reopens it. The mode it picks is held in memory and applied over `race`/`dogfight` after every
-  F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `sky-surf`), not a tunable.
+  F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
 - Campaign (`levels-brief.md`): nine levels in `Level.ALL` (races, dogfights with two relic levels, pursuers,
   the heist), each adding at most one mechanic; the relic core is a `Dogfight` target (`CORE`, shot down,
   `coreShield` while sealed); `LevelRun` holds healing rings, relay rings, the core's state and
@@ -99,7 +99,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   readout and mode; F8 cycles raw / plain / legacy on desktop, raw / plain on web. Pointer lock is refused
   in the extension-driven Chrome test tab (WrongDocumentError): probe in a normal browser window; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
-  teavm/build.gradle lists `skysurf.Tunables`).
+  teavm/build.gradle lists `relicrider.Tunables`).
 
 - The look (2026-12-07, view only, nothing in the simulation reads it): `WorldShader` (DefaultShader
   with its own GLSL ES 1.00: per-pixel sun from `WorldShader.sunDir`, sky light by local up, procedural ground picked by material id "ground", banded stone by

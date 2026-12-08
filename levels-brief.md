@@ -93,7 +93,7 @@ mode's laps average ~170). Beating it is shown, not required.
 ## Progress
 
 The menu opens on Campaign (Enter, Enter flies the next level). Level 1 is open; completing one
-opens the next. Progress and best times are the player's own (Preferences `sky-surf`:
+opens the next. Progress and best times are the player's own (Preferences `relic-rider`:
 `levelsUnlocked`, `levelDone<i>`, `levelBest<i>`), like the sliders; captures and scripted runs
 open every level and save nothing. The menu's four modes are unchanged and still read the file's
 numbers; a level's numbers (gate count, turrets, waves) last only while it is flown.
