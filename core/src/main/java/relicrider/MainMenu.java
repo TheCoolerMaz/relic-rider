@@ -186,8 +186,8 @@ public final class MainMenu {
     public void layout(int w, int h) {
         scale = MathUtils.clamp(h / 720f, 1f, 2.5f);
         panelW = Math.min(560f * scale, w - 32f);
-        rowH = (levelsPage ? 52f : 62f) * scale;
-        headerH = 104f * scale;
+        rowH = (levelsPage ? 52f : 44f) * scale;   // main page rows are one line
+        headerH = 84f * scale;
         footerH = 54f * scale;
         panelH = headerH + items.size * rowH + footerH;
         if (panelH > h - 32f) {   // a very short window: shrink everything to fit

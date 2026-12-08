@@ -2224,8 +2224,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
     }
 
     /**
-     * The main menu over the dimmed, paused world: title, one row per choice (name, one line on
-     * what it is), the selected row lit with an accent bar, keys along the bottom.
+     * The main menu over the dimmed, paused world: title, one row per choice (a level adds one line
+     * on what it is; nothing else explains itself), the selected row lit with an accent bar, the
+     * keys that aren't obvious along the bottom.
      */
     private void drawMenu() {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
@@ -2266,8 +2267,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
         int doneCount = 0;
         for (boolean d : menu.done) if (d) doneCount++;
         fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : "Relic Rider", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
-        fonts.draw(batch, fonts.ui, menu.levelsPage ? "One new idea per level: gates, a relic, the gun, flak, pursuers, a heist"
-                : inGame ? "Paused" : "Pick a mode", left, top - 72f * k, 17f * k, MENU_MUTED, Align.left);
         for (int i = 0; i < menu.items.size; i++) {
             MainMenu.Item item = menu.items.get(i);
             GameMode md = MainMenu.modeOf(item);
@@ -2281,18 +2280,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity"
                     : item == MainMenu.Item.LOOK ? "Look" : item == MainMenu.Item.VOLUME ? "Volume"
                     : item == MainMenu.Item.MUSIC ? "Music" : item == MainMenu.Item.EFFECTS ? "Effects" : "Quit";
-            String blurb = lv != null ? (locked ? "Finish level " + (lv.number - 1) + " to open" : lv.blurb)
-                    : md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to " + (level != null ? level.name : "the " + mode.label.toLowerCase())
-                    : item == MainMenu.Item.CAMPAIGN ? "Nine levels, from the first gates to the heist"
-                    : item == MainMenu.Item.BACK ? "To the main menu"
-                    : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
-                    : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD"
-                    : item == MainMenu.Item.VOLUME ? "Everything the game plays"
-                    : item == MainMenu.Item.MUSIC ? "The soundtrack"
-                    : item == MainMenu.Item.EFFECTS ? "Wind, guns, blasts and rings" : "Close the game";
+            String blurb = lv != null ? lv.blurb : null;   // only levels say what they are; settings speak for themselves
+            float mid = menu.rowY(i) + menu.rowH / 2f;
             Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
-            fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, nameC, Align.left);
-            fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
+            fonts.draw(batch, fonts.ui, name, left, blurb != null ? ry - 10f * k : mid + 12f * k, 22f * k, nameC, Align.left);
+            if (blurb != null) fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
             if (slider) fonts.draw(batch, fonts.ui, menu.sliderLabel(item), menu.trackX1 + 16f * k,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
@@ -2302,13 +2294,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     : lv == null ? ""
                     : locked ? lv.look.label + "     locked"
                     : (li == menu.playingLevel ? "flying now     " : "") + lv.look.label + "     " + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
-            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k,
+            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, blurb != null ? ry - 13f * k : mid + 9f * k, 15f * k,
                     lv != null && !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED, Align.right);
         }
-        String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
-                : MainMenu.isChoice(menu.current()) ? "Left/Right, Enter or click to change     Up/Down to move"
-                : menu.levelsPage ? "Up/Down or 1-9 to choose     Enter or click to fly     Esc back"
-                : "Up/Down to choose     Enter or click to fly";
+        String keys = MainMenu.isSlider(menu.current()) ? "Left/Right to set"
+                : MainMenu.isChoice(menu.current()) ? "Left/Right to change"
+                : menu.levelsPage ? "1-9 or Enter to fly     Esc back"
+                : "Enter to fly";
         fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);
         fonts.end(batch);
