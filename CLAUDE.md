@@ -102,7 +102,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the
   stream ends in a soft knee above 0.7, never full scale. The menu's Volume, Music and Effects rows
   are the player's own (Preferences `volumeMaster/Music/Effects`, steps 0-10, cubic: `Mix`).
-- Music (2026-12-08): the designer's five tracks in `assets/music` (OGG q4, each gained to -16 LUFS;
+- Music (2026-12-08): the designer's five tracks in `assets/music` (by Nick, made with Suno; credited in `CREDITS.md`, keep it current when assets change) (OGG q4, each gained to -16 LUFS;
   sources were WAVs in ~/Downloads), `musicDb` -8 puts them at -24 LUFS. `Soundtrack` (pure,
   `SoundtrackTest`) picks the track: the boot menu's, else the look's (table in `Soundtrack`), a
   fade out on a change, the next track when one ends, -8 dB while paused; `RelicRiderGame.updateMusic`

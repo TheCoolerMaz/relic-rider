@@ -1,7 +1,8 @@
 # Relic Rider (prototype)
 
 Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kill rules are in
-`prototype-brief.md`.
+`prototype-brief.md`. Music by Nick (TheCoolerMaz), generated with Suno; all credits in
+`CREDITS.md`.
 
 ```
 ./gradlew lwjgl3:run          # play: main menu first; W thrust, mouse roll/pitch, A/D carve, wheel view distance, R reset, Esc menu
