@@ -101,8 +101,14 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   booms, whoosh; pure, measured offline in `WindSynthTest`), played by `WindAudio` (desktop only).
   The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the
   stream ends in a soft knee above 0.7, never full scale. The menu's Volume, Music and Effects rows
-  are the player's own (Preferences `volumeMaster/Music/Effects`, steps 0-10, cubic: `Mix`); nothing
-  plays music yet: a `Music` must take `menu.mix.musicGain()` and follow the sliders.
+  are the player's own (Preferences `volumeMaster/Music/Effects`, steps 0-10, cubic: `Mix`).
+- Music (2026-12-08): the designer's five tracks in `assets/music` (OGG q4, each gained to -16 LUFS;
+  sources were WAVs in ~/Downloads), `musicDb` -8 puts them at -24 LUFS. `Soundtrack` (pure,
+  `SoundtrackTest`) picks the track: the boot menu's, else the look's (table in `Soundtrack`), a
+  fade out on a change, the next track when one ends, -8 dB while paused; `RelicRiderGame.updateMusic`
+  plays it through one libGDX `Music` x `menu.mix.musicGain()`. Web: `teavm/build.gradle` keeps
+  `music/` out of the preload and copies it beside it; `TeaVMLauncher.fetchMusic` downloads a track
+  when first wanted (and the next one ahead); it is heard from the page's first click (autoplay).
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its

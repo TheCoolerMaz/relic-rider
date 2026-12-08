@@ -2,6 +2,11 @@ package relicrider.teavm;
 
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplication;
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplicationConfiguration;
+import com.github.xpenatan.gdx.teavm.backends.web.assetloader.AssetInstance;
+import com.github.xpenatan.gdx.teavm.backends.web.assetloader.AssetLoaderListener;
+import com.github.xpenatan.gdx.teavm.backends.web.assetloader.AssetType;
+import com.github.xpenatan.gdx.teavm.backends.web.assetloader.WebBlob;
+import com.badlogic.gdx.Files;
 import org.teavm.jso.JSBody;
 import org.teavm.jso.browser.Window;
 import org.teavm.jso.dom.events.EventListener;
@@ -9,6 +14,7 @@ import org.teavm.jso.dom.events.MouseEvent;
 import relicrider.MotionAccumulator;
 import relicrider.MouseMotion;
 import relicrider.RelicRiderGame;
+import relicrider.Soundtrack;
 
 /** Browser entry point, compiled to JavaScript by gdx-teavm (see teavm/build.gradle). */
 public class TeaVMLauncher {
@@ -41,7 +47,22 @@ public class TeaVMLauncher {
                 events[0] = 0;
             }
         };
-        new WebApplication(new RelicRiderGame(mouse), config);
+        RelicRiderGame game = new RelicRiderGame(mouse);
+        game.musicFetch = TeaVMLauncher::fetchMusic;
+        new WebApplication(game, config);
+    }
+
+    /**
+     * The music (assets/music, ~15 MB) is left out of the preload (teavm/build.gradle), so the game
+     * starts without waiting for it; a track is downloaded here the first time it is wanted, and
+     * Gdx.files can read it once this calls back.
+     */
+    private static void fetchMusic(String path, Runnable ready) {
+        AssetInstance.getLoaderInstance().loadAsset(path, AssetType.Binary, Files.FileType.Internal,
+                new AssetLoaderListener<WebBlob>() {
+                    @Override public void onSuccess(String url, WebBlob result) { ready.run(); }
+                    @Override public void onFailure(String url) { System.out.println("[RelicRider] music not fetched: " + url); }
+                });
     }
 
     /**

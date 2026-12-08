@@ -4,6 +4,7 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -199,6 +200,15 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private Fonts fonts;
     private final Matrix4 hudMatrix = new Matrix4();
     private WindAudio wind;
+    /** The soundtrack (Soundtrack): which track, its fades; the stream itself is {@link #music}. */
+    private final Soundtrack soundtrack = new Soundtrack();
+    /** How a track's file gets readable: the web launcher replaces this with a background fetch. */
+    public Soundtrack.Fetch musicFetch = Soundtrack.ON_DISK;
+    private boolean musicOn;
+    private Music music;
+    private int musicStarts;
+    private final boolean[] musicFetched = new boolean[Soundtrack.TRACKS.length];
+    private final boolean[] musicFetching = new boolean[Soundtrack.TRACKS.length];
 
     @Override public void create() {
         shotPath = System.getProperty("relicrider.shot");
@@ -270,6 +280,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL) {
                 try { wind = new WindAudio(); } catch (Throwable e) { Gdx.app.error("RelicRider", "no audio: " + e); }
             }
+            musicOn = true;
             // Scripted runs leave the mouse alone; browsers only allow pointer lock after a click.
             if (script == null && !menuOpen && Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL)
                 Gdx.input.setCursorCatched(true);
@@ -873,6 +884,46 @@ public final class RelicRiderGame extends ApplicationAdapter {
         return inGame && !menuOpen && mouse.grabsOnClick() && shotPath == null && script == null && !Gdx.input.isCursorCatched();
     }
 
+    /**
+     * The soundtrack follows where the game is: the boot menu's track behind the demo, the look's
+     * track in a flight, dipped while it is paused behind the menu. A new start (Soundtrack.starts)
+     * drops the old stream at once (it has already faded out) and opens the new track from its top
+     * once its file is readable (the web fetches it in the background first).
+     */
+    private void updateMusic(float delta) {
+        if (!musicOn) return;
+        soundtrack.want(demoing() ? Soundtrack.MENU : Soundtrack.forLook(theme));
+        soundtrack.update(delta, paused());
+        if (musicStarts != soundtrack.starts) {
+            if (music != null) { music.dispose(); music = null; }
+            int t = soundtrack.playing;
+            if (!fetchTrack(t)) return;
+            try {
+                music = Gdx.audio.newMusic(Gdx.files.internal(Soundtrack.TRACKS[t]));
+                music.setOnCompletionListener(m -> soundtrack.ended());
+                music.setVolume(0f);
+                music.play();
+                Gdx.app.log("RelicRider", "music: " + Soundtrack.TRACKS[t]);
+            } catch (Throwable e) {
+                Gdx.app.error("RelicRider", "no music: " + e);
+                musicOn = false;
+                return;
+            }
+            musicStarts = soundtrack.starts;
+            fetchTrack((t + 1) % Soundtrack.TRACKS.length);   // the web has the next one ready when this ends
+        }
+        if (music != null) music.setVolume(menu.mix.musicGain() * Mix.fromDb(tunables.musicDb) * soundtrack.gain());
+    }
+
+    /** True once track t's file is readable; the first call starts fetching it. */
+    private boolean fetchTrack(int t) {
+        if (!musicFetching[t]) {
+            musicFetching[t] = true;
+            musicFetch.fetch(Soundtrack.TRACKS[t], () -> musicFetched[t] = true);
+        }
+        return musicFetched[t];
+    }
+
     /** Desktop: the window lost focus (alt-tab) or was minimised: pause into the menu. */
     @Override public void pause() {
         if (inGame && !menuOpen) openMenu();
@@ -1347,6 +1398,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             wind.synth.windGain = Mix.fromDb(tunables.windDb);
             wind.synth.volume = menu.mix.effectsGain();
         }
+        updateMusic(delta);
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();
         shakeCamera(delta);
@@ -2456,6 +2508,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (zoomUnsaved > 0f) prefs.flush();
         if (wind != null) wind.dispose();
+        if (music != null) music.dispose();
         modelBatch.dispose();
         sky.dispose();
         billboards.dispose();

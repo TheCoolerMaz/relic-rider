@@ -83,6 +83,8 @@ public final class Tunables {
     // Effects) sit on top of this, in Preferences, not here.
     public float windDb = -24f;          // dB on the wind bed: at 0 it ran at -1 LUFS and clipped at cruise,
                                          // 19 dB over the gun; at -24 it sits under the gun and booms
+    public float musicDb = -8f;          // dB on the soundtrack (files at -16 LUFS): -24 LUFS, about the cruise
+                                         // wind (-25) and 5 dB under a dogfight's effects (-19)
 
     // Dogfight phase B (dogfight-brief.md): pursuers, boards flown by the same flight model with
     // player inputs only. On with dogfight and pursuit both true: no balloons or turrets, waves of

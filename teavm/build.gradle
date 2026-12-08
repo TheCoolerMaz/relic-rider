@@ -17,8 +17,16 @@ dependencies {
     implementation "com.github.xpenatan.gdx-teavm:backend-web:$gdxTeaVMVersion"
 }
 
+// Everything in assets/ is downloaded before the game starts, except the music (~15 MB): it is
+// copied into the webapp beside the rest and fetched per track when first played (TeaVMLauncher.fetchMusic).
+def preloadAssets = tasks.register('preloadAssets', Sync) {
+    from rootProject.file('assets')
+    exclude 'music/**'
+    into layout.buildDirectory.dir('preload-assets')
+}
+
 gdxTeaVM {
-    assets.from(rootProject.files('assets'))
+    assets.from(layout.buildDirectory.dir('preload-assets'))   // the plugin doesn't carry the task: see dependsOn below
     // libGDX Json fills Tunables by reflection; the HUD lists its fields the same way.
     reflection.add("relicrider.Tunables")
 
@@ -51,4 +59,16 @@ tasks.register('itchZip', Zip) {
     from layout.buildDirectory.dir('dist/js/release/webapp')
     archiveFileName = 'relic-rider-web.zip'
     destinationDirectory = layout.buildDirectory
+}
+
+// The music the preload leaves out, into every web build's assets folder (see preloadAssets).
+tasks.matching { it.name.startsWith('gdx_teavm_') }.configureEach { it.dependsOn preloadAssets }
+tasks.matching { it.name.startsWith('gdx_teavm_web_js') && it.name.endsWith('_build') }.configureEach { t ->
+    def out = t.name.contains('release') ? 'dist/js/release/webapp/assets/music' : 'dist/js/webapp/assets/music'
+    t.doLast {
+        project.copy {
+            from rootProject.file('assets/music')
+            into layout.buildDirectory.dir(out)
+        }
+    }
 }
