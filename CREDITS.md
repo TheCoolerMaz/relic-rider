@@ -21,3 +21,13 @@ Inter, copyright (c) 2016 The Inter Project Authors (github.com/rsms/inter), und
 ## Sound effects
 
 The wind, gun, booms and whoosh are synthesised in code (`WindSynth`).
+
+## Libraries shipped in the builds
+
+- [libGDX](https://libgdx.com) 1.14.2, Apache License 2.0; the web build also carries its built-in
+  LSans bitmap font (`lsans-15`) and default 3D shaders.
+- [LWJGL 3](https://www.lwjgl.org) (desktop), BSD 3-Clause.
+- [gdx-teavm](https://github.com/xpenatan/gdx-teavm) 1.6.2 (web), Apache License 2.0, including
+  its loading logo (`startup-logo.png`); compiled with [TeaVM](https://teavm.org), Apache License 2.0.
+- [howler.js](https://howlerjs.com) 2.2.4 (web audio), (c) 2013-2020 James Simpson of GoldFire
+  Studios, MIT License.
