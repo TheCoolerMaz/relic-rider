@@ -12,11 +12,11 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
 /**
- * Motion lines: vapour ribbons off both rails of the tail, faint in straight flight and stronger
+ * Motion lines: contrails, vapour ribbons off two points {@link #CONTRAIL_OUT} m out either side of the
+ * tail (wingtip vortices of a board with no wings), faint in straight flight and stronger
  * while a turn bleeds speed (banks, pulls, A/D carves and skids: {@link FlightModel#turnShed}, see
  * {@link #bleed}), and the carving rail drawing its line while A/D holds the board on edge ({@link #railLine}); carve streaks, lines in the air
- * that appear while a turn bleeds speed (the rail ribbons alone barely show: at cruise they pass the chase camera,
- * 7 m back on the same path, within two frames); and wind streaks: short lines fixed in the air around the camera, each stretched
+ * that appear while a turn bleeds speed; and wind streaks: short lines fixed in the air around the camera, each stretched
  * along the board's motion, which fade in from {@link #STREAK_FROM} m/s. They show speed without
  * the camera shaking or the FOV moving any further. Camera-facing strips, blended, depth-tested
  * against the world, writing no depth.
@@ -36,8 +36,18 @@ public final class Trails implements Disposable {
     static final float RING_IN = 0.5f, RING_OUT = 1f, CARVE_OUT = 0.9f, OFF_SCREEN = 1.05f;
 
     private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20(4 * (2 * SAMPLES * 3) + (STREAKS + CARVE) * 6 + 64, false, true, 0);
-    // Rail tips in the board's frame: the corners of the squash tail.
-    private final Vector3[] tips = {new Vector3(-0.17f, 0.03f, Meshes.TAIL_Z), new Vector3(0.17f, 0.03f, Meshes.TAIL_Z)};
+    /**
+     * Contrail sources, m out either side of the tail in the board's frame (designer, 2026-12-07: from halfway
+     * between the rider and the screen's side edge, not a tight ring round the rider). At cruise the
+     * chase camera sees the tail {@link #TAIL_DEPTH} m ahead with an 82 deg FOV (16:9: tan of half the
+     * width 1.55), so the edge is 9 m out there and 4.5 m is halfway; at a standstill (70 deg) it is 0.6
+     * of the way. From the old rail tips (0.17 m) the ribbons ran straight back into the camera and barely
+     * showed; out here they sweep from mid-screen past the sides of the view, and roll with the board.
+     */
+    static final float CONTRAIL_OUT = 4.5f;
+    /** Camera to tail along the view at the default camDistance 7: the tail is 1.2 m behind the board's middle. */
+    static final float TAIL_DEPTH = 7f - Meshes.TAIL_Z;
+    private final Vector3[] tips = {new Vector3(-CONTRAIL_OUT, 0.03f, Meshes.TAIL_Z), new Vector3(CONTRAIL_OUT, 0.03f, Meshes.TAIL_Z)};
     private final float[][] px = new float[2][SAMPLES * 3];
     private final float[] age = new float[SAMPLES];
     private final float[][] strength = new float[2][SAMPLES];   // per rail: the carving rail draws its line
@@ -129,8 +139,8 @@ public final class Trails implements Disposable {
                 int s0 = (head - i + SAMPLES) % SAMPLES, s1 = (head - i - 1 + SAMPLES) % SAMPLES;
                 a.set(px[k][s0 * 3], px[k][s0 * 3 + 1], px[k][s0 * 3 + 2]);
                 b.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]);
-                // The trail runs back along the path the camera follows: it fades out before it
-                // reaches the camera, so it shows where the path bends away, as on a carve.
+                // The trail runs back past the camera's sides, from mid-screen out past the edges;
+                // it fades out before it gets close, so a roll swinging it at the lens never smears.
                 float a0 = alpha(k, s0) * nearFade(cam, a), a1 = alpha(k, s1) * nearFade(cam, b);
                 if (a0 <= 0.003f && a1 <= 0.003f) continue;
                 strip(cam, a, b, width(s0), width(s1), a0, a1, trailColor[0], trailColor[1], trailColor[2]);
@@ -145,7 +155,8 @@ public final class Trails implements Disposable {
     }
 
     private static float nearFade(Camera cam, Vector3 p) {
-        return MathUtils.clamp((p.dst(cam.position) - 5f) / 6f, 0f, 1f);
+        // Contrail points pass >= ~4.5 m from the camera (CONTRAIL_OUT); only a roll swinging one in closer fades.
+        return MathUtils.clamp((p.dst(cam.position) - 2.5f) / 2.5f, 0f, 1f);
     }
 
     private float alpha(int k, int s) {

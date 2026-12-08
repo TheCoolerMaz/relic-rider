@@ -56,4 +56,13 @@ public class TrailsTest {
         assertEquals("behind the eye is never on screen", Float.POSITIVE_INFINITY,
                 Trails.screenRadius(eye, dir, up, right, tanH, tanV, new Vector3(eye).mulAdd(dir, -5f)), 0f);
     }
+
+    /** Contrails start halfway between the rider and the screen's side edge at cruise, not round the rider (designer, 2026-12-07). */
+    @Test public void contrailsStartHalfwayToTheSideEdge() {
+        float tanH = (float) Math.tan(Math.toRadians(82) / 2) * 16f / 9f;   // cruise FOV, 16:9
+        float share = Trails.CONTRAIL_OUT / (Trails.TAIL_DEPTH * tanH);
+        assertTrue("at cruise ~halfway out, got " + share, share > 0.45f && share < 0.55f);
+        float rest = Trails.CONTRAIL_OUT / (Trails.TAIL_DEPTH * (float) Math.tan(Math.toRadians(70) / 2) * 16f / 9f);
+        assertTrue("still on screen at a standstill's 70 deg, got " + rest, rest < 0.7f);
+    }
 }
