@@ -57,12 +57,24 @@ public class TrailsTest {
                 Trails.screenRadius(eye, dir, up, right, tanH, tanV, new Vector3(eye).mulAdd(dir, -5f)), 0f);
     }
 
-    /** Contrails start halfway between the rider and the screen's side edge at cruise, not round the rider (designer, 2026-12-07). */
-    @Test public void contrailsStartHalfwayToTheSideEdge() {
-        float tanH = (float) Math.tan(Math.toRadians(82) / 2) * 16f / 9f;   // cruise FOV, 16:9
-        float share = Trails.CONTRAIL_OUT / (Trails.TAIL_DEPTH * tanH);
-        assertTrue("at cruise ~halfway out, got " + share, share > 0.45f && share < 0.55f);
-        float rest = Trails.CONTRAIL_OUT / (Trails.TAIL_DEPTH * (float) Math.tan(Math.toRadians(70) / 2) * 16f / 9f);
-        assertTrue("still on screen at a standstill's 70 deg, got " + rest, rest < 0.7f);
+    /** Contrails leave the board translucent and hang on long enough to see the path after banking all the way round (designer, 2026-12-07). */
+    @Test public void contrailsShowThePathFlownAfterAFullCircle() {
+        float v = Trails.vapour(320f, 19f);   // a held A/D carve at cruise
+        float peak = Trails.PEAK * v;
+        assertEquals("translucent off the board", Trails.FADE_IN_FROM * peak, Trails.pathAlpha(v, 0f), 1e-5f);
+        assertEquals("full ~100 m back", peak, Trails.pathAlpha(v, Trails.FADE_IN), 1e-5f);
+        assertEquals("half a circle back (4 s at 45 deg/s): still full", peak, Trails.pathAlpha(v, 4f), 1e-5f);
+        assertTrue("a full circle back (8 s): still clear", Trails.pathAlpha(v, 8f) > 0.5f * peak);
+        assertEquals("gone by LIFE", 0f, Trails.pathAlpha(v, Trails.LIFE), 1e-6f);
+        assertTrue("straight flight still leaves a visible line", Trails.pathAlpha(Trails.vapour(320f, 0f), 2f) > 0.2f);
+    }
+
+    @Test public void contrailsStayVisibleFarOff() {
+        float pixel = 2f * (float) Math.tan(Math.toRadians(41)) / 720f;   // rad per pixel at 720p, 82 deg FOV
+        float far = 320f * 4f;   // half a circle back at cruise, at most this far
+        assertTrue("at least ~1.5 px wide at 1.3 km", 2f * Trails.pathWidth(4f, far) / far / pixel > 1.5f);
+        assertEquals("thin at the board", Trails.WIDTH_0, Trails.pathWidth(0f, 7f), 0.02f);
+        assertTrue("spreads as it ages", Trails.pathWidth(8f, 50f) > 1f);
+        assertTrue("one sample per STEP covers LIFE", Trails.SAMPLES * Trails.STEP > Trails.LIFE);
     }
 }

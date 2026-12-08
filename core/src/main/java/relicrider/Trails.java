@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.glutils.ImmediateModeRenderer20;
+import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.RandomXS128;
@@ -12,20 +13,34 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
 /**
- * Motion lines: contrails, vapour ribbons off two points {@link #CONTRAIL_OUT} m out either side of the
- * tail (wingtip vortices of a board with no wings), faint in straight flight and stronger
+ * Motion lines: contrails, vapour ribbons off both rails of the tail that hang in the air for {@link #LIFE} s,
+ * translucent where they leave the board and widening as they age, so a bank around shows the path
+ * flown (see {@link #pathAlpha}); faint in straight flight and stronger
  * while a turn bleeds speed (banks, pulls, A/D carves and skids: {@link FlightModel#turnShed}, see
  * {@link #bleed}), and the carving rail drawing its line while A/D holds the board on edge ({@link #railLine}); carve streaks, lines in the air
- * that appear while a turn bleeds speed; and wind streaks: short lines fixed in the air around the camera, each stretched
+ * that appear while a turn bleeds speed (the rail ribbons alone barely show: at cruise they pass the chase camera,
+ * 7 m back on the same path, within two frames); and wind streaks: short lines fixed in the air around the camera, each stretched
  * along the board's motion, which fade in from {@link #STREAK_FROM} m/s. They show speed without
  * the camera shaking or the FOV moving any further. Camera-facing strips, blended, depth-tested
  * against the world, writing no depth.
  */
 public final class Trails implements Disposable {
-    static final int SAMPLES = 128;   // one per frame: LIFE s of trail up to ~150 fps
-    static final float LIFE = 0.85f;
-    /** Vapour: a faint base in straight flight; the shed's share fills in from SHED_FROM to SHED_FULL m/s^2. */
-    static final float VAPOUR_BASE = 0.15f, SHED_FROM = 4f, SHED_FULL = 80f;
+    /**
+     * Contrail life, s: a full circle at the A/D carve's 45 deg/s takes 8 s, so the start of the circle
+     * still shows when you come round to it (3.2 km of trail at the 320 m/s cruise); gone over the last FADE_OUT s.
+     */
+    static final float LIFE = 10f, FADE_OUT = 3f;
+    /** A point kept every STEP s (8 m apart at cruise); the newest follows the rails every frame. */
+    static final float STEP = 1f / 40f;
+    static final int SAMPLES = (int) (LIFE / STEP) + 16;
+    /** Leaving the board at FADE_IN_FROM of its strength, full by FADE_IN s (~100 m back at cruise). */
+    static final float FADE_IN_FROM = 0.5f, FADE_IN = 0.35f, PEAK = 0.6f;
+    /** Half-width: WIDTH_0 m at the board, spreading by WIDTH_SPREAD m by LIFE; never under MIN_ANGLE rad, ~2 px at 720p. */
+    static final float WIDTH_0 = 0.08f, WIDTH_SPREAD = 1.2f, MIN_ANGLE = 0.002f;
+    /** Cut NEAR_FROM m in front of the camera, full NEAR_FROM + NEAR_FADE m out: the tail sits ~6 m ahead of it at camDistance 7. */
+    static final float NEAR_FROM = 2.5f, NEAR_FADE = 3f;
+    /** Vapour: a base in straight flight (the path flown stays visible); the shed's share fills in from SHED_FROM to SHED_FULL m/s^2. */
+    static final float VAPOUR_BASE = 0.4f, SHED_FROM = 4f, SHED_FULL = 80f;
     static final float STREAK_FROM = 110f, STREAK_FULL = 280f;
     private static final int STREAKS = 70, CARVE = 50;
     /**
@@ -36,22 +51,13 @@ public final class Trails implements Disposable {
     static final float RING_IN = 0.5f, RING_OUT = 1f, CARVE_OUT = 0.9f, OFF_SCREEN = 1.05f;
 
     private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20(4 * (2 * SAMPLES * 3) + (STREAKS + CARVE) * 6 + 64, false, true, 0);
-    /**
-     * Contrail sources, m out either side of the tail in the board's frame (designer, 2026-12-07: from halfway
-     * between the rider and the screen's side edge, not a tight ring round the rider). At cruise the
-     * chase camera sees the tail {@link #TAIL_DEPTH} m ahead with an 82 deg FOV (16:9: tan of half the
-     * width 1.55), so the edge is 9 m out there and 4.5 m is halfway; at a standstill (70 deg) it is 0.6
-     * of the way. From the old rail tips (0.17 m) the ribbons ran straight back into the camera and barely
-     * showed; out here they sweep from mid-screen past the sides of the view, and roll with the board.
-     */
-    static final float CONTRAIL_OUT = 4.5f;
-    /** Camera to tail along the view at the default camDistance 7: the tail is 1.2 m behind the board's middle. */
-    static final float TAIL_DEPTH = 7f - Meshes.TAIL_Z;
-    private final Vector3[] tips = {new Vector3(-CONTRAIL_OUT, 0.03f, Meshes.TAIL_Z), new Vector3(CONTRAIL_OUT, 0.03f, Meshes.TAIL_Z)};
+    // Rail tips in the board's frame: the corners of the squash tail.
+    private final Vector3[] tips = {new Vector3(-0.17f, 0.03f, Meshes.TAIL_Z), new Vector3(0.17f, 0.03f, Meshes.TAIL_Z)};
     private final float[][] px = new float[2][SAMPLES * 3];
     private final float[] age = new float[SAMPLES];
     private final float[][] strength = new float[2][SAMPLES];   // per rail: the carving rail draws its line
     private int head, count;
+    private float sinceStep;
     private float shed;   // turnShed, smoothed: one step's value is noisy
     private float carveK; // bleed(speed, shed) as last recorded, or the boost burst
     private float burst;  // 1 at a ring boost, gone in BURST s
@@ -71,7 +77,7 @@ public final class Trails implements Disposable {
     }
 
     public void clear() {
-        count = 0; shed = 0; burst = 0;
+        count = 0; shed = 0; burst = 0; sinceStep = 0;
         for (Vector3 s : streak) s.x = Float.NaN;
         for (Vector3 s : carve) s.x = Float.NaN;
     }
@@ -110,8 +116,13 @@ public final class Trails implements Disposable {
         shed += (turnShed - shed) * (1f - (float) Math.exp(-12f * dt));
         for (int i = 0; i < count; i++) age[(head - i + SAMPLES) % SAMPLES] += dt;
         while (count > 0 && age[(head - count + 1 + SAMPLES) % SAMPLES] > LIFE) count--;
-        head = (head + 1) % SAMPLES;
-        count = Math.min(SAMPLES, count + 1);
+        // The newest point rides the rails; every STEP s it is left in the air and a new one starts.
+        sinceStep += dt;
+        if (count == 0 || sinceStep >= STEP) {
+            sinceStep = count == 0 ? 0f : sinceStep % STEP;
+            head = (head + 1) % SAMPLES;
+            count = Math.min(SAMPLES, count + 1);
+        }
         age[head] = 0f;
         float v = vapour(speed, shed);
         strength[0][head] = railLine(speed, -edgeShare, v);   // tips[0] is the left rail
@@ -139,11 +150,19 @@ public final class Trails implements Disposable {
                 int s0 = (head - i + SAMPLES) % SAMPLES, s1 = (head - i - 1 + SAMPLES) % SAMPLES;
                 a.set(px[k][s0 * 3], px[k][s0 * 3 + 1], px[k][s0 * 3 + 2]);
                 b.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]);
-                // The trail runs back past the camera's sides, from mid-screen out past the edges;
-                // it fades out before it gets close, so a roll swinging it at the lens never smears.
-                float a0 = alpha(k, s0) * nearFade(cam, a), a1 = alpha(k, s1) * nearFade(cam, b);
+                // The trail runs from the board back along the path the camera follows: translucent off
+                // the board (pathAlpha), it fades out only in the last metres before the lens.
+                // A segment reaching past the lens (the newest one, 8 m long at cruise, from a camera
+                // 6 m back) is cut NEAR_FROM m in front of it: past the lens it smeared into a wedge.
+                float g0 = age[s0], g1 = age[s1];
+                float d0 = tmp.set(a).sub(cam.position).dot(cam.direction), d1 = tmp.set(b).sub(cam.position).dot(cam.direction);
+                if (d0 < NEAR_FROM && d1 < NEAR_FROM) continue;
+                if (d1 < NEAR_FROM) { float f = (d0 - NEAR_FROM) / (d0 - d1); b.set(a).lerp(tmp.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]), f); g1 = MathUtils.lerp(g0, g1, f); }
+                else if (d0 < NEAR_FROM) { float f = (d1 - NEAR_FROM) / (d1 - d0); a.set(b).lerp(tmp.set(px[k][s0 * 3], px[k][s0 * 3 + 1], px[k][s0 * 3 + 2]), f); g0 = MathUtils.lerp(g1, g0, f); }
+                float a0 = pathAlpha(strength[k][s0], g0) * nearFade(cam, a), a1 = pathAlpha(strength[k][s1], g1) * nearFade(cam, b);
                 if (a0 <= 0.003f && a1 <= 0.003f) continue;
-                strip(cam, a, b, width(s0), width(s1), a0, a1, trailColor[0], trailColor[1], trailColor[2]);
+                strip(cam, a, b, pathWidth(g0, a.dst(cam.position)), pathWidth(g1, b.dst(cam.position)), a0, a1,
+                        trailColor[0], trailColor[1], trailColor[2]);
             }
         }
         streaks(cam, vel, speed);
@@ -155,17 +174,19 @@ public final class Trails implements Disposable {
     }
 
     private static float nearFade(Camera cam, Vector3 p) {
-        // Contrail points pass >= ~4.5 m from the camera (CONTRAIL_OUT); only a roll swinging one in closer fades.
-        return MathUtils.clamp((p.dst(cam.position) - 2.5f) / 2.5f, 0f, 1f);
+        return MathUtils.clamp((p.dst(cam.position) - NEAR_FROM) / NEAR_FADE, 0f, 1f);
     }
 
-    private float alpha(int k, int s) {
-        float t = 1f - age[s] / LIFE;
-        return 0.5f * strength[k][s] * t * t;
+    /** A contrail point's opacity at `age` s, laid down at vapour `strength`: faint off the board, full by FADE_IN, gone by LIFE. */
+    static float pathAlpha(float strength, float age) {
+        float in = MathUtils.lerp(FADE_IN_FROM, 1f, Interpolation.smooth.apply(MathUtils.clamp(age / FADE_IN, 0f, 1f)));
+        float out = 1f - Interpolation.smooth.apply(MathUtils.clamp((age - (LIFE - FADE_OUT)) / FADE_OUT, 0f, 1f));
+        return PEAK * strength * in * out;
     }
 
-    private float width(int s) {
-        return 0.05f + 0.12f * age[s] / LIFE;
+    /** Half-width, m, of a contrail point `age` s old seen from `dist` m: it spreads as it ages and stays ~2 px wide far off. */
+    static float pathWidth(float age, float dist) {
+        return Math.max(WIDTH_0 + WIDTH_SPREAD * (float) Math.sqrt(MathUtils.clamp(age / LIFE, 0f, 1f)), dist * MIN_ANGLE);
     }
 
     private void streaks(PerspectiveCamera cam, Vector3 vel, float speed) {
