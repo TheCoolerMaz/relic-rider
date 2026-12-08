@@ -86,6 +86,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
   player's own); `-Plook=ember` in captures. Day must stay unchanged: diff a Day capture against an
   earlier one after touching the shaders (wind streaks differ run to run, nothing else should).
+  Specced, not built: Relic, Bronze, Eclipse for the jam theme "ancient technology" (`looks-brief.md`).
 
 ## Skill routing
 
