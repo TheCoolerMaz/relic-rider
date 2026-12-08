@@ -93,6 +93,19 @@ public final class Theme {
     float[][] stones;
     float[] deck, accent, suit, skin, ringDiffuse, ringGlow;
 
+    /**
+     * Rings and gates ({@link RingShape}): sides of the outline (0 a circle, 4 a square, 6 a
+     * hexagon), the first side's outward normal in degrees (-90 = flat at the bottom), flat faces
+     * round the bar (0 = round). How they move: a clockwork step of one side every `ringTick` s,
+     * the glow breathing over `ringPulse` s by `ringPulseDepth`, a smoulder `ringFlicker` (0..1);
+     * 0 = still. `ringSpark` colours the burst when you fly through one.
+     */
+    int ringSides = 0, ringTube = 0;
+    float ringTwist = -90f, ringTick = 0f, ringPulse = 0f, ringPulseDepth = 0f, ringFlicker = 0f;
+    float[] ringSpark = c(1f, 0.72f, 0.3f);
+
+    public RingShape ringShape() { return new RingShape(ringSides, ringTwist, ringTube); }
+
     // HUD and menu.
     final Color hudText, hudMuted, hudGood, hudBad, hudTrack, hudAccent, hudChip, hudDebug,
             menuDim, menuPanel, menuRow, menuText, menuMuted;
@@ -189,6 +202,8 @@ public final class Theme {
         t.stones = new float[][]{c(0.20f, 0.19f, 0.19f), c(0.16f, 0.15f, 0.16f), c(0.25f, 0.15f, 0.13f), c(0.27f, 0.25f, 0.24f)};
         t.deck = c(0.30f, 0.30f, 0.32f); t.accent = c(1f, 0.36f, 0.10f); t.suit = c(0.12f, 0.12f, 0.13f); t.skin = c(0.70f, 0.52f, 0.42f);
         t.ringDiffuse = c(0.25f, 0.85f, 1f); t.ringGlow = c(0.10f, 0.55f, 0.75f);
+        // Basalt-column hexagons, point up, faceted, smouldering.
+        t.ringSides = 6; t.ringTwist = 0f; t.ringTube = 6; t.ringFlicker = 0.45f; t.ringSpark = c(0.45f, 0.95f, 1f);
         t.corner = 0.15f;
         return t.night(c(0.08f, 0.04f, 0.05f), c(0.01f, 0.008f, 0.015f), c(0.03f, 0.015f, 0.015f), c(0.10f, 0.08f, 0.12f),
                 c(0.18f, 0.07f, 0.03f), c(0.03f, 0.02f, 0.02f), c(0.12f, 0.06f, 0.05f), 0.6f);
@@ -232,6 +247,8 @@ public final class Theme {
         t.stones = new float[][]{c(0.16f, 0.18f, 0.18f), c(0.13f, 0.15f, 0.16f), c(0.20f, 0.20f, 0.18f), c(0.11f, 0.13f, 0.13f)};
         t.deck = c(0.75f, 0.80f, 0.80f); t.accent = c(0.25f, 0.95f, 0.88f); t.suit = c(0.08f, 0.10f, 0.12f); t.skin = c(0.70f, 0.56f, 0.48f);
         t.ringDiffuse = c(0.14f, 0.17f, 0.17f); t.ringGlow = c(0.15f, 0.75f, 0.70f);
+        // Square stone frames like the obelisks, their glow pulsing with the glyph bands.
+        t.ringSides = 4; t.ringTube = 4; t.ringPulse = 3f; t.ringPulseDepth = 0.7f; t.ringSpark = c(0.3f, 1f, 0.92f);
         t.corner = 0.3f;
         // Its "sun" is the moon: past moonset, darker still, more stars.
         return t.night(c(0.02f, 0.05f, 0.07f), c(0.004f, 0.01f, 0.02f), c(0.01f, 0.02f, 0.03f), c(0.05f, 0.09f, 0.11f),
@@ -268,6 +285,8 @@ public final class Theme {
         t.stones = new float[][]{c(0.45f, 0.30f, 0.15f), c(0.40f, 0.26f, 0.13f), c(0.50f, 0.34f, 0.18f), c(0.36f, 0.24f, 0.14f)};
         t.deck = c(0.20f, 0.14f, 0.10f); t.accent = c(0.95f, 0.72f, 0.35f); t.suit = c(0.12f, 0.10f, 0.08f); t.skin = c(0.78f, 0.58f, 0.45f);
         t.ringDiffuse = c(0.95f, 0.70f, 0.30f); t.ringGlow = c(0f, 0f, 0f);
+        // Brass hex nuts, flat-faced, ticking round a side at a time like clockwork.
+        t.ringSides = 6; t.ringTube = 4; t.ringTick = 1.5f; t.ringSpark = c(1f, 0.82f, 0.45f);
         t.corner = 0.4f;
         // Smog hides the stars; the forge glow keeps the haze warm.
         return t.night(c(0.14f, 0.08f, 0.04f), c(0.02f, 0.015f, 0.01f), c(0.06f, 0.04f, 0.02f), c(0.16f, 0.12f, 0.09f),
@@ -302,6 +321,8 @@ public final class Theme {
         t.stones = new float[][]{c(0.05f, 0.04f, 0.06f), c(0.07f, 0.06f, 0.08f), c(0.04f, 0.04f, 0.05f), c(0.09f, 0.07f, 0.10f)};
         t.deck = c(0.95f, 0.92f, 0.85f); t.accent = c(1f, 0.78f, 0.35f); t.suit = c(0.10f, 0.08f, 0.14f); t.skin = c(0.78f, 0.60f, 0.50f);
         t.ringDiffuse = c(1f, 0.80f, 0.40f); t.ringGlow = c(0.35f, 0.25f, 0.08f);
+        // Circles like the eclipse itself, in cut gold, breathing slowly.
+        t.ringTube = 8; t.ringPulse = 6f; t.ringPulseDepth = 0.6f; t.ringSpark = c(1f, 0.85f, 0.5f);
         t.corner = 0f;
         // The sand stays faintly lit, so the black monoliths still stand out against it.
         return t.night(c(0.06f, 0.03f, 0.09f), c(0.008f, 0.004f, 0.02f), c(0.04f, 0.03f, 0.05f), c(0.14f, 0.11f, 0.20f),

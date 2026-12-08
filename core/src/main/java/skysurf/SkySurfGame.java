@@ -113,6 +113,22 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final Array<Vector3> sceneryCentres = new Array<>();
     private final com.badlogic.gdx.utils.FloatArray sceneryReach = new com.badlogic.gdx.utils.FloatArray();
     private float builtRadius = -1f, builtRelief = -1f;
+    // Rings and gates in the look's shape (RingShape), rebuilt when the look changes.
+    private final Array<Model> ringModels = new Array<>();
+    private final Array<ModelInstance> ringInsts = new Array<>();
+    private final Array<Vector3> ringCentres = new Array<>();
+    /** Seconds since each ring / gate was flown through (large: long ago), for its flash and pop. */
+    private float[] ringAge = new float[0], gateAge = new float[0];
+    /** 0..1 per ring: lit while the board is lined up to fly through it within LOCK_AHEAD s. */
+    private float[] ringLock = new float[0];
+    private static final float LOCK_AHEAD = 0.4f, LOCK_RATE = 10f;
+    private RingShape ringShape;
+    /** Scenery ring bar width (the opening is inscribed in the boost's 9 m circle in every shape), and the gates' bar. */
+    private static final float RING_BAR = SkyWorld.RING_OUTER - SkyWorld.RING_INNER, GATE_BAR = 1.5f;
+    /** A ring's flash and pop after a pass: how long, how much bigger at the peak. */
+    private static final float RING_FLASH = 0.6f, RING_POP = 0.18f;
+    private final Vector3 ahead = new Vector3(), rax = new Vector3(), ray = new Vector3(), raz = new Vector3();
+    private int gatePassed = -1, ringPassed = -1;   // the gate / ring the sim just counted, for the view's burst
     private String builtRace = "";
 
     // Race mode (race-brief.md)
@@ -380,30 +396,6 @@ public final class SkySurfGame extends ApplicationAdapter {
             sceneryReach.add(4000f + 4f * p.height);   // a 450 m monolith shows from 5.8 km
         }
 
-        // Rings: tori with the same inner and outer edge as the old flat annuli, glowing a little.
-        mb.begin();
-        MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
-                new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
-        Meshes.torus(rp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
-        Model ring = mb.end();
-        worldModels.add(ring);
-        // Race gates: big upright rings facing along the track, coloured by state each frame.
-        gateInsts.clear();
-        if (track != null) {
-            mb.begin();
-            MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
-                    new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
-            float r = tunables.raceGateRadius;
-            Meshes.torus(gp, r - 0.75f, 0.75f, 48, 8);   // inner edge r - 1.5 m, as the flat gate had
-            Model gateModel = mb.end();
-            worldModels.add(gateModel);
-            Vector3 x = new Vector3();
-            for (RaceTrack.Gate g : track.gates) {
-                ModelInstance inst = new ModelInstance(gateModel);
-                Basis.set(inst.transform, x.set(g.up).crs(g.forward).nor(), g.up, g.forward, g.centre);
-                gateInsts.add(inst);
-            }
-        }
         targetInsts.clear();
         barrelInsts.clear();
         particles.clear();
@@ -413,13 +405,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             targetInsts.add(inst);
             barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
         }
-        if (track == null) for (Matrix4 m : world.rings) {   // scenery rings only in free flight
-            ModelInstance inst = new ModelInstance(ring);
-            inst.transform.set(m);
-            scenery.add(inst);
-            sceneryCentres.add(m.getTranslation(new Vector3()));
-            sceneryReach.add(4000f);
-        }
+        buildRings();
 
         // The globe's horizon hides the far side, so the view can reach much further than the
         // flat world's fogged 1.6 km.
@@ -461,7 +447,131 @@ public final class SkySurfGame extends ApplicationAdapter {
         for (int i = 0; i < 4; i++) ((ColorAttribute) ms.get(i).get(ColorAttribute.Diffuse)).color.set(cs[i][0], cs[i][1], cs[i][2], 1f);
     }
 
-    /** Pillars get a stone from the theme's palette each (a fixed pick per pillar), rings its ring colour. */
+    /**
+     * Scenery rings (free flight and dogfights; races have gates instead) and race gates, in the
+     * look's shape. Every gate is drawn inside its pass radius (the race counts a pass within
+     * raceGateRadius of the centre), so wherever you fly through what you see, it counts.
+     */
+    private void buildRings() {
+        for (Model m : ringModels) m.dispose();
+        ringModels.clear();
+        ringInsts.clear();
+        ringCentres.clear();
+        gateInsts.clear();
+        ringShape = theme.ringShape();
+        ModelBuilder mb = new ModelBuilder();
+        long pn = Usage.Position | Usage.Normal;
+        if (track == null) {
+            mb.begin();
+            MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
+                    new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+            Meshes.ring(rp, ringShape, ringOpening() + RING_BAR / 2f, RING_BAR / 2f, 40, 10);
+            Model ring = mb.end();
+            ringModels.add(ring);
+            for (Matrix4 m : world.rings) {
+                ModelInstance inst = new ModelInstance(ring);
+                inst.transform.set(m);
+                ringInsts.add(inst);
+                ringCentres.add(m.getTranslation(new Vector3()));
+            }
+        } else {   // race gates: big upright rings facing the camera, coloured by state each frame
+            mb.begin();
+            MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
+                    new Material("gate", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+            float open = ringShape.openingWithin(tunables.raceGateRadius, GATE_BAR);
+            Meshes.ring(gp, ringShape, open + GATE_BAR / 2f, GATE_BAR / 2f, 48, 8);
+            Model gateModel = mb.end();
+            ringModels.add(gateModel);
+            for (int i = 0; i < track.gates.size; i++) gateInsts.add(new ModelInstance(gateModel));
+        }
+        ringAge = new float[ringInsts.size];
+        gateAge = new float[gateInsts.size];
+        java.util.Arrays.fill(ringAge, 99f);
+        ringLock = new float[ringInsts.size];
+        java.util.Arrays.fill(gateAge, 99f);
+        for (ModelInstance inst : ringInsts)
+            inst.materials.get(0).set(ColorAttribute.createDiffuse(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f));
+    }
+
+    /** The clockwork turn of every ring and gate now, degrees. */
+    private float ringTurn() { return ringShape.tickTurn(viewTime, theme.ringTick); }
+
+    /** A pass's pop: up within 0.05 s, eased back to exactly 1 by RING_FLASH. */
+    private static float ringPop(float age) {
+        if (age >= RING_FLASH) return 1f;
+        float f = 1f - age / RING_FLASH;
+        return 1f + RING_POP * Math.min(1f, age / 0.05f) * f * f;
+    }
+
+    private static float ringFlash(float age) {
+        if (age >= RING_FLASH) return 0f;
+        float f = 1f - age / RING_FLASH;
+        return 1.2f * f * f;
+    }
+
+    /** Pose, pop and glow of the scenery rings near the board, added to `visible`. */
+    private void drawRings(float delta, float cull) {
+        float turn = ringTurn(), t = viewTime;
+        float pulse = theme.ringPulse > 0f ? 1f + theme.ringPulseDepth * MathUtils.sin(MathUtils.PI2 * t / theme.ringPulse) : 1f;
+        float[] gl = theme.ringGlow, sp = theme.ringSpark;
+        for (int k = 0; k < ringInsts.size; k++) {
+            if (!menuOpen) ringAge[k] += delta;
+            if (ringCentres.get(k).dst2(drawPos) >= cull * cull) continue;
+            ModelInstance inst = ringInsts.get(k);
+            float pop = ringPop(ringAge[k]), flash = ringFlash(ringAge[k]) + 0.5f * ringLock[k];
+            inst.transform.set(world.rings.get(k));
+            if (turn != 0f) inst.transform.rotate(0f, 0f, 1f, turn);
+            if (pop != 1f) inst.transform.scale(pop, pop, pop);
+            float glow = pulse;
+            if (theme.ringFlicker > 0f) glow *= 1f + theme.ringFlicker * (0.55f * MathUtils.sin(t * 7.1f + k * 1.7f)
+                    + 0.3f * MathUtils.sin(t * 12.9f + k * 0.9f) + 0.15f * MathUtils.sin(t * 23.3f + k * 2.3f));
+            ((ColorAttribute) inst.materials.get(0).get(ColorAttribute.Emissive)).color.set(
+                    gl[0] * glow + sp[0] * flash, gl[1] * glow + sp[1] * flash, gl[2] * glow + sp[2] * flash, 1f);
+            visible.add(inst);
+        }
+    }
+
+    /**
+     * View only: the ring or gate the sim just counted (the ring boost) flashes, pops and throws
+     * its outline forward in light; scenery rings light up while the board is lined up to fly
+     * through one within LOCK_AHEAD s.
+     */
+    private void ringPasses(float delta) {
+        Vector3 carry = board.vel;
+        float turn = ringTurn();
+        if (gatePassed >= 0 && gatePassed < gateInsts.size) {
+            gateAge[gatePassed] = 0f;
+            Color c = gatePassed == 0 ? GATE_START : GATE_NEXT;
+            rax.set(chase.cam.up).crs(raz.set(chase.cam.direction).scl(-1f)).nor();
+            ray.set(raz).crs(rax);
+            float open = ringShape.openingWithin(tunables.raceGateRadius, GATE_BAR);
+            particles.ringBurst(track.gates.get(gatePassed).centre, rax, ray, carry, ringShape, open + GATE_BAR / 2f,
+                    turn, c.r, c.g, c.b);
+        }
+        gatePassed = -1;
+        if (ringPassed >= 0 && ringPassed < ringInsts.size) {
+            ringAge[ringPassed] = 0f;
+            ringLock[ringPassed] = 0f;
+            float[] m = world.rings.get(ringPassed).val, sp = theme.ringSpark;
+            rax.set(m[Matrix4.M00], m[Matrix4.M10], m[Matrix4.M20]);
+            ray.set(m[Matrix4.M01], m[Matrix4.M11], m[Matrix4.M21]);
+            particles.ringBurst(ringCentres.get(ringPassed), rax, ray, carry, ringShape, ringOpening() + RING_BAR / 2f, turn,
+                    sp[0], sp[1], sp[2]);
+        }
+        ringPassed = -1;
+        float range = 30f + board.speed * LOCK_AHEAD;
+        ahead.set(drawPos).mulAdd(board.vel, LOCK_AHEAD);
+        for (int k = 0; k < ringInsts.size; k++) {
+            boolean lock = ringCentres.get(k).dst2(drawPos) <= range * range
+                    && SkyWorld.throughRing(world.rings.get(k), drawPos, ahead, SkyWorld.RING_INNER);
+            ringLock[k] += ((lock ? 1f : 0f) - ringLock[k]) * Math.min(1f, LOCK_RATE * delta);
+        }
+    }
+
+    /** A scenery ring's opening apothem: the shape inscribed in the ring boost's RING_INNER circle. */
+    private float ringOpening() { return ringShape.openingWithin(SkyWorld.RING_INNER, 0f); }
+
+    /** Pillars get a stone from the theme's palette each (a fixed pick per pillar). */
     private void tintScenery() {
         int i = 0;
         for (ModelInstance inst : scenery) {
@@ -470,9 +580,6 @@ public final class SkySurfGame extends ApplicationAdapter {
                 float[] stone = theme.stones[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * theme.stones.length * 0.999f)];
                 float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
                 m.set(ColorAttribute.createDiffuse(stone[0] * v, stone[1] * v, stone[2] * v, 1f));
-            } else if ("ring".equals(m.id)) {
-                m.set(ColorAttribute.createDiffuse(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f));
-                m.set(ColorAttribute.createEmissive(theme.ringGlow[0], theme.ringGlow[1], theme.ringGlow[2], 1f));
             }
         }
     }
@@ -504,6 +611,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         enemyInsts.clear();   // pursuers copy the board's colours when next drawn
         if (clouds != null && clouds.density != t.cloudDensity) clouds = new Clouds(23L, board.planet, t.cloudDensity);
         tintScenery();
+        if (world != null) buildRings();   // the look's ring shape
     }
 
     // A grid, not one quad: DefaultShader fogs per vertex, so a 4-corner plane would be fully
@@ -893,12 +1001,18 @@ public final class SkySurfGame extends ApplicationAdapter {
             else if (race != null) {
                 int gate = race.next;
                 String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
-                if (race.next != gate) ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
+                if (race.next != gate) {
+                    ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
+                    gatePassed = gate;
+                }
                 if (msg != null) flash(msg);
             }
             if (track == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
                 int ring = world.ringAlong(prevPos, board.pos);
-                if (ring >= 0) ringBoost(ring, theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2]);
+                if (ring >= 0) {
+                    ringBoost(ring, theme.ringSpark[0], theme.ringSpark[1], theme.ringSpark[2]);
+                    ringPassed = ring;
+                }
             }
             accumulator -= STEP;
         }
@@ -943,6 +1057,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             float cull = sceneryReach.get(k);
             if (!planet.isGlobe() || sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
         }
+        if (!menuOpen) ringPasses(delta);
+        drawRings(delta, planet.isGlobe() ? 4000f : Float.MAX_VALUE);
 
         planet.upAt(chase.cam.position, WorldShader.viewUp);
         WorldShader.sunDir.set(theme.sunAtPole);   // fixed in the world: the far side of the globe is night
@@ -963,8 +1079,16 @@ public final class SkySurfGame extends ApplicationAdapter {
                         : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
                 Material gm = gateInsts.get(k).materials.get(0);
                 ((ColorAttribute) gm.get(ColorAttribute.Diffuse)).color.set(c);
-                ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(k == race.next ? 0.55f : 0.2f);
-                billboard(gateInsts.get(k), track.gates.get(k).centre);
+                if (!menuOpen) gateAge[k] += delta;
+                float flash = ringFlash(gateAge[k]), pop = ringPop(gateAge[k]);
+                Color fc = k == 0 ? GATE_START : GATE_NEXT;
+                ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(k == race.next ? 0.55f : 0.2f)
+                        .add(fc.r * flash, fc.g * flash, fc.b * flash, 0f);
+                ModelInstance gi = gateInsts.get(k);
+                billboard(gi, track.gates.get(k).centre);
+                float turn = ringTurn();
+                if (turn != 0f) gi.transform.rotate(0f, 0f, 1f, turn);
+                if (pop != 1f) gi.transform.scale(pop, pop, pop);
             }
             modelBatch.render(gateInsts, env);
             int ghostStep = Math.round(race.lapTime(stepCount * STEP) / STEP);
@@ -1662,6 +1786,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         white.dispose();
         for (Model m : models) m.dispose();
         for (Model m : worldModels) m.dispose();
+        for (Model m : ringModels) m.dispose();
         checker.dispose();
         batch.dispose();
         if (shapes != null) shapes.dispose();

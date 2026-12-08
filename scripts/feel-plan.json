@@ -6,7 +6,7 @@
   "hitstop": {"mode": "time_scale", "cooldown_s": 0.5},
   "flash_cooldown_s": 0.5,
   "events": [
-    {"name": "ring_boost_fov_kick_halo_whoosh", "per_s": 0.7, "trauma": 0, "hitstop_s": 0},
+    {"name": "ring_boost_fov_kick_halo_whoosh_plus_ring_flash_pop_outline_burst", "per_s": 0.7, "trauma": 0, "hitstop_s": 0},
     {"name": "gun_fire", "per_s": 12, "trauma": 0, "hitstop_s": 0},
     {"name": "round_hit", "per_s": 4, "trauma": 0, "hitstop_s": 0},
     {"name": "flak_burst_near", "per_s": 1.5, "trauma": 0, "hitstop_s": 0},

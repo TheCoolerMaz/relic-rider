@@ -1,6 +1,5 @@
 package skysurf;
 
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.RandomXS128;
 import com.badlogic.gdx.math.Vector3;
@@ -372,23 +371,37 @@ public final class SkyWorld {
 
     // ---- Queries -------------------------------------------------------------------------------
 
-    private final Vector3 sample = new Vector3(), ringC = new Vector3(), seg = new Vector3();
+    private final Vector3 sample = new Vector3(), ringC = new Vector3();
 
     /**
-     * Index of a ring flown through moving from a to b this step, or -1: the step's closest point
-     * passes within RING_INNER of its centre. Rings are drawn turned parallel to the screen, so
-     * "through the circle you see" is "close to its centre" from any direction (as race gates).
+     * Index of a ring flown through moving from a to b this step, or -1: the step crosses the
+     * ring's plane within RING_INNER of its centre. Scenery rings stand fixed (upright, facing
+     * their local Z; only race gates turn to the screen), so flying past one edge-on, through its
+     * bar, is not through it. Every look draws its opening inside this circle ({@link RingShape}),
+     * so wherever you fly through what you see, it counts.
      */
     public int ringAlong(Vector3 a, Vector3 b) {
-        seg.set(b).sub(a);
-        float len2 = seg.len2(), reach = (float) Math.sqrt(len2) + RING_INNER;
+        float reach = a.dst(b) + RING_OUTER * 2f;
         for (int i = 0; i < rings.size; i++) {
             rings.get(i).getTranslation(ringC);
             if (ringC.dst2(a) > reach * reach) continue;
-            float f = len2 > 1e-9f ? MathUtils.clamp(sample.set(ringC).sub(a).dot(seg) / len2, 0f, 1f) : 0f;
-            if (sample.set(seg).scl(f).add(a).dst2(ringC) <= RING_INNER * RING_INNER) return i;
+            if (throughRing(rings.get(i), a, b, RING_INNER)) return i;
         }
         return -1;
+    }
+
+    /** True if the segment a-b crosses ring frame m's plane (local Z = 0) within `radius` of its centre. */
+    public static boolean throughRing(Matrix4 m, Vector3 a, Vector3 b, float radius) {
+        float[] v = m.val;
+        float cx = v[Matrix4.M03], cy = v[Matrix4.M13], cz = v[Matrix4.M23];
+        float za = (a.x - cx) * v[Matrix4.M02] + (a.y - cy) * v[Matrix4.M12] + (a.z - cz) * v[Matrix4.M22];
+        float zb = (b.x - cx) * v[Matrix4.M02] + (b.y - cy) * v[Matrix4.M12] + (b.z - cz) * v[Matrix4.M22];
+        if ((za > 0f) == (zb > 0f) || za == zb) return false;
+        float f = za / (za - zb);
+        float px = a.x + (b.x - a.x) * f - cx, py = a.y + (b.y - a.y) * f - cy, pz = a.z + (b.z - a.z) * f - cz;
+        float x = px * v[Matrix4.M00] + py * v[Matrix4.M10] + pz * v[Matrix4.M20];
+        float y = px * v[Matrix4.M01] + py * v[Matrix4.M11] + pz * v[Matrix4.M21];
+        return x * x + y * y <= radius * radius;
     }
 
     /** Remove every structure with a box standing within `r` of point `c` (across the ground), whole. */

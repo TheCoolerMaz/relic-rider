@@ -138,6 +138,41 @@ public final class Particles {
         p.vel.set(carry);
     }
 
+    /**
+     * Flown through a ring or gate: its outline in light, launched ahead of the board (a little
+     * faster than `carry`, its velocity) and widening as it goes, so the chase camera, which is
+     * passing the ring itself just then, sees the shape fly off in front; sparks fly off a
+     * polygon's corners and stream past. Ring space: `ax`, `ay` span the
+     * ring's plane, `centre` is its middle, `apothem` the bar's centre line, `turnDeg` its turn.
+     */
+    public void ringBurst(Vector3 centre, Vector3 ax, Vector3 ay, Vector3 carry, RingShape shape, float apothem,
+                          float turnDeg, float r, float g, float b) {
+        int dots = 48, n = shape.circle() ? dots : shape.sides;
+        Vector3 local = new Vector3(), from = new Vector3(), to = new Vector3();
+        for (int i = 0; i < dots; i++) {
+            // Evenly along the outline: side k, fraction f of the way from corner k to k + 1.
+            float u = (float) i / dots * n;
+            int k = (int) u;
+            float f = u - k;
+            shape.point(k, n, apothem, turnDeg, 0f, 0f, from);
+            shape.point(k + 1, n, apothem, turnDeg, 0f, 0f, to);
+            local.set(from).lerp(to, f);
+            P p = add(dir.set(centre).mulAdd(ax, local.x).mulAdd(ay, local.y), DOT, true, r, g, b, 0.95f,
+                    1f, 0.6f, 0.7f);
+            // Outward in proportion to the radius, so the outline keeps its shape as it grows.
+            p.vel.set(ax).scl(local.x * 0.8f).mulAdd(ay, local.y * 0.8f).mulAdd(carry, 1.25f);
+        }
+        if (!shape.circle()) for (int k = 0; k < shape.sides; k++) {
+            shape.point(k, n, apothem, turnDeg, 0f, 0f, local);
+            for (int i = 0; i < 4; i++) {
+                P p = add(dir.set(centre).mulAdd(ax, local.x).mulAdd(ay, local.y), DOT, true, 1f, 0.5f + 0.5f * g, 0.4f + 0.6f * b, 1f,
+                        0.7f, 0.2f, rnd(0.35f, 0.6f));
+                p.vel.set(ax).scl(local.x).mulAdd(ay, local.y).nor().scl(rnd(18f, 34f)).add(randomDir().scl(8f)).mulAdd(carry, 0.85f);
+                p.drag = 1.5f;
+            }
+        }
+    }
+
     /** Ground dust colour (the theme sets it). */
     public float[] dust = Theme.DAY.dust;
 

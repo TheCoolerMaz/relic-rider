@@ -78,12 +78,16 @@ public class RingBoostTest {
         assertTrue("the reset board can take the same ring", m.boostThrough(0, t));
     }
 
-    @Test public void ringAlongFindsAStepThroughTheCentreOnly() {
+    @Test public void ringAlongFindsAStepThroughTheOpeningOnly() {
         SkyWorld w = new SkyWorld(7L, new Planet().set(0));
-        Vector3 c = w.rings.get(0).getTranslation(new Vector3());
-        // A fast step (6 m at 360 m/s) straddling the centre, from any direction.
+        Vector3 c = w.rings.get(0).getTranslation(new Vector3());   // the spawn run's rings face Z
+        // A fast step (6 m at 360 m/s) through the plane, either way, anywhere in the opening.
         assertEquals(0, w.ringAlong(new Vector3(c).add(0, 0, 3), new Vector3(c).add(0, 0, -3)));
-        assertEquals(0, w.ringAlong(new Vector3(c).add(3, 1, 0), new Vector3(c).add(-3, 1, 0)));
+        assertEquals(0, w.ringAlong(new Vector3(c).add(0, 0, -3), new Vector3(c).add(0, 0, 3)));
+        assertEquals(0, w.ringAlong(new Vector3(c).add(6, -6, 3), new Vector3(c).add(6, -6, -3)));
+        assertEquals("slanting through", 0, w.ringAlong(new Vector3(c).add(-4, 2, 3), new Vector3(c).add(4, -2, -3)));
+        // Edge-on through the middle crosses the bar, not the opening: the ring is fixed, not turned to the screen.
+        assertNotEquals(0, w.ringAlong(new Vector3(c).add(20, 1, 0.5f), new Vector3(c).add(-20, 1, 0.5f)));
         // Outside the inner radius: through the torus or past it, no boost.
         float off = SkyWorld.RING_INNER + 0.5f;
         assertNotEquals(0, w.ringAlong(new Vector3(c).add(off, 0, 3), new Vector3(c).add(off, 0, -3)));

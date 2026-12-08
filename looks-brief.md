@@ -1,8 +1,8 @@
 # Looks brief: darker themes for the jam theme "ancient technology"
 
 Three specs for further `Theme`s next to Day and Ember. Each says "ancient technology" through the
-scenery the game already has, recoloured and lit: no new geometry, and every pillar and ring is
-still drawn exactly at its hitbox. Gate state colours (next green, start yellow, ahead white, done
+scenery the game already has, recoloured and lit: no new geometry (rings and gates later took a
+shape per look, below), and every pillar is still drawn exactly at its hitbox, every gate inside it. Gate state colours (next green, start yellow, ahead white, done
 grey) stay as they are in every look: they are gameplay.
 
 Status 2026-12-07: all three built (`Theme.RELIC`, `BRONZE`, `ECLIPSE`). Changed from the spec after
@@ -18,6 +18,32 @@ captures:
   into dots that read as lit windows.
 - **Left out.** Rivets on Bronze's bands: they're under a pixel at flying distance and would
   shimmer.
+
+## Ring shapes and pass juice (2026-12-07)
+
+Each look gives its rings and race gates a shape (`Theme.ringSides`, built by `RingShape` and
+`Meshes.ring`, tested in `RingShapeTest`):
+
+| Look | Shape | Bar | Moves |
+|---|---|---|---|
+| Day | circle (the old torus, unchanged) | round | still |
+| Ember | hexagon, point up: a basalt column | 6 facets | glow smoulders (flicker 0.45) |
+| Relic | square, flat at the bottom: the obelisks' section | square | glow pulses every 3 s, like the glyph bands |
+| Bronze | hexagon, flat top: a hex nut | square | ticks round one side every 1.5 s, overshooting as it lands |
+| Eclipse | circle: the eclipse itself | 8 facets, cut gold | glow breathes every 6 s |
+
+- Passes count in a circle, the same in every look (the sim never reads the look): a scenery ring's
+  boost within `RING_INNER` 9 m of its centre in its plane, a gate within `raceGateRadius` 15 m. So
+  each shape is drawn inside that circle: a scenery opening's corners sit on the 9 m circle (square
+  apothem 6.4 m, hexagon 7.8, circle 9), a whole gate inside 15 m (opening apothem: square 9.1,
+  hexagon 11.5, circle 13.5). Flying through any part of what you see counts; through a polygon's
+  bar just past a flat side counts too.
+- A scenery ring lights up (half its pass flash) while the board's line is set to go through it
+  within 0.4 s. Flying through a ring or gate, on top of the ring boost's FOV kick, halo and whoosh:
+  it flashes in `ringSpark` (gates: their green, the start gate yellow) and pops 18 % bigger for
+  0.6 s, its outline in light launches ahead of the board (1.25x its velocity) and widens, so the
+  chase camera, which is passing the ring itself just then, sees the shape fly off in front, and a
+  polygon's corners throw sparks. No shake or hit-stop (`scripts/feel-plan.json`).
 
 The story they share: the pillars are the pylons of a machine older than anyone remembers, the
 rings are its relays, and the board rides the field it still gives off.

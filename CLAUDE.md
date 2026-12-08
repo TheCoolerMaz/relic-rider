@@ -42,10 +42,12 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   rejects the globe-breaking alternatives (`Vector3.Y`, acos, `setFromCross`, `Matrix4.set` axes).
   The scan only sees `Vector3.Y`: a literal `(0, 1, 0)` is model-space +Y (deck normal), not up.
 - Ring boost (2026-12-07, designer-approved numbers in `RingBoostTest`): flying through a race gate,
-  or a scenery ring in free flight and the dogfight modes (`SkyWorld.ringAlong`), surges any board
+  or a scenery ring in free flight and the dogfight modes (`SkyWorld.ringAlong`: crossing the fixed
+  ring's plane within `RING_INNER` 9 m of its centre; edge-on through the bar doesn't count), surges any board
   (player and pursuers) `ringBoost` 50 m/s over 0.3 s, capped at `ringBoostCap` x `maxThrust`
   (`FlightModel.boostThrough`, the same ring once per pass). The view answers with a FOV kick, a
-  halo, a whoosh and a rush of carve streaks (`SkySurfGame.ringBoost`), no shake.
+  halo, a whoosh and a rush of carve streaks (`SkySurfGame.ringBoost`), and the ring flashes, pops
+  and launches its outline in light (`ringPasses`), no shake.
 - Terrain (2026-12-07, globe only): `Terrain` (relief `terrainRelief` 380 m, 0 = smooth sphere) is a
   height grid on the planet mesh's own cube-sphere nodes; `groundRadius` intersects the drawn
   triangle, so collision is exactly what is drawn. `Planet.altitude` is above the hills (crashes,
@@ -94,7 +96,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `Particles`, glow halos; no bloom pass, so the window keeps its MSAA), `Trails` (rail vapour, wind
   streaks, carve streaks while a turn bleeds speed: `FlightModel.turnShed`), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
   tori: ModelBuilder writes to the part begun last, so finish each part before starting the next).
-  Pillars and rings are drawn exactly at their hitboxes. Crashes in free flight and races hold 0.75 s
+  Pillars are drawn exactly at their hitboxes; race gates and ring openings inside their pass circles. Crashes in free flight and races hold 0.75 s
   on the wreck (sim paused, so the lap clock costs nothing extra) before the reset. HUD text: `Fonts`
   (SDF, Inter under OFL in `assets/fonts`, rebake with `scripts/bake_fonts.py`). The tunables list
   and flight readout moved to the F3 debug HUD (`-Pdebug=true` in captures). Shake budget:
@@ -102,6 +104,8 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Visual types (`Theme`): every colour and light number of the look lives in one `Theme`; `Day` is the
   polish pass above, `Ember` the darker prototype (low red sun ahead of the spawn heading, basalt and
   ash, lava pools and cracks via `#define themeLava`, sun-coloured rims, cyan rings, square HUD).
+  Ring and gate shape per look (circle, square, hexagon) and their idle motion and pass juice:
+  `RingShape`, `Meshes.ring`, `RingShapeTest`, table in `looks-brief.md`.
   `WorldShader.sky/fragment(theme)` bake its numbers in as GLSL constants, so switching recompiles the
   world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
   player's own); `-Plook=ember` in captures. Day must stay unchanged: diff a Day capture against an

@@ -12,7 +12,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 
-/** Low-poly, flat-shaded meshes built in code: the surfboard and its rider, and tori for rings and gates. */
+/** Low-poly, flat-shaded meshes built in code: the surfboard and its rider, and the rings and gates in each look's shape. */
 final class Meshes {
     private Meshes() { }
 
@@ -126,6 +126,26 @@ final class Meshes {
         MeshPartBuilder.VertexInfo vc = new MeshPartBuilder.VertexInfo().setPos(c).setNor(nrm);
         MeshPartBuilder.VertexInfo vd = new MeshPartBuilder.VertexInfo().setPos(d).setNor(nrm);
         p.rect(va, vb, vc, vd);
+    }
+
+    /**
+     * A ring or gate in a look's shape, facing +Z: the bar's centre line has apothem `centre`, the
+     * bar is `2 * half` thick (exactly: flat tube faces are pushed out so their middles sit at
+     * `half`), mitred at the corners. A round circle is the plain torus (`segments` round,
+     * `roundTube` round the bar); a round bar is smooth, flat faces are flat-shaded.
+     */
+    static void ring(MeshPartBuilder p, RingShape s, float centre, float half, int segments, int roundTube) {
+        if (s.circle() && s.tube == 0) { torus(p, centre, half, segments, roundTube); return; }
+        MeshPartBuilder.VertexInfo[] v = new MeshPartBuilder.VertexInfo[4];
+        for (int q = 0; q < 4; q++) v[q] = new MeshPartBuilder.VertexInfo();
+        Vector3 pos = new Vector3(), nor = new Vector3();
+        for (int k = 0; k < s.outlineSteps(segments); k++) for (int i = 0; i < s.barFaces(roundTube); i++) {
+            for (int q = 0; q < 4; q++) {
+                s.barVertex(k, i, q, segments, roundTube, centre, half, pos, nor);
+                v[q].setPos(pos).setNor(nor);
+            }
+            p.rect(v[0], v[1], v[2], v[3]);
+        }
     }
 
     /** A torus about local Z (like an upright ring facing +Z): major radius R, tube radius r. */
