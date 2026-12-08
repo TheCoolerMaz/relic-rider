@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, look
+        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, look, volume, music, effects
         m.move(-1);
-        assertEquals(MainMenu.Item.LOOK, m.current());
+        assertEquals(MainMenu.Item.EFFECTS, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.CAMPAIGN, m.current());
-        m.move(9);
+        m.move(8);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -36,7 +36,7 @@ public class MainMenuTest {
     @Test public void theMainPageIsTheCampaignFreeFlightAndTheSettings() {
         MainMenu m = new MainMenu();
         m.open(true, GameMode.RACE, true);
-        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, QUIT", m.items.toString(", "));
+        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
         assertEquals("Free flight", GameMode.RACE.label);
         assertEquals("shake runs at half strength", 0.5f, MainMenu.SHAKE, 0f);
         assertEquals("number keys pick levels only", -1, m.indexOfLevel(1));
@@ -44,7 +44,7 @@ public class MainMenuTest {
 
     @Test public void clicksLandOnTheRowUnderThemAndMissOutsideThePanel() {
         MainMenu m = new MainMenu();
-        m.open(true, GameMode.FREE, true);   // resume, campaign, free flight, sensitivity, look, quit
+        m.open(true, GameMode.FREE, true);   // resume, campaign, free flight, sensitivity, look, volume, music, effects, quit
         for (int[] size : new int[][] {{1280, 720}, {1920, 1080}, {3440, 1440}, {1280, 800}, {800, 400}}) {
             m.layout(size[0], size[1]);
             assertTrue("fits " + size[0] + "x" + size[1], m.panelY >= 15f && m.panelX >= 15f);
@@ -96,11 +96,13 @@ public class MainMenuTest {
         for (int[] size : new int[][] {{1280, 720}, {3440, 1440}, {800, 400}}) {
             m.layout(size[0], size[1]);
             assertTrue("the track sits inside the panel", m.trackX0 > m.panelX + m.panelW / 2 - 1 && m.trackX1 < m.panelX + m.panelW);
-            for (int step = MainMenu.MIN_STEP; step <= MainMenu.MAX_STEP; step++)
-                assertEquals(step, m.stepAt(m.stepX(step)));
-            assertEquals("past the left end", MainMenu.MIN_STEP, m.stepAt(m.trackX0 - 50));
-            assertEquals("past the right end", MainMenu.MAX_STEP, m.stepAt(m.trackX1 + 50));
-            assertTrue(m.onTrack(m.stepX(0)));
+            for (MainMenu.Item item : new MainMenu.Item[] {MainMenu.Item.SENSITIVITY, MainMenu.Item.VOLUME, MainMenu.Item.MUSIC, MainMenu.Item.EFFECTS}) {
+                for (int step = MainMenu.minStep(item); step <= MainMenu.maxStep(item); step++)
+                    assertEquals(step, m.stepAt(item, m.stepX(item, step)));
+                assertEquals("past the left end", MainMenu.minStep(item), m.stepAt(item, m.trackX0 - 50));
+                assertEquals("past the right end", MainMenu.maxStep(item), m.stepAt(item, m.trackX1 + 50));
+            }
+            assertTrue(m.onTrack(m.stepX(MainMenu.Item.SENSITIVITY, 0)));
             assertFalse("the label side of the row is not the slider", m.onTrack(m.panelX + 30));
         }
     }
@@ -118,5 +120,20 @@ public class MainMenuTest {
         }
         assertTrue(m.cycleLook(-1));
         assertEquals(Theme.ALL[Theme.ALL.length - 1].label, m.valueLabel(MainMenu.Item.LOOK));
+    }
+
+    @Test public void volumeSlidersRunOffToFullInTenEvenSteps() {
+        MainMenu m = new MainMenu();
+        for (MainMenu.Item item : new MainMenu.Item[] {MainMenu.Item.VOLUME, MainMenu.Item.MUSIC, MainMenu.Item.EFFECTS}) {
+            assertTrue(MainMenu.isSlider(item));
+            assertEquals("starts full", "100%", m.sliderLabel(item));
+            assertFalse("already full", m.setStep(item, 11));
+            assertTrue(m.setStep(item, -3));
+            assertEquals("Off", m.sliderLabel(item));
+            assertTrue(m.setStep(item, 5));
+            assertEquals("50%", m.sliderLabel(item));
+        }
+        assertEquals("the sensitivity is untouched", 0, m.sensStep);
+        assertEquals("master x effects", Mix.gain(5) * Mix.gain(5), m.mix.effectsGain(), 1e-7f);
     }
 }

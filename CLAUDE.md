@@ -87,6 +87,12 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Eclipse), applied on `startLevel`; Free flight returns to the player's Look pick. `LevelTest` holds
   that the ladder shows every look (four in the first four levels) and that every objective lies in its
   look's daylight (>= 0.95): Bronze's sun is behind the spawn and sets over levels 2-6.
+- Sound (2026-12-07): every sound is one synthesised mono stream, `WindSynth` (wind bed, gun, thumps,
+  booms, whoosh; pure, measured offline in `WindSynthTest`), played by `WindAudio` (desktop only).
+  The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the
+  stream ends in a soft knee above 0.7, never full scale. The menu's Volume, Music and Effects rows
+  are the player's own (Preferences `volumeMaster/Music/Effects`, steps 0-10, cubic: `Mix`); nothing
+  plays music yet: a `Music` must take `menu.mix.musicGain()` and follow the sliders.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its

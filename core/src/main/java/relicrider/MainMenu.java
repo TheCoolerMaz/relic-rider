@@ -13,7 +13,7 @@ public final class MainMenu {
      * The main page offers the campaign and one mode, RACE (labelled "Free flight": the gates at the
      * player's own pace). The other modes stay in GameMode for tunables.json, captures and the levels.
      */
-    public enum Item { RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, QUIT, BACK, LEVEL }
+    public enum Item { RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -43,8 +43,45 @@ public final class MainMenu {
     /** True for rows that pick one of a few values (Left/Right, Enter or a click steps through them). */
     public static boolean isChoice(Item item) { return item == Item.LOOK; }
 
-    /** True for the rows that are sliders (only the mouse sensitivity). */
-    public static boolean isSlider(Item item) { return item == Item.SENSITIVITY; }
+    /** The player's volume sliders (Volume, Music, Effects rows). */
+    public final Mix mix = new Mix();
+
+    /** True for the rows that are sliders: mouse sensitivity and the three volumes. */
+    public static boolean isSlider(Item item) {
+        return item == Item.SENSITIVITY || item == Item.VOLUME || item == Item.MUSIC || item == Item.EFFECTS;
+    }
+
+    /** A slider row's current step. */
+    public int step(Item item) {
+        switch (item) {
+            case SENSITIVITY: return sensStep;
+            case VOLUME: return mix.master;
+            case MUSIC: return mix.music;
+            case EFFECTS: return mix.effects;
+            default: throw new IllegalArgumentException(item + " is not a slider");
+        }
+    }
+
+    public static int minStep(Item item) { return item == Item.SENSITIVITY ? MIN_STEP : 0; }
+
+    public static int maxStep(Item item) { return item == Item.SENSITIVITY ? MAX_STEP : Mix.STEPS; }
+
+    /** Set a slider row's step, clamped; true if it changed. */
+    public boolean setStep(Item item, int step) {
+        int s = MathUtils.clamp(step, minStep(item), maxStep(item));
+        if (s == step(item)) return false;
+        switch (item) {
+            case SENSITIVITY: sensStep = s; break;
+            case VOLUME: mix.master = s; break;
+            case MUSIC: mix.music = s; break;
+            case EFFECTS: mix.effects = s; break;
+            default: throw new IllegalArgumentException(item + " is not a slider");
+        }
+        return true;
+    }
+
+    /** A slider row's value as the menu shows it. */
+    public String sliderLabel(Item item) { return item == Item.SENSITIVITY ? label(sensStep) : Mix.label(step(item)); }
 
     /** A choice row's value as the menu shows it. */
     public String valueLabel(Item item) { return Theme.ALL[look].label; }
@@ -82,7 +119,7 @@ public final class MainMenu {
         items.clear();
         levelOf.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY, Item.LOOK);
+        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY, Item.LOOK, Item.VOLUME, Item.MUSIC, Item.EFFECTS);
         if (canQuit) items.add(Item.QUIT);
         for (int i = 0; i < items.size; i++) levelOf.add(-1);
         playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's (null-safe: a file-only mode has no row)
@@ -132,12 +169,7 @@ public final class MainMenu {
     public boolean adjust(int d) { return setStep(sensStep + d); }
 
     /** Set the sensitivity step, clamped; true if it changed. */
-    public boolean setStep(int step) {
-        int s = MathUtils.clamp(step, MIN_STEP, MAX_STEP);
-        if (s == sensStep) return false;
-        sensStep = s;
-        return true;
-    }
+    public boolean setStep(int step) { return setStep(Item.SENSITIVITY, step); }
 
     /** The sensitivity as the menu shows it, e.g. "100%". */
     public static String label(int step) { return Math.round(sensitivityOf(step) * 100f) + "%"; }
@@ -169,16 +201,20 @@ public final class MainMenu {
         trackX1 = panelX + panelW - pad - 64f * scale;   // room for "283%" to its right
     }
 
-    // The sensitivity slider's track, from the last layout() call (x in pixels; y is its row's middle).
+    // The sliders' track, from the last layout() call (x in pixels; y is each slider row's middle).
     public float trackX0, trackX1;
 
-    /** Where a sensitivity step sits on the track. */
-    public float stepX(int step) { return trackX0 + (trackX1 - trackX0) * (step - MIN_STEP) / (float) (MAX_STEP - MIN_STEP); }
+    /** Where a slider row's step sits on the track. */
+    public float stepX(Item item, int step) {
+        int lo = minStep(item), hi = maxStep(item);
+        return trackX0 + (trackX1 - trackX0) * (step - lo) / (float) (hi - lo);
+    }
 
-    /** The sensitivity step nearest x on the track (beyond its ends: the end). */
-    public int stepAt(float x) {
+    /** A slider row's step nearest x on the track (beyond its ends: the end). */
+    public int stepAt(Item item, float x) {
+        int lo = minStep(item), hi = maxStep(item);
         float f = MathUtils.clamp((x - trackX0) / (trackX1 - trackX0), 0f, 1f);
-        return MIN_STEP + Math.round(f * (MAX_STEP - MIN_STEP));
+        return lo + Math.round(f * (hi - lo));
     }
 
     /** True if x is on the slider's part of a row (the track plus a margin), so a click sets it. */

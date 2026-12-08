@@ -79,6 +79,11 @@ public final class Tunables {
     public float flakDamage = 8f;        // per shell bursting within the blast radius
     public float hitShake = 0.6f;        // 0..1 camera shake when flak hits you; 0 = off
 
+    // Sound mix (WindSynth, measured in WindSynthTest). The player's own sliders (Volume, Music,
+    // Effects) sit on top of this, in Preferences, not here.
+    public float windDb = -24f;          // dB on the wind bed: at 0 it ran at -1 LUFS and clipped at cruise,
+                                         // 19 dB over the gun; at -24 it sits under the gun and booms
+
     // Dogfight phase B (dogfight-brief.md): pursuers, boards flown by the same flight model with
     // player inputs only. On with dogfight and pursuit both true: no balloons or turrets, waves of
     // 1, 2, ... pursuitWaves pursuers. Sized against the designer's 320 m/s cruise (maxThrust 400).

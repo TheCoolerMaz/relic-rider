@@ -51,6 +51,7 @@
   "flakBlastRadius": 5.0,
   "flakDamage": 8.0,
   "hitShake": 0.6,
+  "windDb": -24.0,
   "pursuit": false,
   "pursuitWaves": 3,
   "pursuerSpeedScale": 0.83,

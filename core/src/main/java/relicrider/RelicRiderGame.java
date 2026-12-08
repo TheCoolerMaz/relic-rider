@@ -239,6 +239,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (shotPath == null && script == null) {
             prefs = PlayerPrefs.open(Gdx.app);
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
+            for (MainMenu.Item v : VOLUMES) menu.setStep(v, prefs.getInteger(prefKey(v), Mix.STEPS));
             theme = Theme.named(prefs.getString("look", theme.label));
             menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
             for (int i = 0; i < Level.ALL.length; i++) {
@@ -266,7 +267,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchDragged(int x, int y, int pointer) {
-                if (menuOpen && draggingSlider) setSensitivity(menu.stepAt(x));
+                if (menuOpen && draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
                 return true;
             }
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -293,7 +294,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                         menu.selected = i;
                         if (MainMenu.isSlider(menu.current())) {   // click or drag on the bar sets it
                             draggingSlider = menu.onTrack(x);
-                            if (draggingSlider) setSensitivity(menu.stepAt(x));
+                            if (draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
                         } else activate(menu.current());
                     }
                     return true;
@@ -839,7 +840,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 break;
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
                 if (MainMenu.isSlider(menu.current()))
-                    setSensitivity(menu.sensStep + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                    setSlider(menu.current(), menu.step(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
                 else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
                 break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: case Input.Keys.NUM_5:
@@ -881,10 +882,30 @@ public final class RelicRiderGame extends ApplicationAdapter {
         prefs.flush();
     }
 
-    /** Set the sensitivity step and save it straight away (a browser tab can close without warning). */
-    private void setSensitivity(int step) {
-        if (!menu.setStep(step) || prefs == null) return;
-        prefs.putInteger("mouseSensitivityStep", menu.sensStep);
+    private static final MainMenu.Item[] VOLUMES = {MainMenu.Item.VOLUME, MainMenu.Item.MUSIC, MainMenu.Item.EFFECTS};
+
+    /** The Preferences key of a slider row. */
+    private static String prefKey(MainMenu.Item item) {
+        switch (item) {
+            case VOLUME: return "volumeMaster";
+            case MUSIC: return "volumeMusic";
+            case EFFECTS: return "volumeEffects";
+            default: return "mouseSensitivityStep";
+        }
+    }
+
+    /**
+     * Set a slider row and save it straight away (a browser tab can close without warning). Volume
+     * and Effects play a whoosh at the new level, since the wind is quiet while the menu is open.
+     */
+    private void setSlider(MainMenu.Item item, int step) {
+        if (!menu.setStep(item, step)) return;
+        if (wind != null && (item == MainMenu.Item.VOLUME || item == MainMenu.Item.EFFECTS)) {
+            wind.synth.volume = menu.mix.effectsGain();
+            wind.whoosh(0.6f);
+        }
+        if (prefs == null) return;
+        prefs.putInteger(prefKey(item), menu.step(item));
         prefs.flush();
     }
 
@@ -1214,7 +1235,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
         boostFx = Math.max(0f, boostFx - delta / BOOST_FX);
         chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * MainMenu.SHAKE;
         chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
-        if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
+        if (wind != null) {
+            wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
+            wind.synth.windGain = Mix.fromDb(tunables.windDb);
+            wind.synth.volume = menu.mix.effectsGain();
+        }
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();
         shakeCamera(delta);
@@ -2210,12 +2235,14 @@ public final class RelicRiderGame extends ApplicationAdapter {
         for (int i = 0; i < menu.items.size; i++) {   // sliders: a track, filled up to the knob
             MainMenu.Item item = menu.items.get(i);
             if (!MainMenu.isSlider(item)) continue;
-            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(menu.sensStep);
+            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(item, menu.step(item));
             boolean lit = i == menu.selected;
             roundRect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th, th / 2f, tmpC.set(MENU_MUTED).mul(0.45f, 0.45f, 0.45f, 1f));
             roundRect(menu.trackX0, cy - th / 2f, Math.max(th, knob - menu.trackX0), th, th / 2f, lit ? MENU_ACCENT : MENU_MUTED);
-            shapes.setColor(MENU_MUTED);   // a tick at 100%, the tuned feel
-            shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
+            if (item == MainMenu.Item.SENSITIVITY) {
+                shapes.setColor(MENU_MUTED);   // a tick at 100%, the tuned feel
+                shapes.rect(menu.stepX(item, 0) - k, cy - 9f * k, 2f * k, 18f * k);
+            }
             shapes.setColor(lit ? MENU_ACCENT : MENU_TEXT);
             shapes.circle(knob, cy, 8f * k, 20);
         }
@@ -2242,17 +2269,21 @@ public final class RelicRiderGame extends ApplicationAdapter {
             String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
                     : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
                     : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity"
-                    : item == MainMenu.Item.LOOK ? "Look" : "Quit";
+                    : item == MainMenu.Item.LOOK ? "Look" : item == MainMenu.Item.VOLUME ? "Volume"
+                    : item == MainMenu.Item.MUSIC ? "Music" : item == MainMenu.Item.EFFECTS ? "Effects" : "Quit";
             String blurb = lv != null ? (locked ? "Finish level " + (lv.number - 1) + " to open" : lv.blurb)
                     : md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to " + (level != null ? level.name : "the " + mode.label.toLowerCase())
                     : item == MainMenu.Item.CAMPAIGN ? "Nine levels, from the first gates to the heist"
                     : item == MainMenu.Item.BACK ? "To the main menu"
                     : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
-                    : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD" : "Close the game";
+                    : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD"
+                    : item == MainMenu.Item.VOLUME ? "Everything the game plays"
+                    : item == MainMenu.Item.MUSIC ? "The soundtrack"
+                    : item == MainMenu.Item.EFFECTS ? "Wind, guns, blasts and rings" : "Close the game";
             Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
             fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, nameC, Align.left);
             fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
-            if (slider) fonts.draw(batch, fonts.ui, MainMenu.label(menu.sensStep), menu.trackX1 + 16f * k,
+            if (slider) fonts.draw(batch, fonts.ui, menu.sliderLabel(item), menu.trackX1 + 16f * k,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
