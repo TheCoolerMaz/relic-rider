@@ -166,6 +166,17 @@ public final class SkySurfGame extends ApplicationAdapter {
     private com.badlogic.gdx.Preferences prefs;   // per-player settings (mouse sensitivity); null in captures and scripted runs
     private int menuFrames;
     private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
+    // Campaign (levels-brief.md): the level being flown (null in the menu's modes), its rings and relic.
+    private Level level;
+    private LevelRun levelRun;
+    private float levelPar = -1f, introTime;
+    private final float[] levelBest = new float[Level.ALL.length];
+    private Model objRingModel;
+    private ModelInstance coreInst, shieldInst, homeInst, beamInst;
+    private final ModelInstance[] gyro = new ModelInstance[2];
+    private final Array<ModelInstance> levelRingInsts = new Array<>();
+    private final Matrix4 tmpM = new Matrix4();
+    private static final Color HEAL = new Color(0.3f, 1f, 0.45f, 1f), SPENT = new Color(0.22f, 0.24f, 0.27f, 1f);
     private static final Color MENU_DIM = new Color(0.03f, 0.05f, 0.08f, 0.55f), MENU_PANEL = new Color(0.09f, 0.11f, 0.15f, 0.94f),
             MENU_ROW = new Color(0.17f, 0.21f, 0.28f, 1f), MENU_ACCENT = new Color(1f, 0.72f, 0.2f, 1f),
             MENU_TEXT = new Color(0.95f, 0.96f, 0.98f, 1f), MENU_MUTED = new Color(0.66f, 0.71f, 0.79f, 1f);
@@ -184,6 +195,15 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (s != null && !s.isEmpty()) script = new ScriptedInput(s);
 
         reloadTunables();
+        if (status.equals("tunables reloaded")) statusTime = 0f;   // that confirms F5; at boot it would sit on the menu or a level's intro card (errors still show)
+        java.util.Arrays.fill(levelBest, -1f);
+        String lv = System.getProperty("skysurf.level");   // capture runs: -Plevel=<1-9>
+        if (lv != null) {
+            level = Level.ALL[MathUtils.clamp(Integer.parseInt(lv.trim()) - 1, 0, Level.ALL.length - 1)];
+            mode = level.mode();
+            retune();
+            introTime = 7f;
+        }
         spawnBoard();
         snapshot();
 
@@ -203,9 +223,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         batch = new SpriteBatch();
         fonts = new Fonts();
         // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
-        menuOpen = Boolean.getBoolean("skysurf.menu") || (shotPath == null && script == null);
+        String menuShot = System.getProperty("skysurf.menu", "false");   // -Pmenu=true, or -Pmenu=levels for the campaign page
+        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (shotPath == null && script == null);
         inGame = !menuOpen;
-        if (menuOpen) menu.open(false, mode, canQuit());
+        if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
         // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
         // the web). Captures and scripted runs leave them out, so they stay reproducible.
         if (shotPath == null && script == null) {
@@ -213,6 +234,16 @@ public final class SkySurfGame extends ApplicationAdapter {
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
             menu.setShakeStep(prefs.getInteger("screenShakeStep", MainMenu.SHAKE_STEPS));
             theme = Theme.named(prefs.getString("look", theme.label));
+            menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
+            for (int i = 0; i < Level.ALL.length; i++) {
+                menu.done[i] = prefs.getBoolean("levelDone" + i, false);
+                levelBest[i] = prefs.getFloat("levelBest" + i, -1f);
+            }
+        } else menu.unlocked = Level.ALL.length;   // captures and scripted runs: every level open
+        if (menuOpen && menuShot.equals("levels")) {   // the page as a player three levels in sees it
+            menu.unlocked = 4;
+            for (int i = 0; i < 3; i++) { menu.done[i] = true; levelBest[i] = 21.4f + i * 17.3f; }
+            menu.openLevels();
         }
         menu.look = theme.index();
         applyTheme(theme);
@@ -238,6 +269,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             @Override public boolean keyDown(int key) {
                 if (menuOpen) return menuKey(key);
                 if (key == Input.Keys.ESCAPE) openMenu();
+                if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
                 return true;
             }
             @Override public boolean mouseMoved(int x, int y) {
@@ -266,13 +298,14 @@ public final class SkySurfGame extends ApplicationAdapter {
         Gdx.app.log("SkySurf", "ready");
     }
 
-    private void reloadTunables() {
+    /** tunables.json with the capture runs' overrides, or null if there is no file. Throws on a bad file. */
+    private Tunables readTunables() {
         FileHandle f = Gdx.files.internal("tunables.json");
-        if (!f.exists()) return;
-        try {
-            Json json = new Json();
-            json.setIgnoreUnknownFields(true);
-            tunables = json.fromJson(Tunables.class, f);
+        if (!f.exists()) return null;
+        Json json = new Json();
+        json.setIgnoreUnknownFields(true);
+        Tunables tunables = json.fromJson(Tunables.class, f);
+        {
             String planetOverride = System.getProperty("skysurf.planetRadius");   // capture runs: -Pplanet=<radius>
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             String altOverride = System.getProperty("skysurf.spawnAlt");   // capture runs: -PspawnAlt=<m>
@@ -283,11 +316,34 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (raceOverride != null) { tunables.race = Boolean.parseBoolean(raceOverride); if (tunables.race) tunables.dogfight = false; }
             String pursuitOverride = System.getProperty("skysurf.pursuit");   // capture runs: -Ppursuit=true
             if (pursuitOverride != null) { tunables.pursuit = Boolean.parseBoolean(pursuitOverride); tunables.dogfight |= tunables.pursuit; }
+        }
+        return tunables;
+    }
+
+    /** Fresh numbers from the file for the mode (and level) being flown: a level's own numbers last only while it is flown. */
+    private void retune() {
+        try {
+            Tunables fresh = readTunables();
+            if (fresh != null) tunables = fresh;
+        } catch (Exception e) {
+            flash("tunables.json error: " + e.getMessage());
+            Gdx.app.error("SkySurf", "tunables", e);
+        }
+        mode.apply(tunables);
+        if (level != null) level.apply(tunables);
+    }
+
+    private void reloadTunables() {
+        try {
+            Tunables fresh = readTunables();
+            if (fresh == null) return;
+            tunables = fresh;
             // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
             GameMode fromFile = GameMode.of(tunables);
-            if (mode == null || fromFile != fileMode) mode = fromFile;
+            if (mode == null || fromFile != fileMode) { mode = fromFile; level = null; }
             fileMode = fromFile;
             mode.apply(tunables);
+            if (level != null) level.apply(tunables);
             flash("tunables reloaded");
             if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || tunables.terrainRelief != builtRelief
                     || !raceSignature().equals(builtRace))) {
@@ -346,6 +402,22 @@ public final class SkySurfGame extends ApplicationAdapter {
                 ColorAttribute.createEmissive(Color.BLACK)), pn);
         models.add(barrelModel);
 
+        // Level rings (healing, relays, the home beacon) and the relic's gyroscope: the scenery ring's torus.
+        mb.begin();
+        MeshPartBuilder orp = mb.part("objring", GL20.GL_TRIANGLES, pn,
+                new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+        Meshes.torus(orp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
+        objRingModel = mb.end();
+        models.add(objRingModel);
+        coreInst = new ModelInstance(sphereModel);
+        shieldInst = new ModelInstance(sphereModel);
+        // A column of light over the core (and the heist's beacon): the landmark seen from kilometres out.
+        Model beam = mb.createBox(1f, 1f, 1f, new Material(ColorAttribute.createDiffuse(Color.WHITE),
+                ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(0.4f)), pn);
+        models.add(beam);
+        beamInst = new ModelInstance(beam);
+        for (int i = 0; i < gyro.length; i++) gyro[i] = new ModelInstance(objRingModel);
+
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
         MeshPartBuilder shp = mb.part("shadow", GL20.GL_TRIANGLES, pn, new Material(
@@ -369,9 +441,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         Planet planet = new Planet().set(builtRadius, builtRelief);
         world = new SkyWorld(7L, planet);
         builtRace = raceSignature();
-        dogfight = tunables.dogfight ? new Dogfight(world, tunables) : null;   // clears pillars round its balloons
-        track = tunables.race && dogfight == null ? new RaceTrack(planet, 11L, tunables) : null;
+        levelRun = level != null ? new LevelRun(level, world) : null;   // first: clears pillars round its rings and core
+        dogfight = tunables.dogfight ? new Dogfight(world, tunables, level) : null;   // clears pillars round its balloons
+        track = tunables.race && dogfight == null ? new RaceTrack(planet, level != null ? level.trackSeed : 11L, tunables) : null;
         race = track != null ? new Race(track) : null;
+        levelPar = level != null ? LevelRun.par(level, track) : -1f;
         if (track != null)   // keep the gates clear
             for (RaceTrack.Gate g : track.gates) world.clearAround(g.centre, g.radius + 20f);
 
@@ -448,8 +522,8 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     /**
-     * Scenery rings (free flight and dogfights; races have gates instead) and race gates, in the
-     * look's shape. Every gate is drawn inside its pass radius (the race counts a pass within
+     * Scenery rings (free flight and dogfights; races have gates, levels their own rings) and race
+     * gates, and a level's rings, in the look's shape. Every gate is drawn inside its pass radius (the race counts a pass within
      * raceGateRadius of the centre), so wherever you fly through what you see, it counts.
      */
     private void buildRings() {
@@ -461,7 +535,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         ringShape = theme.ringShape();
         ModelBuilder mb = new ModelBuilder();
         long pn = Usage.Position | Usage.Normal;
-        if (track == null) {
+        if (track == null && levelRun == null) {
             mb.begin();
             MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
                     new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
@@ -474,7 +548,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 ringInsts.add(inst);
                 ringCentres.add(m.getTranslation(new Vector3()));
             }
-        } else {   // race gates: big upright rings facing the camera, coloured by state each frame
+        } else if (track != null) {   // race gates: big upright rings facing the camera, coloured by state each frame
             mb.begin();
             MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
                     new Material("gate", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
@@ -491,6 +565,28 @@ public final class SkySurfGame extends ApplicationAdapter {
         java.util.Arrays.fill(gateAge, 99f);
         for (ModelInstance inst : ringInsts)
             inst.materials.get(0).set(ColorAttribute.createDiffuse(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f));
+        // A level's healing and relay rings and the heist's beacon: the scenery ring's shape, scaled to each pass radius.
+        levelRingInsts.clear();
+        mb.begin();
+        MeshPartBuilder lp = mb.part("objring", GL20.GL_TRIANGLES, pn,
+                new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
+        Meshes.ring(lp, ringShape, ringShape.openingWithin(SkyWorld.RING_OUTER, RING_BAR) + RING_BAR / 2f, RING_BAR / 2f, 40, 10);
+        Model levelRing = mb.end();
+        ringModels.add(levelRing);
+        homeInst = new ModelInstance(levelRing);
+        if (levelRun != null)
+            for (int i = 0; i < levelRun.heals.size + levelRun.relays.size; i++) levelRingInsts.add(new ModelInstance(levelRing));
+    }
+
+    /** A level's rings surge the board like every other ring (FlightModel.boostThrough: once per pass). */
+    private void levelRingBoosts() {
+        LevelRun lr = levelRun;
+        for (int k = 0; k < lr.heals.size; k++)
+            if (LevelRun.passes(lr.heals.get(k).centre, lr.heals.get(k).radius, prevPos, board.pos)) ringBoost(1_000_000 + k, HEAL.r, HEAL.g, HEAL.b);
+        for (int k = 0; k < lr.relays.size; k++)
+            if (LevelRun.passes(lr.relays.get(k).centre, lr.relays.get(k).radius, prevPos, board.pos))
+                ringBoost(1_100_000 + k, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+        if (lr.home != null && LevelRun.passes(lr.home.centre, lr.home.radius, prevPos, board.pos)) ringBoost(1_200_000, HEAL.r, HEAL.g, HEAL.b);
     }
 
     /** The clockwork turn of every ring and gate now, degrees. */
@@ -725,14 +821,18 @@ public final class SkySurfGame extends ApplicationAdapter {
             case Input.Keys.UP: case Input.Keys.W: menu.move(-1); break;
             case Input.Keys.DOWN: case Input.Keys.S: menu.move(1); break;
             case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
-            case Input.Keys.ESCAPE: if (inGame) closeMenu(); break;
+            case Input.Keys.ESCAPE:
+                if (menu.levelsPage) backToMain();
+                else if (inGame) closeMenu();
+                break;
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
                 if (MainMenu.isSlider(menu.current()))
                     setSlider(menu.current(), menu.stepOf(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
                 else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
                 break;
-            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: {
-                int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
+            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: case Input.Keys.NUM_5:
+            case Input.Keys.NUM_6: case Input.Keys.NUM_7: case Input.Keys.NUM_8: case Input.Keys.NUM_9: {
+                int n = key - Input.Keys.NUM_1 + 1, i = menu.levelsPage ? menu.indexOfLevel(n) : menu.indexOfMode(n);
                 if (i >= 0) { menu.selected = i; activate(menu.current()); }
                 break;
             }
@@ -744,6 +844,12 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void activate(MainMenu.Item item) {
         if (item == MainMenu.Item.RESUME) closeMenu();
         else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
+        else if (item == MainMenu.Item.CAMPAIGN) menu.openLevels();
+        else if (item == MainMenu.Item.BACK) backToMain();
+        else if (item == MainMenu.Item.LEVEL) {
+            int i = menu.levelAt(menu.selected);
+            if (menu.isUnlocked(i)) startLevel(i);   // a locked row says what opens it
+        }
         else if (MainMenu.isChoice(item)) setLook(1);
         else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
     }
@@ -766,11 +872,19 @@ public final class SkySurfGame extends ApplicationAdapter {
         prefs.flush();
     }
 
+    /** The campaign page back to the main page, with the Campaign row selected. */
+    private void backToMain() {
+        menu.open(inGame, mode, levelIndex(), canQuit());
+        menu.selected = menu.items.indexOf(MainMenu.Item.CAMPAIGN, true);
+    }
+
+    private int levelIndex() { return level != null ? level.number - 1 : -1; }
+
     /** Pause and show the menu, with the mouse freed. */
     private void openMenu() {
-        if (script != null || (shotPath != null && !Boolean.getBoolean("skysurf.menu"))) return;
+        if (script != null || (shotPath != null && System.getProperty("skysurf.menu") == null)) return;
         menuOpen = true;
-        menu.open(inGame, mode, canQuit());
+        menu.open(inGame, mode, levelIndex(), canQuit());
         Gdx.input.setCursorCatched(false);
     }
 
@@ -787,17 +901,53 @@ public final class SkySurfGame extends ApplicationAdapter {
     /** Fly a mode from its start (picking the mode already flown restarts it). */
     private void startMode(GameMode m) {
         mode = m;
-        m.apply(tunables);
+        level = null;
+        retune();
+        beginRun();
+        flash(m.label);
+    }
+
+    /** Fly level i of the campaign (index into Level.ALL) from its start. */
+    private void startLevel(int i) {
+        level = Level.ALL[i];
+        mode = level.mode();
+        retune();
+        beginRun();
+        introTime = 7f;
+    }
+
+    /** After a level is complete: the next one, or back to the campaign's page after the last. */
+    private void nextLevel() {
+        if (level.number < Level.ALL.length) startLevel(level.number);
+        else { openMenu(); menu.openLevels(); }
+    }
+
+    /** Build what the mode or level needs (if it changed), put everything back and fly. */
+    private void beginRun() {
         if (!raceSignature().equals(builtRace)) buildWorld();
         if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
         else if (race != null) { race.restart(); spawnAtStart(); }
         else spawnBoard();
+        if (levelRun != null) levelRun.restart();
         clearEffects();
         snapshot();
         chase.snap();
         closeMenu();
         hintTime = 9f;
-        flash(m.label);
+        introTime = 0f;
+    }
+
+    /** A level was just completed: open the next, keep the best time (saved per player). */
+    private void saveLevel() {
+        int i = level.number - 1;
+        menu.done[i] = true;
+        menu.unlocked = Math.max(menu.unlocked, Math.min(Level.ALL.length, i + 2));
+        if (levelBest[i] < 0f || levelRun.result < levelBest[i]) levelBest[i] = levelRun.result;
+        if (prefs == null) return;
+        prefs.putInteger("levelsUnlocked", menu.unlocked);
+        prefs.putBoolean("levelDone" + i, true);
+        prefs.putFloat("levelBest" + i, levelBest[i]);
+        prefs.flush();
     }
 
     private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
@@ -920,13 +1070,16 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     private void resetBoard(String why) {
+        boolean restart = why.equals("reset");   // R; anything else is a crash
+        if (levelRun != null && restart) { levelRun.restart(); introTime = 0f; }
+        else if (levelRun != null) levelRun.onDeath();
         if (dogfight != null) {
             dogfight.restart(tunables);
             spawnBoard();
             clearEffects();
-            why = "wave restarted";
-        } else if (race == null) spawnBoard();
-        else if (why.equals("reset")) { race.restart(); spawnAtStart(); why = "race restarted"; }
+            why = level != null ? "level restarted" : "wave restarted";
+        } else if (race == null) { spawnBoard(); if (level != null && restart) why = "level restarted"; }
+        else if (restart) { race.restart(); spawnAtStart(); why = level != null ? "level restarted" : "race restarted"; }
         else respawnAtLastGate();
         snapshot();
         chase.snap();
@@ -938,7 +1091,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         Tunables t = tunables;
         return t.race + "/" + t.dogfight + "/" + t.pursuit + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
                 + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
-                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius;
+                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius + "/" + (level != null ? level.number : 0);
     }
 
     /** 300 m before the start/finish gate, lined up with it, at spawn speed. */
@@ -983,11 +1136,13 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (dogfight != null && dogfight.dead) {   // shot down: the wreck waits out the pause
                 dogfight.step(board, false, tunables, STEP);
                 if (dogfight.takeRespawn()) {
+                    if (levelRun != null) levelRun.onDeath();
                     spawnBoard();
                     snapshot();
                     chase.snap();
                     clearEffects();
-                    flash("wave restarted");
+                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                            ? "level restarted" : "wave restarted");
                 }
                 accumulator -= STEP;
                 continue;
@@ -1007,12 +1162,20 @@ public final class SkySurfGame extends ApplicationAdapter {
                 }
                 if (msg != null) flash(msg);
             }
-            if (track == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
+            if (track == null && levelRun == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
                 int ring = world.ringAlong(prevPos, board.pos);
                 if (ring >= 0) {
                     ringBoost(ring, theme.ringSpark[0], theme.ringSpark[1], theme.ringSpark[2]);
                     ringPassed = ring;
                 }
+            }
+            if (levelRun != null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {
+                levelRingBoosts();
+                levelEvents(levelRun.update(prevPos, board.pos, dogfight, race, tunables, STEP));
+            }
+            if (levelRun != null && stepCount == 60 && shotPath != null && Boolean.getBoolean("skysurf.levelDone")) {
+                levelRun.finishNow(dogfight);   // captures: -PlevelDone=true shows the result card
+                levelEvents(LevelRun.EV_COMPLETE);
             }
             accumulator -= STEP;
         }
@@ -1073,6 +1236,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.render(visible, env);
         if (boardShown) modelBatch.render(boardInst, env);
         if (dogfight != null) renderDogfight(delta, alpha);
+        if (levelRun != null) renderLevel();
         if (race != null) {
             for (int k = 0; k < gateInsts.size; k++) {
                 Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
@@ -1114,12 +1278,14 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         if (race != null) billboards.glow(track.gates.get(race.next).centre, tunables.raceGateRadius * 2.8f,
                 GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));
+        if (levelRun != null) levelGlows();
         billboards.end();
         trails.render(chase.cam, board.vel, boardShown ? board.speed : 0f);
         drawScreenFx(delta);
         if (menuOpen) drawMenu();
         else {
             if (race != null) drawGateMarker();
+            if (levelRun != null) drawLevelMarkers();
             if (dogfight != null) drawDogfightOverlay(delta);
             drawHud(delta);
         }
@@ -1160,7 +1326,10 @@ public final class SkySurfGame extends ApplicationAdapter {
      * A dot on a world point, pinned to the screen edge when it is off screen or behind (then
      * drawn at `offSize`). Call between shapes.begin(Filled) and end.
      */
-    private void drawMarker(Vector3 world, Color c, float size, float offSize) {
+    private void drawMarker(Vector3 world, Color c, float size, float offSize) { drawMarker(world, c, size, offSize, true); }
+
+    /** As above; unpinned (`pin` false), a point off screen or behind is not drawn at all. */
+    private void drawMarker(Vector3 world, Color c, float size, float offSize, boolean pin) {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         boolean behind = marker.set(world).sub(chase.cam.position).dot(chase.cam.direction) < 0;
         chase.cam.project(marker.set(world));
@@ -1168,6 +1337,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (behind) { x = 2 * cx - x; y = 2 * cy - y; }
         float m = 30f;
         boolean off = behind || x < m || x > w - m || y < m || y > h - m;
+        if (off && !pin) return;
         if (off) {   // push it out along its direction from the centre to the screen edge
             float dx = x - cx, dy = y - cy;
             float sc = Math.min((cx - m) / Math.max(1e-3f, Math.abs(dx)), (cy - m) / Math.max(1e-3f, Math.abs(dy)));
@@ -1208,7 +1378,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                             : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
                     if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
                     if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
-                    flash(tunables.pursuit ? "Pursuer down" : "Target down");
+                    flash(g != null && g.kind == Dogfight.PURSUER ? "Pursuer down" : g != null && g.kind == Dogfight.BALLOON ? "Balloon down" : "Target down");
                     break;
                 }
                 case Dogfight.EV_BURST:
@@ -1229,7 +1399,8 @@ public final class SkySurfGame extends ApplicationAdapter {
                     particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
                     feel.add(1f);
                     if (wind != null) wind.boom(1f);
-                    flash("Shot down - the wave restarts");
+                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                            ? "Shot down - the level restarts" : "Shot down - the wave restarts");
                     break;
                 case Dogfight.EV_STOP:
                     if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, lu), 1.5f), 2.5f);
@@ -1245,6 +1416,10 @@ public final class SkySurfGame extends ApplicationAdapter {
                     particles.muzzle(e.pos, tmpV.setZero(), FIRE.r, FIRE.g, FIRE.b, 3f);
                     break;
                 case Dogfight.EV_CLEARED:
+                    if (level != null) {   // the level says what clearing means
+                        if (level.relic == Level.Relic.HEIST) flash("Hunters down: the beacon is open");
+                        break;
+                    }
                     flash("Wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  -  best" : "")
                             + "   R to fly it again");
                     break;
@@ -1480,6 +1655,221 @@ public final class SkySurfGame extends ApplicationAdapter {
         shapes.end();
     }
 
+    // ---- Campaign view (levels-brief.md) --------------------------------------------------------
+
+    /** Effects and messages for what the level reported this step. */
+    private void levelEvents(int ev) {
+        if (ev == 0) return;
+        LevelRun lr = levelRun;
+        if ((ev & LevelRun.EV_HEAL) != 0) {
+            particles.pop(lr.eventAt, LevelRun.HEAL_RADIUS, HEAL.r, HEAL.g, HEAL.b);
+            flash("Hull mended +" + Math.round(level.healAmount));
+        }
+        if ((ev & LevelRun.EV_HULL_FULL) != 0) flash("Hull full: the ring keeps its charge");
+        if ((ev & LevelRun.EV_RELAY) != 0) {
+            particles.pop(lr.eventAt, LevelRun.RELAY_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+            flash("Relay " + lr.relaysLit() + "/" + lr.relays.size + " awake");
+            if (wind != null) wind.boom(0.25f);
+        }
+        if ((ev & LevelRun.EV_UNSEALED) != 0) {
+            flash(level.relic == Level.Relic.RELAYS ? "The seal breaks: take the core" : "The shield is down: take the core");
+            if (wind != null) wind.boom(0.5f);
+        }
+        if ((ev & LevelRun.EV_SEALED) != 0)
+            flash(level.relic == Level.Relic.RELAYS ? "Sealed: wake every relay first" : "Shielded: down every turret first");
+        if ((ev & LevelRun.EV_TAKEN) != 0) {
+            particles.pop(lr.eventAt, LevelRun.CORE_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+            feel.add(0.25f);
+            if (wind != null) wind.boom(0.7f);
+            if (level.relic == Level.Relic.HEIST) flash("Core taken: the hunters are coming");
+        }
+        if ((ev & LevelRun.EV_HOME_SHUT) != 0) flash("The beacon stays shut while hunters fly");
+        if ((ev & LevelRun.EV_COMPLETE) != 0) {
+            saveLevel();
+            introTime = 0f;
+            statusTime = 0f;   // the result card says it; a lap's message would only repeat it
+            if (wind != null) wind.boom(0.4f);
+        }
+    }
+
+    /** Healing and relay rings (facing the screen, as the gates do), the home beacon, and the relic. Inside modelBatch. */
+    private void renderLevel() {
+        LevelRun lr = levelRun;
+        int k = 0;
+        for (LevelRun.Ring r : lr.heals) {
+            ModelInstance inst = levelRingInsts.get(k++);
+            ringColour(inst, r.taken ? SPENT : HEAL, r.taken ? 0f : 0.55f);
+            billboard(inst, r.centre);
+            inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
+            modelBatch.render(inst, env);
+        }
+        for (LevelRun.Ring r : lr.relays) {
+            ModelInstance inst = levelRingInsts.get(k++);
+            ringColour(inst, r.taken ? MENU_ACCENT : tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f),
+                    r.taken ? 0.8f : 0.15f);
+            if (!r.taken) ((ColorAttribute) inst.materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.25f);
+            billboard(inst, r.centre);
+            inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
+            modelBatch.render(inst, env);
+        }
+        if (lr.home != null) {   // the beacon: gold while shut, green once it takes the core
+            boolean open = lr.homeOpen(dogfight);
+            ringColour(homeInst, open ? HEAL : MENU_ACCENT, lr.coreTaken ? 0.7f : 0.25f);
+            billboard(homeInst, lr.home.centre);
+            float sc = lr.home.radius / SkyWorld.RING_OUTER;
+            homeInst.transform.scale(sc, sc, sc);
+            modelBatch.render(homeInst, env);
+            if (lr.coreTaken && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, open ? HEAL : MENU_ACCENT, 6f, 0.45f);
+        }
+        if (!lr.hasCore) return;
+        if (!lr.coreTaken) {   // its column of light: thin and faint while sealed, bright once it can be taken
+            boolean sealed = lr.sealed(dogfight);
+            beam(lr.core, lr.coreUp, 9f, MENU_ACCENT, sealed ? 4f : 7f, sealed ? 0.3f : 0.5f);   // ~3 px wide at 2 km
+        }
+        // The core: a glowing sphere in a turning gyroscope; carried, it rides just behind the board.
+        Vector3 at = sp;
+        float size = 1f;
+        if (lr.coreTaken) {
+            hf.set(0, 0, -1).mul(drawRot);
+            by.set(0, 1, 0).mul(drawRot);
+            at.set(drawPos).mulAdd(hf, -2.6f).mulAdd(by, -0.3f);
+            size = 0.16f;
+        } else at.set(lr.core);
+        float pulse = 0.75f + 0.25f * MathUtils.sin(viewTime * 3f);
+        coreInst.transform.setToTranslationAndScaling(at, tmpV.set(4.5f, 4.5f, 4.5f).scl(size));
+        ringColour(coreInst, MENU_ACCENT, pulse);
+        modelBatch.render(coreInst, env);
+        for (int i = 0; i < gyro.length; i++) {
+            float sc = 0.8f * size;   // the gyroscope's rings: 8.4 m, inside the 12 m shield
+            gyro[i].transform.setToTranslation(at).rotate(lr.coreUp, viewTime * (i == 0 ? 70f : -45f))
+                    .rotate(Vector3.X, 90f + i * 60f + viewTime * (i == 0 ? 25f : 40f)).scale(sc, sc, sc);
+            ringColour(gyro[i], tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f), 0f);
+            ((ColorAttribute) gyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.35f);
+            modelBatch.render(gyro[i], env);
+        }
+        if (lr.sealed(dogfight)) {   // the shield: a faint shell at the pickup radius
+            shieldInst.transform.setToTranslationAndScaling(lr.core, tmpV.set(1f, 1f, 1f).scl(LevelRun.CORE_RADIUS));
+            ringColour(shieldInst, MENU_ACCENT, 0.3f);
+            ((BlendingAttribute) shieldInst.materials.get(0).get(BlendingAttribute.Type)).opacity = 0.16f + 0.05f * MathUtils.sin(viewTime * 2f);
+            modelBatch.render(shieldInst, env);
+        }
+    }
+
+    /** A translucent column of light `width` wide, from `from` (plus `lift` along up) 400 m up. */
+    private void beam(Vector3 from, Vector3 up, float lift, Color c, float width, float opacity) {
+        hf.set(Math.abs(up.x) < 0.9f ? 1f : 0f, Math.abs(up.x) < 0.9f ? 0f : 1f, 0f);
+        bx.set(hf).crs(up).nor();
+        bz.set(bx).crs(up).nor();
+        float len = 400f;
+        Basis.set(beamInst.transform, bx, up, bz, tmpV.set(from).mulAdd(up, lift + len / 2f)).scale(width, len, width);
+        ringColour(beamInst, c, 1f);
+        ((BlendingAttribute) beamInst.materials.get(0).get(BlendingAttribute.Type)).opacity = opacity;
+        modelBatch.render(beamInst, env);
+    }
+
+    /** Set an instance's first material to colour c, glowing at `glow` of it. */
+    private static void ringColour(ModelInstance inst, Color c, float glow) {
+        Material m = inst.materials.get(0);
+        ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(c);
+        ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(c).mul(glow);
+    }
+
+    /** Halos: lit healing rings, the core, and the open beacon (between billboards.begin and end). */
+    private void levelGlows() {
+        LevelRun lr = levelRun;
+        float pulse = 0.5f + 0.5f * MathUtils.sin(viewTime * 4f);
+        for (LevelRun.Ring r : lr.heals)
+            if (!r.taken) billboards.glow(r.centre, r.radius * 2.4f, HEAL.r, HEAL.g, HEAL.b, 0.07f + 0.04f * pulse);
+        if (lr.hasCore && !lr.coreTaken)
+            billboards.glow(lr.core, lr.sealed(dogfight) ? 40f : 60f, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b, 0.2f + 0.1f * pulse);
+        if (lr.home != null && lr.coreTaken)
+            billboards.glow(lr.home.centre, lr.home.radius * 2.6f, lr.homeOpen(dogfight) ? HEAL.r : MENU_ACCENT.r,
+                    lr.homeOpen(dogfight) ? HEAL.g : MENU_ACCENT.g, lr.homeOpen(dogfight) ? HEAL.b : MENU_ACCENT.b, 0.12f + 0.06f * pulse);
+    }
+
+    /**
+     * Where to go: dark relays and the core (pinned to the screen edge), the beacon while the core
+     * is carried, and healing rings once the hull is hurt (pinned only when it is low).
+     */
+    private void drawLevelMarkers() {
+        LevelRun lr = levelRun;
+        if (lr.complete) return;
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        if (dogfight != null && !dogfight.dead && dogfight.hp < tunables.playerHp) {
+            boolean low = dogfight.hp < tunables.playerHp * 0.5f;
+            for (LevelRun.Ring r : lr.heals) if (!r.taken) drawMarker(r.centre, HEAL, 5f, 9f, low);
+        }
+        for (LevelRun.Ring r : lr.relays) if (!r.taken) drawMarker(r.centre, MENU_ACCENT, 6f, 10f, true);
+        // The core's marker leaves it once it is near and in view: the core and its beam show themselves.
+        if (lr.hasCore && !lr.coreTaken && !(lr.core.dst(board.pos) < 900f && inView(lr.core))) {
+            boolean sealed = lr.sealed(dogfight);
+            drawMarker(lr.core, sealed ? HUD_MUTED : MENU_ACCENT, sealed ? 5f : 8f, sealed ? 9f : 13f, true);
+        }
+        if (lr.home != null && lr.coreTaken) drawMarker(lr.home.centre, lr.homeOpen(dogfight) ? HEAL : MENU_ACCENT, 8f, 13f, true);
+        shapes.end();
+    }
+
+    /** True if a world point is in front of the camera and on screen. */
+    private boolean inView(Vector3 p) {
+        if (marker.set(p).sub(chase.cam.position).dot(chase.cam.direction) <= 0) return false;
+        chase.cam.project(marker.set(p));
+        return marker.x >= 0 && marker.y >= 0 && marker.x <= Gdx.graphics.getWidth() && marker.y <= Gdx.graphics.getHeight();
+    }
+
+    /** What the level asks now, in one line under its panel. */
+    private String objective() {
+        LevelRun lr = levelRun;
+        String o;
+        switch (level.relic) {
+            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay to break the seal" : "Take the core"; break;
+            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: take the core"; break;
+            case HEIST:
+                o = !lr.coreTaken ? "Take the core from among the turrets"
+                        : lr.homeOpen(dogfight) ? "Carry the core home through the beacon" : "Shoot down the hunters, then carry the core home";
+                break;
+            default:
+                o = level.kind == Level.Kind.RACE ? "" : dogfight != null && dogfight.turretCount() > 0 ? "Down every turret"
+                        : dogfight != null && dogfight.balloonCount() > 0 ? "Pop every balloon" : "Shoot down every pursuer";
+                break;
+        }
+        return o;
+    }
+
+    /** Relays or the core (the hero) and the clock: top left, for a level with no race or dogfight panel. */
+    private void drawExplorePanel(float x, float top, float k) {
+        LevelRun lr = levelRun;
+        boolean sealed = lr.sealed(dogfight);
+        String hero = lr.complete ? "Core taken" : sealed ? "Relays " + lr.relaysLit() + "/" + lr.relays.size : "Seal broken";
+        fonts.draw(batch, fonts.display, hero, x, top, 38f * k, lr.complete ? HUD_GOOD : HUD_TEXT, Align.left);
+        float best = levelBest[level.number - 1];
+        fonts.draw(batch, fonts.ui, clock(lr.complete ? lr.result : lr.time) + "     Best " + clock(best), x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+    }
+
+    /** The level's name, the intro card while it is new, and the result card once it is complete. */
+    private void drawLevelText(int w, int h, float k, float m, float delta) {
+        LevelRun lr = levelRun;
+        float lw = fonts.draw(batch, fonts.ui, "Level " + level.number + " of " + Level.ALL.length, m, h - m, 15f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, level.name, m + lw + 10f * k, h - m, 15f * k, HUD_TEXT, Align.left);
+        introTime = Math.max(0f, introTime - delta);
+        float cy = h * 0.70f;
+        if (lr.complete) {
+            boolean last = level.number == Level.ALL.length;
+            fonts.draw(batch, fonts.display, last ? "Campaign complete" : "Level complete", w / 2f, cy + 40f * k, 40f * k, HUD_GOOD, Align.center);
+            String time = (level.kind == Level.Kind.RACE ? "Lap " : "Time ") + clock(lr.result)
+                    + (levelPar > 0f ? "     Par " + clock(levelPar) + (lr.result <= levelPar ? ", beaten" : "") : "")
+                    + "     Best " + clock(levelBest[level.number - 1]);
+            fonts.draw(batch, fonts.ui, time, w / 2f, cy - 6f * k, 20f * k, HUD_TEXT, Align.center);
+            fonts.draw(batch, fonts.ui, (last ? "Enter  Campaign" : "Enter  Next: " + Level.ALL[level.number].name)
+                    + "        R  Fly it again        Esc  Menu", w / 2f, cy - 38f * k, 17f * k, HUD_MUTED, Align.center);
+        } else if (introTime > 0f) {
+            float a = MathUtils.clamp(introTime / 1f, 0f, 1f);
+            fonts.draw(batch, fonts.display, level.name, w / 2f, cy + 30f * k, 40f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+            fonts.draw(batch, fonts.ui, level.intro, w / 2f, cy - 14f * k, 19f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+        }
+    }
+
     // ---- HUD and menu (ui-design: one hero per mode, quiet labels, text outlined over the world) ----
 
     // Palette: text, muted text, accent (amber), good (green), danger (red); panels are dark glass.
@@ -1535,8 +1925,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         float speedFill = board.speed / Math.max(1f, tunables.maxThrust);
         float sw = 220f * k, sx0 = w / 2f - sw / 2f, sy0 = m;
         meter(sx0, sy0, sw, 5f * k, speedFill, input.thrust ? MENU_ACCENT : HUD_MUTED);
-        float panelY = h - m;
-        if (dogfight != null && !dogfight.cleared && !dogfight.dead) {
+        float panelY = h - m - (level != null ? 28f * k : 0f);   // a level's name sits above its panel
+        if (dogfight != null && showMeters()) {
             float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
             float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
             float bx = m + 52f * k, bw = 150f * k;
@@ -1567,6 +1957,17 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         if (race != null) drawRacePanel(m, panelY, k);
         if (dogfight != null) drawDogfightPanel(m, panelY, k);
+        if (levelRun != null) {
+            if (race == null && dogfight == null) drawExplorePanel(m, panelY, k);
+            float oy = panelY - (race != null ? 128f : dogfight != null ? (showMeters() ? 152f : 76f) : 76f) * k;
+            if (!levelRun.complete) {   // what to do (accent), then the rings left (green), each on its own short line
+                String o = objective();
+                if (!o.isEmpty()) { fonts.draw(batch, fonts.ui, o, m, oy, 16f * k, MENU_ACCENT, Align.left); oy -= 22f * k; }
+                if (levelRun.heals.size > 0)
+                    fonts.draw(batch, fonts.ui, "Green rings mend the hull: " + levelRun.healsLeft() + " left", m, oy, 16f * k, HUD_GOOD, Align.left);
+            }
+            drawLevelText(w, h, k, m, delta);
+        }
 
         // The latest event, top centre, fading out over its last 0.6 s.
         if (statusTime > 0 && !status.isEmpty()) {
@@ -1590,16 +1991,29 @@ public final class SkySurfGame extends ApplicationAdapter {
         fonts.draw(batch, fonts.display, race.timing ? clock(race.lapTime(stepCount * STEP)) : "Ready", x, top - 18f * k, 46f * k, HUD_TEXT, Align.left);
         float gw = fonts.draw(batch, fonts.ui, "Gate " + gate + "/" + track.gates.size, x, top - 72f * k, 20f * k, HUD_TEXT, Align.left);
         fonts.draw(batch, fonts.ui, Math.round(g.centre.dst(board.pos)) + " m", x + gw + 12f * k, top - 72f * k, 20f * k, HUD_MUTED, Align.left);
-        String times = "Last " + clock(race.lastLap) + "     Best " + clock(race.bestLap);
-        fonts.draw(batch, fonts.ui, race.timing ? times : "Fly through the green gate to start", x, top - 100f * k, 16f * k, HUD_MUTED, Align.left);
+        String times = "Last " + clock(race.lastLap) + "     Best " + clock(race.bestLap) + (levelPar > 0f ? "     Par " + clock(levelPar) : "");
+        fonts.draw(batch, fonts.ui, race.timing ? times : "Fly through the green gate to start" + (levelPar > 0f ? "     Par " + clock(levelPar) : ""),
+                x, top - 100f * k, 16f * k, HUD_MUTED, Align.left);
     }
 
     /** Wave or turret count (the hero), the clock, and the hull and gun meters: top left. */
     private void drawDogfightPanel(float x, float top, float k) {
         String hero, sub;
         Color heroC = HUD_TEXT;
-        if (dogfight.dead) { hero = "Shot down"; sub = "The wave restarts"; heroC = HUD_BAD; }
-        else if (dogfight.cleared) {
+        boolean whole = level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST);
+        if (dogfight.dead) { hero = "Shot down"; sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
+        else if (levelRun != null && levelRun.complete) {
+            hero = "Complete";
+            heroC = HUD_GOOD;
+            sub = clock(levelRun.result) + "     Best " + clock(levelBest[level.number - 1]);
+        } else if (dogfight.cleared && levelRun != null) {   // the heist: hunters down, the core still to bring home
+            hero = "Hunters down";
+            heroC = HUD_GOOD;
+            sub = clock(levelRun.time);
+        } else if (dogfight.wavesHeld) {
+            hero = "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
+            sub = clock(levelRun != null ? levelRun.time : dogfight.time);
+        } else if (dogfight.cleared) {
             hero = "Cleared";
             heroC = HUD_GOOD;
             sub = clock(dogfight.lastTime) + "     Best " + clock(dogfight.best) + "     R to fly it again";
@@ -1608,17 +2022,27 @@ public final class SkySurfGame extends ApplicationAdapter {
             sub = dogfight.spawnPending ? "Next wave in " + (int) Math.ceil(dogfight.waveTimer) + " s"
                     : dogfight.pursuersAlive() + (dogfight.pursuersAlive() == 1 ? " pursuer left" : " pursuers left");
         } else {
-            hero = "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
-            sub = clock(dogfight.time) + "     Best " + clock(dogfight.best);
+            boolean balloons = dogfight.turretCount() == 0 && dogfight.balloonCount() > 0;
+            hero = balloons ? "Balloons " + dogfight.balloonsAlive() + "/" + dogfight.balloonCount()
+                    : "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
+            float best = level != null ? levelBest[level.number - 1] : dogfight.best;
+            sub = clock(levelRun != null ? levelRun.time : dogfight.time) + "     Best " + clock(best);
         }
         fonts.draw(batch, fonts.display, hero, x, top, 38f * k, heroC, Align.left);
-        if (tunables.pursuit && !dogfight.dead && !dogfight.cleared) sub += "     " + clock(dogfight.time);
+        if (tunables.pursuit && !dogfight.dead && !dogfight.cleared && !dogfight.wavesHeld) sub += "     " + clock(levelRun != null ? levelRun.time : dogfight.time);
         fonts.draw(batch, fonts.ui, sub, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
-        if (dogfight.dead || dogfight.cleared) return;
+        if (!showMeters()) return;
         fonts.draw(batch, fonts.ui, "Hull", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
         boolean hot = dogfight.gun.overheated();
         fonts.draw(batch, fonts.ui, "Gun", x, top - 116f * k, 16f * k, hot ? HUD_BAD : HUD_MUTED, Align.left);
         if (hot) fonts.draw(batch, fonts.ui, "Overheated", x + 214f * k, top - 116f * k, 16f * k, HUD_BAD, Align.left);
+    }
+
+    /** Hull and gun meters show while there is fighting to do (a heist keeps them until the core is home). */
+    private boolean showMeters() {
+        if (dogfight == null || dogfight.dead) return false;
+        if (levelRun != null) return !levelRun.complete;
+        return !dogfight.cleared;
     }
 
     /**
@@ -1628,7 +2052,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void keyChips(int w, float k, float alpha, boolean caps) {
         String[][] keys = dogfight != null
                 ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
-                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"R", race != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
+                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"R", race != null || level != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
         float total = 0f;   // shrink the strip to fit a narrow window
         for (String[] kv : keys)
             total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;
@@ -1722,33 +2146,50 @@ public final class SkySurfGame extends ApplicationAdapter {
         fonts.begin(batch);
         fonts.outline(0f);   // on the panel, no outline needed
         float left = menu.panelX + pad, top = menu.panelY + menu.panelH;
-        fonts.draw(batch, fonts.display, "Sky Surf", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
-        fonts.draw(batch, fonts.ui, inGame ? "Paused" : "Pick a mode", left, top - 72f * k, 17f * k, MENU_MUTED, Align.left);
+        int doneCount = 0;
+        for (boolean d : menu.done) if (d) doneCount++;
+        fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : "Sky Surf", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
+        fonts.draw(batch, fonts.ui, menu.levelsPage ? "One new idea per level: gates, a relic, the gun, flak, pursuers, a heist"
+                : inGame ? "Paused" : "Pick a mode", left, top - 72f * k, 17f * k, MENU_MUTED, Align.left);
         for (int i = 0; i < menu.items.size; i++) {
             MainMenu.Item item = menu.items.get(i);
             GameMode md = MainMenu.modeOf(item);
+            int li = menu.levelAt(i);
+            Level lv = li >= 0 ? Level.ALL[li] : null;
+            boolean locked = lv != null && !menu.isUnlocked(li);
             float ry = menu.rowY(i) + menu.rowH;
             boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
-            String name = md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
+            String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
+                    : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
                     : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake"
                     : item == MainMenu.Item.LOOK ? "Look" : "Quit";
-            String blurb = md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
+            String blurb = lv != null ? (locked ? "Finish level " + (lv.number - 1) + " to open" : lv.blurb)
+                    : md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to " + (level != null ? level.name : "the " + mode.label.toLowerCase())
+                    : item == MainMenu.Item.CAMPAIGN ? "Nine levels, from the first gates to the heist"
+                    : item == MainMenu.Item.BACK ? "To the main menu"
                     : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
                     : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view"
                     : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD" : "Close the game";
-            fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+            Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
+            fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, nameC, Align.left);
             fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
             if (slider) fonts.draw(batch, fonts.ui, menu.valueLabel(item), menu.trackX1 + 16f * k,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
-            String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1) : "";
-            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k, MENU_MUTED, Align.right);
+            String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1)
+                    : item == MainMenu.Item.CAMPAIGN ? (menu.playingLevel >= 0 ? "flying now     " : "") + doneCount + "/" + Level.ALL.length + " done"
+                    : lv == null ? ""
+                    : locked ? "locked"
+                    : (li == menu.playingLevel ? "flying now     " : "") + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
+            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k,
+                    lv != null && !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED, Align.right);
         }
         String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
                 : MainMenu.isChoice(menu.current()) ? "Left/Right, Enter or click to change     Up/Down to move"
+                : menu.levelsPage ? "Up/Down or 1-9 to choose     Enter or click to fly     Esc back"
                 : "Up/Down or 1-4 to choose     Enter or click to fly";
-        fonts.draw(batch, fonts.ui, keys + (inGame ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);
         fonts.end(batch);
         batch.end();

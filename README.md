@@ -15,8 +15,10 @@ and the `.claude/guard-rules` examples.
 ln -sf ../../scripts/precommit.sh "$(git rev-parse --git-common-dir)/hooks/pre-commit"
 ```
 
-The game opens on a main menu over the paused world: Free flight, Race or Dogfight (Up/Down or
-1-3, Enter or click); Esc in flight opens it again with Resume. tunables.json's `race` and
+The game opens on a main menu over the paused world, on Campaign: nine levels that add one idea
+each (`levels-brief.md`; finishing one opens the next, Enter after a win flies the next). Below it
+the free modes: Free flight, Race, Dogfight or Pursuers (Up/Down or 1-4, Enter or click); Esc in
+flight opens it again with Resume. tunables.json's `race` and
 `dogfight` keys pick the mode it boots on; after that the menu's pick holds until those keys change
 in the file (F5). Capture and scripted runs skip the menu (`-Pmenu=true` shows it).
 Mouse sensitivity is a menu row (Left/Right or drag the bar, 13%-283% in 19% steps), multiplying all
@@ -71,6 +73,7 @@ Capture flags (for checking changes without playing):
   mx=, my= in px per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
 - `-Pdogfight=true` turns dogfight mode on for that run; `-PspawnHeading=<deg>` turns the spawn
   (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
+- `-Plevel=<1-9>` flies that campaign level; `-Pmenu=levels` captures the campaign page.
 - `-Prace=true` race mode for that run; `-Pdebug=true` shows the F3 debug HUD (flight readout,
   mouse readout, every tunable) in the capture.
 - `-Plook=ember` captures in another visual type (`Theme.ALL`: `day`, `ember`, `relic`, `bronze`,

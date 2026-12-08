@@ -2,13 +2,14 @@ package skysurf;
 
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.IntArray;
 
 /**
  * The main menu's items, selection and layout, in screen pixels with y up. Plain maths, no Gdx.*
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, LOOK, QUIT }
+    public enum Item { RESUME, CAMPAIGN, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, LOOK, QUIT, BACK, LEVEL }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -68,9 +69,19 @@ public final class MainMenu {
     }
 
     public final Array<Item> items = new Array<>();
+    /** Per row: the index into Level.ALL of a LEVEL row, else -1. */
+    public final IntArray levelOf = new IntArray();
     public int selected;
     /** The mode being flown, shown on its row; null before the first pick. */
     public GameMode playing;
+    /** The level being flown (index into Level.ALL), or -1. */
+    public int playingLevel = -1;
+    /** True while the menu shows the campaign's level list rather than the main page. */
+    public boolean levelsPage;
+    /** How many levels are open to play (the first always; each completed one opens the next). */
+    public int unlocked = 1;
+    /** Levels completed (index into Level.ALL). */
+    public boolean[] done = new boolean[Level.ALL.length];
 
     // Layout from the last layout() call.
     public float scale, panelX, panelY, panelW, panelH, rowH, headerH, footerH;
@@ -79,13 +90,48 @@ public final class MainMenu {
      * Open on `current`: Resume first when a flight is in progress (and selected), otherwise the
      * current mode is selected so Enter flies it. Quit only where the game can close itself.
      */
-    public void open(boolean inGame, GameMode current, boolean canQuit) {
+    public void open(boolean inGame, GameMode current, boolean canQuit) { open(inGame, current, -1, canQuit); }
+
+    /**
+     * The main page. At boot the Campaign is selected (the way in for a new player); in flight,
+     * Resume. `level` is the level being flown, or -1.
+     */
+    public void open(boolean inGame, GameMode current, int level, boolean canQuit) {
+        levelsPage = false;
         items.clear();
+        levelOf.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE, Item.LOOK);
+        items.addAll(Item.CAMPAIGN, Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE, Item.LOOK);
         if (canQuit) items.add(Item.QUIT);
-        playing = inGame ? current : null;
-        selected = inGame ? 0 : Math.max(0, items.indexOf(itemOf(current), true));
+        for (int i = 0; i < items.size; i++) levelOf.add(-1);
+        playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's
+        playingLevel = inGame ? level : -1;
+        selected = inGame ? 0 : items.indexOf(Item.CAMPAIGN, true);
+    }
+
+    /** The campaign's page: Back, then one row per level; the next level to play is selected. */
+    public void openLevels() {
+        levelsPage = true;
+        items.clear();
+        levelOf.clear();
+        items.add(Item.BACK);
+        levelOf.add(-1);
+        for (int i = 0; i < Level.ALL.length; i++) { items.add(Item.LEVEL); levelOf.add(i); }
+        int next = 0;   // the first open level not yet done, else the level flown, else the last open one
+        while (next < Math.min(unlocked, Level.ALL.length) - 1 && done[next]) next++;
+        if (playingLevel >= 0 && done[next]) next = playingLevel;
+        selected = 1 + next;
+    }
+
+    /** True if level i (index into Level.ALL) can be flown. */
+    public boolean isUnlocked(int i) { return i >= 0 && i < Math.max(1, unlocked); }
+
+    /** The level on row i, or -1. */
+    public int levelAt(int row) { return row >= 0 && row < levelOf.size ? levelOf.get(row) : -1; }
+
+    /** The row for a level's number key on the campaign page (1-9), or -1. */
+    public int indexOfLevel(int number) {
+        return levelsPage && number >= 1 && number <= Level.ALL.length ? number : -1;
     }
 
     /** Move the selection by d rows, wrapping. */
@@ -117,7 +163,7 @@ public final class MainMenu {
 
     /** The row for a mode's number key (1 free flight, 2 race, 3 dogfight, 4 pursuers), or -1. */
     public int indexOfMode(int number) {
-        if (number < 1 || number > GameMode.values().length) return -1;
+        if (levelsPage || number < 1 || number > GameMode.values().length) return -1;
         return items.indexOf(itemOf(GameMode.values()[number - 1]), true);
     }
 
@@ -148,7 +194,7 @@ public final class MainMenu {
     public void layout(int w, int h) {
         scale = MathUtils.clamp(h / 720f, 1f, 2.5f);
         panelW = Math.min(560f * scale, w - 32f);
-        rowH = 62f * scale;
+        rowH = (levelsPage ? 52f : 62f) * scale;
         headerH = 104f * scale;
         footerH = 54f * scale;
         panelH = headerH + items.size * rowH + footerH;

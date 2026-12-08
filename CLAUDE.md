@@ -70,6 +70,12 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
   reopens it. The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `sky-surf`), not a tunable.
+- Campaign (`levels-brief.md`): nine levels in `Level.ALL` (races, a relic level, dogfights, pursuers, the
+  heist), each adding at most one mechanic; `LevelRun` holds healing rings, relay rings, the relic core and
+  the heist's beacon; pure and tested in `LevelTest`. A level's numbers go onto a fresh read of the file
+  (`retune`), so the menu's modes keep the file's. `Dogfight(world, t, level)` places the level's turret
+  clusters (turrets alongside pursuers too), holds the heist's waves until `releaseWaves`, and stops firing
+  on `ceaseFire`. Progress is the player's own (Preferences). Captures: `-Plevel=<n>`, `-Pmenu=levels`.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its

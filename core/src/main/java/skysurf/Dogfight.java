@@ -17,6 +17,10 @@ import com.badlogic.gdx.utils.Array;
  * Phase B (pursuit on): no balloons or turrets; waves of 1, 2, ... pursuitWaves pursuers, each a
  * Pursuer (the player's flight model and gun, flown by a pilot), spawned pursuerSpawnDistance
  * ahead of the player. Dying restarts the current wave.
+ *
+ * Levels (levels-brief.md, built with a Level): turret clusters where the level puts them, turrets
+ * alongside pursuers, waves held until the level releases them (the heist), healing, and a cease
+ * fire once the level is won.
  */
 public final class Dogfight {
     public static final int BALLOON = 0, TURRET = 1, PURSUER = 2;
@@ -56,6 +60,12 @@ public final class Dogfight {
 
     public float hp, time, best = -1f, lastTime = -1f;
     public boolean dead, cleared;
+    /** The level is won: turrets and pursuers hold their fire. Cleared by restart. */
+    public boolean ceaseFire;
+    /** The level this dogfight was laid out for, or null (the menu's modes). */
+    public final Level level;
+    /** Pursuit waves wait for releaseWaves() (the heist: they launch when the core is taken). */
+    public boolean wavesHeld;
     private float deadTimer;
     private boolean respawn;
     private int restarts;
@@ -86,9 +96,12 @@ public final class Dogfight {
     private RandomXS128 rng = new RandomXS128(1);
     private final Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3(), e = new Vector3();
 
-    public Dogfight(SkyWorld world, Tunables t) {
+    public Dogfight(SkyWorld world, Tunables t) { this(world, t, null); }
+
+    public Dogfight(SkyWorld world, Tunables t, Level level) {
         this.world = world;
         this.planet = world.planet;
+        this.level = level;
         for (int i = 0; i < HIST; i++) { histPos[i] = new Vector3(); histVel[i] = new Vector3(); }
         placeTargets(t);
         restart(t);
@@ -98,7 +111,7 @@ public final class Dogfight {
 
     /** Balloons down the spawn run; turrets on pillar tops in two clusters, so their fire overlaps. */
     private void placeTargets(Tunables t) {
-        if (t.pursuit) return;   // phase B answers its own question first: pursuers only
+        if (t.pursuit && level == null) return;   // phase B answers its own question first: pursuers only
         for (int i = 0; i < t.dogfightBalloons; i++) {
             Target g = new Target();
             g.kind = BALLOON;
@@ -109,10 +122,39 @@ public final class Dogfight {
             world.clearAround(g.pos, g.radius + 15f);
             targets.add(g);
         }
+        if (level != null) {
+            for (float[] c : level.clusters) placeCluster((int) c[0], c[1], c[2] * MathUtils.degRad, t);
+            return;
+        }
         int n = Math.max(0, t.dogfightTurrets), first = (n + 1) / 2;
         placeCluster(first, 1300f, 0.6f, t);
         placeCluster(n - first, 1600f, -0.9f, t);
     }
+
+    public int balloonsAlive() {
+        int n = 0;
+        for (Target g : targets) if (g.kind == BALLOON && g.alive) n++;
+        return n;
+    }
+
+    public int balloonCount() {
+        int n = 0;
+        for (Target g : targets) if (g.kind == BALLOON) n++;
+        return n;
+    }
+
+    /** Mend the hull by `amount`, up to full; false if it was already full (or the board is down). */
+    public boolean heal(float amount, Tunables t) {
+        if (dead || hp >= t.playerHp) return false;
+        hp = Math.min(t.playerHp, hp + amount);
+        return true;
+    }
+
+    /** The held waves may launch: the first spawns next step. */
+    public void releaseWaves() { wavesHeld = false; }
+
+    /** True if dying restarts everything (a dogfight, the heist) rather than just the current wave. */
+    private boolean restartsWhole(Tunables t) { return !t.pursuit || (level != null && level.relic == Level.Relic.HEIST); }
 
     private void placeCluster(int count, float distance, float azimuth, Tunables t) {
         Vector3 centre = planet.pointAtPolar(distance, azimuth, 0f, new Vector3());
@@ -155,7 +197,8 @@ public final class Dogfight {
         rng = new RandomXS128(1000L + restarts++);
         hp = t.playerHp;
         time = 0;
-        dead = cleared = false;
+        dead = cleared = ceaseFire = false;
+        wavesHeld = level != null && level.relic == Level.Relic.HEIST;
         locked = null;
         rounds.clear();
         gun.reset();
@@ -276,7 +319,7 @@ public final class Dogfight {
         if (dead) {
             deadTimer -= dt;
             if (deadTimer <= 0f) {
-                if (t.pursuit) restartWave(t); else restart(t);
+                if (restartsWhole(t)) restart(t); else restartWave(t);
                 respawn = true;
                 return;
             }
@@ -284,7 +327,7 @@ public final class Dogfight {
             time += dt;
         }
         for (Target g : targets) g.prevPos.set(g.pos);
-        if (t.pursuit && spawnPending && !dead) {
+        if (t.pursuit && spawnPending && !dead && !wavesHeld) {
             waveTimer -= dt;
             if (waveTimer <= 0f) { spawnWave(board, t); spawnPending = false; }
         }
@@ -294,13 +337,13 @@ public final class Dogfight {
         // behind its aim, ~5 m at 320 m/s).
         moveRounds(board, t, dt);
         updateLock(board, t);
-        int shots = dead ? 0 : gun.update(trigger, t, dt);
+        int shots = dead ? 0 : gun.update(trigger, t, dt);   // the player may still shoot after a cease fire
         for (int i = 0; i < shots; i++) fireRound(board, t);
         for (Target g : targets) {
             g.hitFlash = Math.max(0f, g.hitFlash - dt);
             if (g.kind == TURRET && g.alive) updateTurret(g, board, t, dt);
         }
-        if (t.pursuit && !cleared && !dead && !spawnPending && pursuersAlive() == 0) {
+        if (t.pursuit && !cleared && !dead && !spawnPending && !wavesHeld && pursuersAlive() == 0) {
             if (wave >= Math.max(1, t.pursuitWaves)) {
                 cleared = true;
                 lastTime = time;
@@ -313,7 +356,9 @@ public final class Dogfight {
                 event(EV_WAVE, board.pos, Vector3.Zero);
             }
         }
-        if (!cleared && !dead && turretCount() > 0 && turretsAlive() == 0) {
+        // Turrets (or, with none, balloons) all down clears a dogfight; pursuit clears on its waves.
+        boolean fixedDown = turretCount() > 0 ? turretsAlive() == 0 : balloonCount() > 0 && balloonsAlive() == 0;
+        if (!t.pursuit && !cleared && !dead && fixedDown) {
             cleared = true;
             lastTime = time;
             if (best < 0 || time < best) best = time;
@@ -519,7 +564,7 @@ public final class Dogfight {
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
             boolean wasAware = p.aware;
-            boolean wantFire = p.think(seenPos, seenVel, this, world, t, dt) && !dead;
+            boolean wantFire = p.think(seenPos, seenVel, this, world, t, dt) && !dead && !ceaseFire;
             before.set(p.body.pos);
             p.fly(t, dt);
             g.pos.set(p.body.pos);
@@ -580,7 +625,7 @@ public final class Dogfight {
     }
 
     private void updateTurret(Target g, FlightModel board, Tunables t, float dt) {
-        boolean sees = !dead && sees(g, board.pos, t);
+        boolean sees = !dead && !ceaseFire && sees(g, board.pos, t);
         if (sees && g.state != BURST) {   // track the board; during a burst the barrel holds its read
             leadPoint(board.pos, board.vel, playerOmega, playerAccel, 0f, g, t, d);
             g.aim.set(d).sub(g.pos).nor();

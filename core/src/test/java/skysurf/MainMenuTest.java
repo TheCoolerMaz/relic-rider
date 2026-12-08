@@ -5,11 +5,11 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class MainMenuTest {
-    @Test public void atBootTheFilesModeIsSelectedAndThereIsNoResume() {
+    @Test public void atBootTheCampaignIsSelectedAndThereIsNoResume() {
         MainMenu m = new MainMenu();
         m.open(false, GameMode.DOGFIGHT, true);
         assertFalse(m.items.contains(MainMenu.Item.RESUME, true));
-        assertEquals(MainMenu.Item.DOGFIGHT, m.current());
+        assertEquals("a new player starts the campaign", MainMenu.Item.CAMPAIGN, m.current());
         assertNull(m.playing);
     }
 
@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity, shake, look
+        m.open(false, GameMode.FREE, false);   // campaign, free, race, dogfight, pursuit, sensitivity, shake, look
         m.move(-1);
         assertEquals(MainMenu.Item.LOOK, m.current());
         m.move(1);
-        assertEquals(MainMenu.Item.FREE, m.current());
-        m.move(8);
+        assertEquals(MainMenu.Item.CAMPAIGN, m.current());
+        m.move(10);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
