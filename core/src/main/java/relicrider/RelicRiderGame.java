@@ -169,7 +169,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private boolean menuOpen, inGame, wasCaught, draggingSlider;
     private com.badlogic.gdx.Preferences prefs;   // per-player settings (mouse sensitivity); null in captures and scripted runs
     private int menuFrames;
-    // The boot menu's background: the board flies itself round the track (DemoFlight) until a mode or level starts.
+    // The boot menu's background: the board cruises level in the upper air (DemoFlight) until a mode or level starts.
     private final DemoFlight demo = new DemoFlight(board);
     private int demoSteps;
     private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
@@ -239,7 +239,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
         menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (shotPath == null && script == null);
         inGame = !menuOpen;
         if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
-        if (demoing()) startDemo();
         // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
         // the web). Captures and scripted runs leave them out, so they stay reproducible.
         if (shotPath == null && script == null) {
@@ -262,6 +261,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         chosenLook = theme;
         if (level != null && System.getProperty("relicrider.look") == null) theme = level.look;   // -Plevel captures: the level's look unless -Plook says
         applyTheme(theme);
+        if (demoing()) startDemo();   // after the look: the demo circles its sun
 
         if (shotPath == null) {
             // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
@@ -371,6 +371,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 buildWorld();   // flat <-> globe, a new size or relief, race on/off or a new track
                 spawnBoard();
                 if (race != null) spawnAtStart();
+                if (demoing()) startDemo();
                 snapshot();
                 chase.snap();
                 flash((tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world")
@@ -845,39 +846,34 @@ public final class RelicRiderGame extends ApplicationAdapter {
     /** The world waits behind the menu (a flight paused with Esc). */
     private boolean paused() { return menuOpen && inGame; }
 
-    /** Put the board on the demo's path and the camera behind it. */
+    /** Put the board on the demo's path, high over the spawn, and the camera behind it. */
     private void startDemo() {
-        demo.reset(tunables, track);
-        if (race != null) race.next = demo.next;
+        demo.reset(tunables, theme.sunAtPole);
         clearEffects();
         snapshot();
         chase.snap();
     }
 
-    /** One step of the demo flight: gates light and pop as it threads them; a crash (no track) starts it again. */
+    /** One step of the demo flight. */
     private void stepDemo() {
         snapshot();
-        int gate = demo.step(track, world, tunables, STEP);
+        demo.step(tunables, STEP);
         demoSteps++;
-        if (gate >= 0) {
-            ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
-            gatePassed = gate;
-            race.next = demo.next;   // the gate it flies to glows; beginRun's race.restart() puts it back
-        }
-        if (board.crashed || world.hitsPillarAlong(prevPos, board.pos, 0.6f)) {
-            spawnBoard();
-            if (race != null) spawnAtStart();
-            startDemo();
-        }
     }
 
     /**
-     * The boot menu's framing: turn the view so the board sits in the middle of the space right of
-     * the panel (a view offset after the follow, like the shake: the follow never sees it).
+     * The boot menu's framing (view offsets after the follow, like the shake: the follow never sees
+     * them): the view swings up over the rider and looks down past it, so the planet's curved edge
+     * crosses the screen below it (DemoFlight.viewPitch), then turns so the rider sits in the middle of the space right of the panel.
      */
-    private void frameDemo() {
+    private void frameDemo(Vector3 at) {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         if (w <= 0 || h <= 0) return;
+        float pitch = DemoFlight.viewPitch(board.planet, at), orbit = Math.min(pitch, DemoFlight.ORBIT);
+        Vector3 side = new Vector3(chase.cam.direction).crs(chase.cam.up).nor();
+        chase.cam.position.sub(at).rotate(side, -orbit).add(at);   // up over the rider
+        chase.cam.direction.rotate(side, -pitch).nor();            // and looking down past it
+        chase.cam.up.rotate(side, -pitch).nor();
         menu.layout(w, h);
         float x = (menu.panelX + menu.panelW + w) / 2f;                    // pixels from the left
         float ndc = MathUtils.clamp(2f * x / w - 1f, 0f, 0.8f);
@@ -1310,7 +1306,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();
         shakeCamera(delta);
-        if (demoing()) frameDemo();
+        if (demoing()) frameDemo(drawPos);
         if (!paused()) particles.update(delta, planet);
 
         boardInst.transform.set(drawPos, drawRot);

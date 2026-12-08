@@ -76,14 +76,16 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   "Open sky", file only), Mouse sensitivity, Look (only in Free flight's pause menu, never at boot or in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
   the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
-- Demo flight (`DemoFlight`, `DemoFlightTest`, 2026-12-07): behind the boot menu (`menu.title`: panel at
-  the left, view yawed so the board sits in the free space right of it, `frameDemo`) the board flies
-  itself until a mode or level starts. With a track: kinematic along a centripetal Catmull-Rom curve
-  through every gate centre at cruise (0.8 x maxThrust), slowed to keep turns under 75 deg/s (the
-  70/96 deg gates), banked at most 40 deg (the camera rolls with it); gates pop and boost as it
-  threads them; it never touches the race's clock or ghost. A pursuer's pilot through the flight
-  model got only ~40% of the 15 m gates at 300 m/s, hence the curve. Without a track `Pursuer.cruise`
-  circles the start through the flight model. Captures: `-Pmenu=true -PshotAt=<s>` shoots the demo at s.
+- Demo flight (`DemoFlight`, `DemoFlightTest`; designer 2026-12-08: "a guy flying stably in like the
+  upper atmosphere", the gate-threading demo before it banked too hard): behind the boot menu
+  (`menu.title`: panel at the left) the board cruises level, never banked, 2.5 km above the sea at 0.8 x
+  maxThrust, kinematic, until a mode or level starts. On the globe it circles the look's sun axis 30-50
+  deg of arc from the point under the sun, so the light never changes and the sun stands 40-60 deg up
+  (the low-sun looks would show dusk otherwise); flat world: an 8 km circle. `frameDemo` swings the
+  view up over the rider (at most `ORBIT` 24 deg) and tilts it down so the planet's edge sits
+  `LIMB_BELOW` 18 deg under the middle (`viewPitch`), then yaws so the rider is right of the panel.
+  Captures: `-Pmenu=true -PshotAt=<s>`. Tile captures with PIL: ImageMagick `montage` palettes them
+  into false sky bands.
 - Campaign (`levels-brief.md`): nine levels in `Level.ALL` (races, dogfights with two relic levels, pursuers,
   the heist), each adding at most one mechanic; the relic core is a `Dogfight` target (`CORE`, shot down,
   `coreShield` while sealed); `LevelRun` holds healing rings, relay rings, the core's state and

@@ -7,102 +7,85 @@ import com.badlogic.gdx.math.Vector3;
 import org.junit.Test;
 
 /**
- * The flight behind the boot menu (designer, 2026-12-07: "the main menu needs an autoplaying
- * background"). It flies the game's own world for minutes with nobody watching, so it must never
- * crash, must keep moving through the track, and must leave the race's records alone.
+ * The flight behind the boot menu (designer, 2026-12-08: "a guy flying stably in like the upper
+ * atmosphere", after the gate-threading demo banked up to 40 deg and was "way too intense").
  *
- * Predicted on the game's track (seed 11, ~10 km, 20 gates 300 m+ apart): at 320 m/s a lap takes
- * ~32 s at full cruise; every gate is threaded through its centre; the curve never dips under ~20 m
- * above the hills (gates stand 30-105 m up and RaceTrack lifts legs clear of the hills by 25 m); turns
- * stay under TURN_MAX 75 deg/s by slowing into the 70 and 96 deg gates (measured: 89-320 m/s, mean
- * 282, a lap in ~36 s, lowest 26 m); the bank stays within 40 deg and rolls at most 90 deg/s.
+ * Predicted at the designer's cruise (0.8 x 400 = 320 m/s), 2.5 km above the sea: never banked or
+ * pitched; on the globe a circle round the look's sun, 30-50 deg of arc from the point under it, so
+ * the sun's height never changes and stands 40-60 deg up (Day: 44 deg, a circle of 5.3 km radius on
+ * a sphere of 7.5 km, a lap in 105 s; the nose turns 3.4 deg/s, half of it following the globe's
+ * curve); always more than 1 km over the hills (relief 380 m; measured ~2.2 km clear).
  */
 public class DemoFlightTest {
     static final float DT = 1f / 60f;
 
     Tunables designer() {
         Tunables t = new Tunables();
-        t.maxThrust = 400f;   // the designer's: cruise 320 m/s
-        t.race = true;
-        t.dogfight = false;
+        t.maxThrust = 400f;
         return t;
     }
 
-    /** The world as RelicRiderGame.buildWorld makes it for the race. */
-    @Test public void itThreadsEveryGateOfTheRaceTrackWithoutCrashing() {
-        Tunables t = designer();
-        Planet planet = new Planet().set(t.planetRadius, t.terrainRelief);
-        SkyWorld world = new SkyWorld(7L, planet);
-        RaceTrack track = new RaceTrack(planet, 11L, t);
-        for (RaceTrack.Gate g : track.gates) world.clearAround(g.centre, g.radius + 20f);
-        Race race = new Race(track);
-
-        FlightModel board = new FlightModel();
-        board.reset(t);
-        DemoFlight demo = new DemoFlight(board);
-        demo.reset(t, track);
-        RaceTrack.Gate first = track.gates.first();
-        assertEquals("starts LEAD_IN before the first gate", DemoFlight.LEAD_IN, board.pos.dst(first.centre), 15f);
-        assertTrue("facing it", board.fwd.dot(first.forward) > 0.9f);
-
-        Vector3 prev = new Vector3(), prevFwd = new Vector3(board.fwd);
-        int through = 0, expect = 0;
-        float minSpeed = Float.MAX_VALUE, meanSpeed = 0f, minAlt = Float.MAX_VALUE, maxBank = 0f, maxBankStep = 0f, maxTurn = 0f, prevBank = demo.bank;
-        int steps = 0;
-        for (int i = 0; i < 180 * 60 && through < 3 * track.gates.size; i++, steps++) {
-            prev.set(board.pos);
-            prevFwd.set(board.fwd);
-            int g = demo.step(track, world, t, DT);
-            if (g >= 0) {
-                assertEquals("gates in order", expect, g);
-                expect = (expect + 1) % track.gates.size;
-                through++;
+    @Test public void itCruisesLevelHighUpUnderAFixedSunInEveryLook() {
+        for (Theme look : Theme.ALL) {
+            Tunables t = designer();
+            FlightModel board = new FlightModel();
+            DemoFlight demo = new DemoFlight(board);
+            demo.reset(t, look.sunAtPole);
+            Planet planet = board.planet;
+            Vector3 start = new Vector3(board.pos), prevFwd = new Vector3(board.fwd), prev = new Vector3(board.pos);
+            float sun0 = look.sunAtPole.dot(board.localUp);
+            float maxRoll = 0f, maxPitch = 0f, maxTurn = 0f, maxSunDrift = 0f, minClear = Float.MAX_VALUE, back = Float.MAX_VALUE;
+            int lap = MathUtils.ceil(MathUtils.PI2 * demo.radius() / DemoFlight.speed(t) / DT);
+            for (int i = 0; i < lap; i++) {
+                prev.set(board.pos);
+                prevFwd.set(board.fwd);
+                demo.step(t, DT);
+                assertEquals(look.label + ": speed", DemoFlight.speed(t), prev.dst(board.pos) / DT, 0.5f);
+                assertEquals(look.label + ": height above the sea", DemoFlight.ALTITUDE, planet.seaHeight(board.pos), 1f);
+                minClear = Math.min(minClear, planet.altitude(board.pos));
+                maxRoll = Math.max(maxRoll, Math.abs(board.rollAngle() * MathUtils.radDeg));
+                maxPitch = Math.max(maxPitch, Math.abs(board.pitchAngle() * MathUtils.radDeg));
+                maxTurn = Math.max(maxTurn, MathUtils.atan2(prevFwd.cpy().crs(board.fwd).len(), prevFwd.dot(board.fwd)) * MathUtils.radDeg / DT);
+                maxSunDrift = Math.max(maxSunDrift, Math.abs(look.sunAtPole.dot(board.localUp) - sun0));
+                assertTrue(look.label + ": nose along the path", board.fwd.dot(board.vel.cpy().nor()) > 0.9999f);
+                if (i > lap / 2) back = Math.min(back, board.pos.dst(start));
             }
-            assertFalse("hit a pillar at " + i * DT + " s", world.hitsPillarAlong(prev, board.pos, 0.6f));
-            float v = prev.dst(board.pos) / DT;
-            assertTrue("never above cruise: " + v, v < 323f);
-            minSpeed = Math.min(minSpeed, v);
-            meanSpeed += v;
-            minAlt = Math.min(minAlt, planet.altitude(board.pos));
-            maxBank = Math.max(maxBank, Math.abs(demo.bank));
-            maxBankStep = Math.max(maxBankStep, Math.abs(demo.bank - prevBank));
-            prevBank = demo.bank;
-            float tr = MathUtils.atan2(prevFwd.cpy().crs(board.fwd).len(), prevFwd.dot(board.fwd)) * MathUtils.radDeg / DT;
-            maxTurn = Math.max(maxTurn, tr);
+            System.out.printf("demo %s: circle %.0f m, lap %.0f s, turn %.2f deg/s, clear of the ground by %.0f m, sun drift %.4f%n",
+                    look.label, demo.radius(), lap * DT, maxTurn, minClear, maxSunDrift);
+            assertTrue(look.label + ": level", maxRoll < 0.1f && maxPitch < 0.1f);
+            assertTrue(look.label + ": a turn too slow to see: " + maxTurn, maxTurn < 4f);
+            assertTrue(look.label + ": over every peak by 1 km: " + minClear, minClear > 1000f);
+            assertTrue(look.label + ": the sun stays where it was: " + maxSunDrift, maxSunDrift < 1e-3f);
+            assertTrue(look.label + ": the sun high, not dusk: " + sun0, sun0 > MathUtils.sinDeg(40f) - 1e-3f);
+            assertTrue(look.label + ": in daylight", Look.daylight(look.sunAtPole, board.localUp) > 0.95f);
+            assertTrue(look.label + ": the circle closes", back < 10f);
         }
-        meanSpeed /= steps;
-        System.out.printf("demo: lap %.0f m in %.1f s, speed %.0f-%.0f (mean %.0f) m/s, lowest %.0f m, bank up to %.0f deg (%.2f deg/step), turn up to %.0f deg/s%n",
-                demo.length(), steps * DT / 3f, minSpeed, DemoFlight.speed(t), meanSpeed, minAlt, maxBank, maxBankStep, maxTurn);
-        assertTrue("about the track's length", demo.length() > 8000f && demo.length() < 13000f);
-        assertEquals("every gate, three laps inside 3 minutes", 3 * track.gates.size, through);
-        assertTrue("mostly at cruise: " + meanSpeed, meanSpeed > 0.8f * DemoFlight.speed(t));
-        assertTrue("clear of the hills: " + minAlt, minAlt > 15f);
-        assertTrue("bank capped", maxBank <= DemoFlight.MAX_BANK + 1e-3f);
-        assertTrue("bank eases: " + maxBankStep, maxBankStep <= DemoFlight.ROLL_RATE * DT + 1e-3f);
-        assertTrue("turns a player could fly: " + maxTurn, maxTurn < DemoFlight.TURN_MAX + 10f);
-        assertFalse("never starts the race clock", race.timing);
-        assertEquals("records no ghost", 0, race.bestGhost.size);
     }
 
-    /** No track (open sky, the dogfight modes from the file): a pursuer's pilot circles its start. */
-    @Test public void withoutATrackItCirclesItsStart() {
+    /** The menu's view looks down past the rider so the planet's edge crosses the screen LIMB_BELOW under its middle. */
+    @Test public void theMenuViewPutsThePlanetsEdgeBelowTheRider() {
         Tunables t = designer();
-        t.race = false;
-        Planet planet = new Planet().set(t.planetRadius, t.terrainRelief);
-        SkyWorld world = new SkyWorld(7L, planet);
         FlightModel board = new FlightModel();
-        board.reset(t);
-        Vector3 home = new Vector3(board.pos), prev = new Vector3();
         DemoFlight demo = new DemoFlight(board);
-        demo.reset(t, null);
-        float far = 0f;
+        demo.reset(t, Theme.DAY.sunAtPole);
+        float dip = 90f - MathUtils.atan2(board.planet.radius, (float) Math.sqrt(Math.pow(board.planet.radius + DemoFlight.ALTITUDE, 2)
+                - Math.pow(board.planet.radius, 2))) * MathUtils.radDeg;
+        assertEquals("2.5 km up the horizon dips 48 deg", 48.2f, dip, 0.3f);
+        assertEquals(dip - DemoFlight.LIMB_BELOW, DemoFlight.viewPitch(board.planet, board.pos), 0.05f);
+    }
+
+    @Test public void onTheFlatWorldItCirclesTheSpawnLevel() {
+        Tunables t = designer();
+        t.planetRadius = 0f;
+        FlightModel board = new FlightModel();
+        DemoFlight demo = new DemoFlight(board);
+        demo.reset(t, Theme.DAY.sunAtPole);
+        assertEquals("the menu's view looks level here", 0f, DemoFlight.viewPitch(board.planet, board.pos), 0f);
         for (int i = 0; i < 120 * 60; i++) {
-            prev.set(board.pos);
-            assertEquals(-1, demo.step(null, world, t, DT));
-            assertFalse("crashed at " + i * DT + " s", board.crashed || world.hitsPillarAlong(prev, board.pos, 0.6f));
-            if (i > 30 * 60) far = Math.max(far, board.pos.dst(home));
+            demo.step(t, DT);
+            assertEquals(DemoFlight.ALTITUDE, board.pos.y, 1e-2f);
+            assertEquals(0f, board.rollAngle(), 1e-3f);
+            assertTrue(Math.hypot(board.pos.x, board.pos.z) <= 2f * DemoFlight.FLAT_RADIUS + 1f);
         }
-        System.out.printf("demo without a track: furthest %.0f m from its start%n", far);
-        assertTrue("stays near its start: " + far, far < 2000f);
     }
 }
