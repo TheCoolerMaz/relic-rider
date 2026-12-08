@@ -9,7 +9,11 @@ import com.badlogic.gdx.utils.IntArray;
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, CAMPAIGN, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, LOOK, QUIT, BACK, LEVEL }
+    /**
+     * The main page offers the campaign and one mode, RACE (labelled "Free flight": the gates at the
+     * player's own pace). The other modes stay in GameMode for tunables.json, captures and the levels.
+     */
+    public enum Item { RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, QUIT, BACK, LEVEL }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -20,22 +24,10 @@ public final class MainMenu {
     public int sensStep;
 
     /**
-     * Screen shake, the player's motion setting (game-feel / accessibility): 0 to 100% in quarter
-     * steps, multiplying every shake. 0 turns shake off; the game still reads without it.
+     * Screen shake: every shake runs at half strength (the designer's pick, 2026-12-07; the menu's
+     * slider for it was removed).
      */
-    public static final int SHAKE_STEPS = 4;
-    public int shakeStep = SHAKE_STEPS;
-
-    /** The shake multiplier, 0..1. */
-    public float shake() { return shakeStep / (float) SHAKE_STEPS; }
-
-    /** Set the shake step, clamped; true if it changed. */
-    public boolean setShakeStep(int step) {
-        int s = MathUtils.clamp(step, 0, SHAKE_STEPS);
-        if (s == shakeStep) return false;
-        shakeStep = s;
-        return true;
-    }
+    public static final float SHAKE = 0.5f;
 
     /** The visual type, an index into {@link Theme#ALL}: the player's own, like the sliders. */
     public int look;
@@ -51,22 +43,11 @@ public final class MainMenu {
     /** True for rows that pick one of a few values (Left/Right, Enter or a click steps through them). */
     public static boolean isChoice(Item item) { return item == Item.LOOK; }
 
-    /** True for the rows that are sliders. */
-    public static boolean isSlider(Item item) { return item == Item.SENSITIVITY || item == Item.SHAKE; }
+    /** True for the rows that are sliders (only the mouse sensitivity). */
+    public static boolean isSlider(Item item) { return item == Item.SENSITIVITY; }
 
-    /** A slider row's lowest and highest step. */
-    public static int minStep(Item item) { return item == Item.SHAKE ? 0 : MIN_STEP; }
-
-    public static int maxStep(Item item) { return item == Item.SHAKE ? SHAKE_STEPS : MAX_STEP; }
-
-    /** A slider row's step now. */
-    public int stepOf(Item item) { return item == Item.SHAKE ? shakeStep : sensStep; }
-
-    /** A slider row's value as the menu shows it. */
-    public String valueLabel(Item item) {
-        if (item == Item.LOOK) return Theme.ALL[look].label;
-        return item == Item.SHAKE ? Math.round(shake() * 100f) + "%" : label(sensStep);
-    }
+    /** A choice row's value as the menu shows it. */
+    public String valueLabel(Item item) { return Theme.ALL[look].label; }
 
     public final Array<Item> items = new Array<>();
     /** Per row: the index into Level.ALL of a LEVEL row, else -1. */
@@ -101,10 +82,10 @@ public final class MainMenu {
         items.clear();
         levelOf.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.CAMPAIGN, Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE, Item.LOOK);
+        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY, Item.LOOK);
         if (canQuit) items.add(Item.QUIT);
         for (int i = 0; i < items.size; i++) levelOf.add(-1);
-        playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's
+        playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's (null-safe: a file-only mode has no row)
         playingLevel = inGame ? level : -1;
         selected = inGame ? 0 : items.indexOf(Item.CAMPAIGN, true);
     }
@@ -161,30 +142,9 @@ public final class MainMenu {
     /** The sensitivity as the menu shows it, e.g. "100%". */
     public static String label(int step) { return Math.round(sensitivityOf(step) * 100f) + "%"; }
 
-    /** The row for a mode's number key (1 free flight, 2 race, 3 dogfight, 4 pursuers), or -1. */
-    public int indexOfMode(int number) {
-        if (levelsPage || number < 1 || number > GameMode.values().length) return -1;
-        return items.indexOf(itemOf(GameMode.values()[number - 1]), true);
-    }
-
-    public static Item itemOf(GameMode m) {
-        switch (m) {
-            case RACE: return Item.RACE;
-            case DOGFIGHT: return Item.DOGFIGHT;
-            case PURSUIT: return Item.PURSUIT;
-            default: return Item.FREE;
-        }
-    }
-
     /** The mode an item starts, or null (Resume, Quit). */
     public static GameMode modeOf(Item item) {
-        switch (item) {
-            case FREE: return GameMode.FREE;
-            case RACE: return GameMode.RACE;
-            case DOGFIGHT: return GameMode.DOGFIGHT;
-            case PURSUIT: return GameMode.PURSUIT;
-            default: return null;
-        }
+        return item == Item.RACE ? GameMode.RACE : null;
     }
 
     /**
@@ -213,22 +173,12 @@ public final class MainMenu {
     public float trackX0, trackX1;
 
     /** Where a sensitivity step sits on the track. */
-    public float stepX(int step) { return stepX(Item.SENSITIVITY, step); }
+    public float stepX(int step) { return trackX0 + (trackX1 - trackX0) * (step - MIN_STEP) / (float) (MAX_STEP - MIN_STEP); }
 
     /** The sensitivity step nearest x on the track (beyond its ends: the end). */
-    public int stepAt(float x) { return stepAt(Item.SENSITIVITY, x); }
-
-    /** Where a step of a slider row sits on the track. */
-    public float stepX(Item item, int step) {
-        int lo = minStep(item), hi = maxStep(item);
-        return trackX0 + (trackX1 - trackX0) * (step - lo) / (float) (hi - lo);
-    }
-
-    /** The step of a slider row nearest x on the track (beyond its ends: the end). */
-    public int stepAt(Item item, float x) {
-        int lo = minStep(item), hi = maxStep(item);
+    public int stepAt(float x) {
         float f = MathUtils.clamp((x - trackX0) / (trackX1 - trackX0), 0f, 1f);
-        return lo + Math.round(f * (hi - lo));
+        return MIN_STEP + Math.round(f * (MAX_STEP - MIN_STEP));
     }
 
     /** True if x is on the slider's part of a row (the track plus a margin), so a click sets it. */

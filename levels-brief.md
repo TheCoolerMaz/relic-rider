@@ -95,8 +95,45 @@ mode's laps average ~170). Beating it is shown, not required.
 The menu opens on Campaign (Enter, Enter flies the next level). Level 1 is open; completing one
 opens the next. Progress and best times are the player's own (Preferences `relic-rider`:
 `levelsUnlocked`, `levelDone<i>`, `levelBest<i>`), like the sliders; captures and scripted runs
-open every level and save nothing. The menu's four modes are unchanged and still read the file's
+open every level and save nothing. The menu's Free flight (the race) still reads the file's
 numbers; a level's numbers (gate count, turrets, waves) last only while it is flown.
+
+## Looks (2026-12-07)
+
+Designer: "the levels should progress through the different aesthetics so that a casual player
+gets to experience the different visuals." Each level flies in its own look (`Level.look`); the
+campaign page lists it beside each level, locked ones too, as a reason to open the next.
+
+| # | Level | Look | Why there |
+|---|---|---|---|
+| 1 | First Light | Day | the most readable world to learn to fly in |
+| 2 | Pillar Circuit | Eclipse | a second race, a new sky |
+| 3 | Target Practice | Ember | the gun under a red sun |
+| 4 | The Sleeping Core | Relic | the buried machine waking at night |
+| 5 | Flak Alley | Ember | fire and lava for the flak |
+| 6 | The Guarded Core | Relic | the second core |
+| 7 | First Contact | Bronze | the hunters' industrial dusk |
+| 8 | The Pack | Bronze | |
+| 9 | The Heist | Eclipse | the finale under the eclipse |
+
+A player who stops after four levels has seen four looks; all five by level 7. Bronze can't come
+sooner: its sun is 15 deg up behind the spawn heading and drops ~1 deg per 87 m flown away from
+it, so levels 2-6, which fly ahead, would put their far gates, turrets or core at dusk or night
+(sun at -5 to +4 deg). `LevelTest` holds every objective in its look's daylight (>= 0.95, the sun
+~4 deg up) and that the ladder shows every look, four in the first four levels. Bronze could open
+level 1 instead (7.5 deg at its far gate), which would show all five by level 5, at the cost of a
+dim first impression.
+
+The menu's Look row stays the player's: it picks Free flight's look and switches the view at once
+inside a level too, until the next level starts in its own.
+
+## Menu (2026-12-07)
+
+Designer: "remove free flight and rename race to free flight. remove dogfight and pursuers and the
+screenshake slider; just default the screenshake slider to 50%". The main page is Campaign, Free
+flight (the race mode), Mouse sensitivity, Look, Quit. Dogfight and pursuers are flown through the
+campaign; the file's `dogfight`/`pursuit` keys and captures still reach them. Shake runs at 50 %
+(`MainMenu.SHAKE`) for everyone; a saved slider value is ignored.
 
 Captures: `-Plevel=<1-9>` flies a level; `-Pmenu=levels` shows the campaign page as a player
 three levels in sees it.

@@ -42,10 +42,10 @@ import com.badlogic.gdx.utils.reflect.Field;
 import com.badlogic.gdx.utils.reflect.ReflectionException;
 import java.util.zip.Deflater;
 
-/** The game: flight, the three modes, and the view (world shader, sky, clouds, particles, HUD). */
+/** The game: flight, the campaign and Free flight, and the view (world shader, sky, clouds, particles, HUD). */
 public final class RelicRiderGame extends ApplicationAdapter {
     private static final float STEP = 1f / 60f;
-    /** Ring boost view effects: how long they last (s) and the FOV kick's peak (degrees, x the menu's Screen shake). */
+    /** Ring boost view effects: how long they last (s) and the FOV kick's peak (degrees, x MainMenu.SHAKE). */
     static final float BOOST_FX = 0.6f, BOOST_FOV = 6f;
     private float boostFx;
     private final Color boostColor = new Color();
@@ -53,6 +53,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
     /** The visual type (colours and light), picked in the menu; -Plook=<name> in captures. View only. */
     private Theme theme = Theme.named(System.getProperty("relicrider.look", "day"));
+    /** The player's own pick (menu, Preferences `look`): Free flight's look. A level flies in its own (Level.look). */
+    private Theme chosenLook = theme;
     private float fogBase = 1550f;
 
     private Tunables tunables = new Tunables();
@@ -237,7 +239,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (shotPath == null && script == null) {
             prefs = PlayerPrefs.open(Gdx.app);
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
-            menu.setShakeStep(prefs.getInteger("screenShakeStep", MainMenu.SHAKE_STEPS));
             theme = Theme.named(prefs.getString("look", theme.label));
             menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
             for (int i = 0; i < Level.ALL.length; i++) {
@@ -250,7 +251,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             for (int i = 0; i < 3; i++) { menu.done[i] = true; levelBest[i] = 21.4f + i * 17.3f; }
             menu.openLevels();
         }
-        menu.look = theme.index();
+        chosenLook = theme;
+        if (level != null && System.getProperty("relicrider.look") == null) theme = level.look;   // -Plevel captures: the level's look unless -Plook says
         applyTheme(theme);
 
         if (shotPath == null) {
@@ -264,7 +266,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchDragged(int x, int y, int pointer) {
-                if (menuOpen && draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
+                if (menuOpen && draggingSlider) setSensitivity(menu.stepAt(x));
                 return true;
             }
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -291,7 +293,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                         menu.selected = i;
                         if (MainMenu.isSlider(menu.current())) {   // click or drag on the bar sets it
                             draggingSlider = menu.onTrack(x);
-                            if (draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
+                            if (draggingSlider) setSensitivity(menu.stepAt(x));
                         } else activate(menu.current());
                     }
                     return true;
@@ -345,7 +347,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             tunables = fresh;
             // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
             GameMode fromFile = GameMode.of(tunables);
-            if (mode == null || fromFile != fileMode) { mode = fromFile; level = null; }
+            if (mode == null || fromFile != fileMode) { mode = fromFile; level = null; showLook(chosenLook); }
             fileMode = fromFile;
             mode.apply(tunables);
             if (level != null) level.apply(tunables);
@@ -696,6 +698,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
      */
     private void applyTheme(Theme t) {
         theme = t;
+        menu.look = t.index();   // the Look row shows what is on screen
         if (modelBatch != null) modelBatch.dispose();
         modelBatch = new ModelBatch(new WorldShader.Provider(t), new DistanceSorter());   // the default sorter's int maths breaks in the browser
         if (sky != null) sky.dispose();
@@ -836,12 +839,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 break;
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
                 if (MainMenu.isSlider(menu.current()))
-                    setSlider(menu.current(), menu.stepOf(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                    setSensitivity(menu.sensStep + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
                 else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
                 break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: case Input.Keys.NUM_5:
             case Input.Keys.NUM_6: case Input.Keys.NUM_7: case Input.Keys.NUM_8: case Input.Keys.NUM_9: {
-                int n = key - Input.Keys.NUM_1 + 1, i = menu.levelsPage ? menu.indexOfLevel(n) : menu.indexOfMode(n);
+                int i = menu.indexOfLevel(key - Input.Keys.NUM_1 + 1);   // the campaign page only
                 if (i >= 0) { menu.selected = i; activate(menu.current()); }
                 break;
             }
@@ -863,21 +866,25 @@ public final class RelicRiderGame extends ApplicationAdapter {
         else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
     }
 
+    /** Switch to a look unless it is already on screen (a switch recompiles the world's shaders). */
+    private void showLook(Theme t) {
+        if (t != theme && sky != null) applyTheme(t);
+    }
+
     /** Step the visual type and save it (the menu shows the world behind it, so the change is seen at once). */
     private void setLook(int d) {
         if (!menu.cycleLook(d)) return;
-        applyTheme(Theme.ALL[menu.look]);
+        chosenLook = Theme.ALL[menu.look];
+        applyTheme(chosenLook);   // over a level too, until the next level starts in its own
         if (prefs == null) return;
         prefs.putString("look", theme.label);
         prefs.flush();
     }
 
-    /** Set a slider row's step and save it straight away (a browser tab can close without warning). */
-    private void setSlider(MainMenu.Item item, int step) {
-        boolean shake = item == MainMenu.Item.SHAKE;
-        if (!(shake ? menu.setShakeStep(step) : menu.setStep(step)) || prefs == null) return;
-        if (shake) prefs.putInteger("screenShakeStep", menu.shakeStep);
-        else prefs.putInteger("mouseSensitivityStep", menu.sensStep);
+    /** Set the sensitivity step and save it straight away (a browser tab can close without warning). */
+    private void setSensitivity(int step) {
+        if (!menu.setStep(step) || prefs == null) return;
+        prefs.putInteger("mouseSensitivityStep", menu.sensStep);
         prefs.flush();
     }
 
@@ -911,6 +918,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void startMode(GameMode m) {
         mode = m;
         level = null;
+        showLook(chosenLook);
         retune();
         beginRun();
         flash(m.label);
@@ -920,6 +928,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void startLevel(int i) {
         level = Level.ALL[i];
         mode = level.mode();
+        showLook(level.look);
         retune();
         beginRun();
         introTime = 7f;
@@ -1203,7 +1212,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Planet planet = board.planet;
         planet.upAt(drawPos, lu);
         boostFx = Math.max(0f, boostFx - delta / BOOST_FX);
-        chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * menu.shake();
+        chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * MainMenu.SHAKE;
         chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
         viewTime += delta;
@@ -1464,11 +1473,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
     /**
      * Hits and crashes rock the view (Feel: trauma squared, smooth noise at a fixed rate, so the
      * shake speed doesn't follow the frame rate). Rotation only: the camera is rebuilt from the
-     * board each frame, so nothing is left behind. The designer's hitShake times the player's
-     * screen shake setting; either at 0 turns it off.
+     * board each frame, so nothing is left behind. The designer's hitShake times MainMenu.SHAKE
+     * (half strength).
      */
     private void shakeCamera(float delta) {
-        feel.motion = tunables.hitShake * menu.shake();
+        feel.motion = tunables.hitShake * MainMenu.SHAKE;
         feel.update(delta);
         float yaw = feel.yawDeg(), pitch = feel.pitchDeg();
         if (yaw == 0f && pitch == 0f) return;
@@ -2201,14 +2210,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
         for (int i = 0; i < menu.items.size; i++) {   // sliders: a track, filled up to the knob
             MainMenu.Item item = menu.items.get(i);
             if (!MainMenu.isSlider(item)) continue;
-            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(item, menu.stepOf(item));
+            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(menu.sensStep);
             boolean lit = i == menu.selected;
             roundRect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th, th / 2f, tmpC.set(MENU_MUTED).mul(0.45f, 0.45f, 0.45f, 1f));
             roundRect(menu.trackX0, cy - th / 2f, Math.max(th, knob - menu.trackX0), th, th / 2f, lit ? MENU_ACCENT : MENU_MUTED);
-            if (item == MainMenu.Item.SENSITIVITY) {   // a tick at 100%, the tuned feel
-                shapes.setColor(MENU_MUTED);
-                shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
-            }
+            shapes.setColor(MENU_MUTED);   // a tick at 100%, the tuned feel
+            shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
             shapes.setColor(lit ? MENU_ACCENT : MENU_TEXT);
             shapes.circle(knob, cy, 8f * k, 20);
         }
@@ -2234,34 +2241,33 @@ public final class RelicRiderGame extends ApplicationAdapter {
             boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
             String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
                     : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
-                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake"
+                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity"
                     : item == MainMenu.Item.LOOK ? "Look" : "Quit";
             String blurb = lv != null ? (locked ? "Finish level " + (lv.number - 1) + " to open" : lv.blurb)
                     : md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to " + (level != null ? level.name : "the " + mode.label.toLowerCase())
                     : item == MainMenu.Item.CAMPAIGN ? "Nine levels, from the first gates to the heist"
                     : item == MainMenu.Item.BACK ? "To the main menu"
                     : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
-                    : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view"
                     : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD" : "Close the game";
             Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
             fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, nameC, Align.left);
             fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
-            if (slider) fonts.draw(batch, fonts.ui, menu.valueLabel(item), menu.trackX1 + 16f * k,
+            if (slider) fonts.draw(batch, fonts.ui, MainMenu.label(menu.sensStep), menu.trackX1 + 16f * k,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
-            String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1)
+            String tag = md != null ? (md == menu.playing ? "flying now" : "")
                     : item == MainMenu.Item.CAMPAIGN ? (menu.playingLevel >= 0 ? "flying now     " : "") + doneCount + "/" + Level.ALL.length + " done"
                     : lv == null ? ""
-                    : locked ? "locked"
-                    : (li == menu.playingLevel ? "flying now     " : "") + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
+                    : locked ? lv.look.label + "     locked"
+                    : (li == menu.playingLevel ? "flying now     " : "") + lv.look.label + "     " + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
             if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k,
                     lv != null && !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED, Align.right);
         }
         String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
                 : MainMenu.isChoice(menu.current()) ? "Left/Right, Enter or click to change     Up/Down to move"
                 : menu.levelsPage ? "Up/Down or 1-9 to choose     Enter or click to fly     Esc back"
-                : "Up/Down or 1-4 to choose     Enter or click to fly";
+                : "Up/Down to choose     Enter or click to fly";
         fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);
         fonts.end(batch);

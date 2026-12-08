@@ -67,12 +67,14 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `RaceTest`; the game wires them in `RelicRiderGame`. The racer's own brief is `race-brief.md`.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,
   `Rounds`, pure and tested in `DogfightTest`; phase B built (pursuers: `Pursuer`, a pilot writing
-  `BoardInput` from a delayed percept, tested in `PursuerTest`; the menu's Pursuers mode, `pursuit` true).
+  `BoardInput` from a delayed percept, tested in `PursuerTest`; `pursuit` true; on the menu only through the campaign).
   Pursuers are drawn as geometric hunters (`Meshes.hunter`, 15 m, hitbox 18 m) and cruise ~275 m/s, under the player's 320.
   Capture them with `-Pdogfight=true` / `-Ppursuit=true` and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
-  reopens it. The mode it picks is held in memory and applied over `race`/`dogfight` after every
+  reopens it. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
+  "Open sky", file only), Mouse sensitivity, Look, Quit; Dogfight and Pursuers are flown only through
+  the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
 - Campaign (`levels-brief.md`): nine levels in `Level.ALL` (races, dogfights with two relic levels, pursuers,
   the heist), each adding at most one mechanic; the relic core is a `Dogfight` target (`CORE`, shot down,
@@ -81,6 +83,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (`retune`), so the menu's modes keep the file's. `Dogfight(world, t, level)` places the level's turret
   clusters (turrets alongside pursuers too), holds the heist's waves until `releaseWaves`, and stops firing
   on `ceaseFire`. Progress is the player's own (Preferences). Captures: `-Plevel=<n>`, `-Pmenu=levels`.
+  Each level flies in its own look (`Level.look`: Day, Eclipse, Ember, Relic, Ember, Relic, Bronze, Bronze,
+  Eclipse), applied on `startLevel`; Free flight returns to the player's Look pick. `LevelTest` holds
+  that the ladder shows every look (four in the first four levels) and that every objective lies in its
+  look's daylight (>= 0.95): Bronze's sun is behind the spawn and sets over levels 2-6.
 - `tunables.json` also has `int` fields now; `scripts/sync_tunables.py` handles float, int, boolean.
 - Web build: `teavm/` (gdx-teavm 1.6.2), included only when Gradle runs on JDK 17+ (see README).
   Browser gotchas fixed here, keep them: `DistanceSorter` replaces libGDX's renderable sorter (its
@@ -105,7 +111,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   with its own GLSL ES 1.00: per-pixel sun from `WorldShader.sunDir`, sky light by local up, procedural ground picked by material id "ground", banded stone by
   "rock", fog into the sky colour, colour grade), `SkyDome`, `Billboards` (one DecalBatch: `Clouds`,
   `Particles`, glow halos; no bloom pass, so the window keeps its MSAA), `Trails` (rail vapour, wind
-  streaks, carve streaks while a turn bleeds speed: `FlightModel.turnShed`), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
+  streaks, carve streaks while a turn bleeds speed: `FlightModel.turnShed`), `Feel` (trauma shake x `hitShake` x `MainMenu.SHAKE` 0.5), `Meshes` (board, rider,
   tori: ModelBuilder writes to the part begun last, so finish each part before starting the next).
   Pillars are drawn exactly at their hitboxes; race gates and ring openings inside their pass circles. Crashes in free flight and races hold 0.75 s
   on the wreck (sim paused, so the lap clock costs nothing extra) before the reset. HUD text: `Fonts`
@@ -119,7 +125,8 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `RingShape`, `Meshes.ring`, `RingShapeTest`, table in `looks-brief.md`.
   `WorldShader.sky/fragment(theme)` bake its numbers in as GLSL constants, so switching recompiles the
   world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
-  player's own); `-Plook=ember` in captures. Day must stay unchanged: diff a Day capture against an
+  player's own) for Free flight, and switches the view now in a level too; `-Plook=ember` in captures
+  (with `-Plevel`, overrides the level's look). Day must stay unchanged: diff a Day capture against an
   earlier one after touching the shaders (wind streaks differ run to run, nothing else should).
   Relic, Bronze and Eclipse (jam theme "ancient technology", specs and what changed in `looks-brief.md`)
   add features a theme switches on by its numbers (0 = off, so Day and Ember are untouched): glyph

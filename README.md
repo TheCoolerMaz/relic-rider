@@ -16,17 +16,18 @@ ln -sf ../../scripts/precommit.sh "$(git rev-parse --git-common-dir)/hooks/pre-c
 ```
 
 The game opens on a main menu over the paused world, on Campaign: nine levels that add one idea
-each (`levels-brief.md`; finishing one opens the next, Enter after a win flies the next). Below it
-the free modes: Free flight, Race, Dogfight or Pursuers (Up/Down or 1-4, Enter or click); Esc in
-flight opens it again with Resume. tunables.json's `race` and
-`dogfight` keys pick the mode it boots on; after that the menu's pick holds until those keys change
-in the file (F5). Capture and scripted runs skip the menu (`-Pmenu=true` shows it).
+each, each flown in its own look (`levels-brief.md`; finishing one opens the next, Enter after a
+win flies the next). Below it Free flight (the race: laps through the gates at your own pace), then
+Mouse sensitivity and Look; Esc in flight opens it again with Resume. tunables.json's `race` and
+`dogfight` keys pick the mode it boots on (dogfight and pursuers are no longer on the menu; the
+campaign flies them); after that the menu's pick holds until those keys change in the file (F5).
+Screen shake runs at half strength (`MainMenu.SHAKE`); there is no slider for it. Capture and scripted runs skip the menu (`-Pmenu=true` shows it).
 Mouse sensitivity is a menu row (Left/Right or drag the bar, 13%-283% in 19% steps), multiplying all
 mouse motion; it is saved per player with libGDX Preferences (`~/.prefs/relic-rider` on desktop,
 localStorage on the web; settings saved under the old name `sky-surf` carry over), never in tunables.json.
 Capture and scripted runs ignore it.
 
-Race mode (`race` in tunables.json; see `race-brief.md`): fly through the green
+Race mode, the menu's Free flight (`race` in tunables.json; see `race-brief.md`): fly through the green
 gate, in order, around the loop; R restarts the run, crashes respawn you past the last gate.
 
 Dogfight mode (`dogfight` true in tunables.json, wins over race; see `dogfight-brief.md`): hold
@@ -34,7 +35,7 @@ left mouse to fire, shoot the red balloons down the spawn run, then the six flak
 tops (red dots on the HUD, orange while one is about to fire). The target nearest the nose locks
 (brackets; green when your rounds will hit, with a 5 deg aim assist). R restarts the wave.
 
-Pursuers mode (menu 4, or `dogfight` and `pursuit` true; dogfight-brief.md phase B): waves of 1, 2
+Pursuers mode (`dogfight` and `pursuit` true; dogfight-brief.md phase B): waves of 1, 2
 and 3 boards that hunt you (pink dots). They fly the same flight model a little faster in a
 straight line, but can't turn as hard: turn into them. A locked pursuer shows an amber diamond where
 your rounds meet it; put the pipper on it. Dying restarts the current wave.

@@ -407,7 +407,6 @@ public class LevelTest {
         assertTrue(m.isUnlocked(2));
         assertFalse(m.isUnlocked(3));
         assertEquals("number keys pick levels here", 5, m.levelAt(m.indexOfLevel(5)) + 1);
-        assertEquals("not modes", -1, m.indexOfMode(2));
         m.layout(1280, 720);
         assertTrue("the level list fits 720p without shrinking", m.panelH <= 720 - 32 + 1e-3f && m.scale == 1f);
     }
@@ -430,5 +429,49 @@ public class LevelTest {
         Tunables t = new Tunables();
         l.apply(t);
         return t;
+    }
+
+    // ---- Looks ---------------------------------------------------------------------------------------
+
+    /**
+     * The ask (2026-12-07): the levels walk through the looks, so a player who flies only the first
+     * few still sees most of them. The first level is Day (the most readable world to learn in), the
+     * first four show four looks, and the campaign shows all five. Bronze comes last because its sun
+     * sets over every layout from level 2 to 6 (next test).
+     */
+    @Test public void theLevelsWalkThroughEveryLook() {
+        assertSame(Theme.DAY, level(1).look);
+        java.util.Set<Theme> firstFour = new java.util.HashSet<>(), all = new java.util.HashSet<>();
+        for (Level l : Level.ALL) {
+            if (l.number <= 4) firstFour.add(l.look);
+            all.add(l.look);
+        }
+        assertEquals("the first four levels show four looks", 4, firstFour.size());
+        assertEquals("the campaign shows every look", Theme.ALL.length, all.size());
+    }
+
+    /**
+     * Each look's sun is fixed in the world and sets ~1 km from spawn in the low-sun looks, so a level
+     * flown in a look must keep its objectives (gates, rings, the core, targets, the beacon) in full
+     * day: daylight 0.95 or more (the sun ~4 deg up) at every one of them.
+     */
+    @Test public void everyLevelsObjectivesLieInItsLooksDaylight() {
+        Vector3 up = new Vector3();
+        for (Level l : Level.ALL) {
+            Built g = new Built(l);
+            com.badlogic.gdx.utils.Array<Vector3> at = new com.badlogic.gdx.utils.Array<>();
+            if (g.track != null) for (RaceTrack.Gate x : g.track.gates) at.add(x.centre);
+            for (LevelRun.Ring r : g.run.heals) at.add(r.centre);
+            for (LevelRun.Ring r : g.run.relays) at.add(r.centre);
+            if (g.run.hasCore) at.add(g.run.core);
+            if (g.run.home != null) at.add(g.run.home.centre);
+            if (g.df != null) for (Dogfight.Target tg : g.df.targets) at.add(tg.pos);
+            assertTrue(l.name + " has objectives", at.size > 0);
+            for (Vector3 p : at) {
+                float day = Look.daylight(l.look.sunAtPole, g.world.planet.upAt(p, up));
+                assertTrue(l.name + " in " + l.look.label + ": an objective " + Math.round(p.dst(0, 0, 0)) + " m out at daylight " + day,
+                        day >= 0.95f);
+            }
+        }
     }
 }
