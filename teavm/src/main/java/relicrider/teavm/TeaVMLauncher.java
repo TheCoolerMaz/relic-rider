@@ -35,6 +35,7 @@ public class TeaVMLauncher {
             @Override public boolean grabsOnClick() { return true; }
             @Override public String mode() { return "web pointer lock: " + lockMode(); }
             @Override public void toggleRaw() { toggleWantRaw(); }
+            @Override public void allowGrab(boolean allowed) { setGrabAllowed(allowed); }
             @Override public void report(String line) {
                 sendReport("[RelicRider] " + line + ", mousemove events " + events[0]);
                 events[0] = 0;
@@ -55,7 +56,7 @@ public class TeaVMLauncher {
             + "document.addEventListener('pointerlockchange', function () {"
             + "  if (document.pointerLockElement !== c) window.relicriderLock = 'none (click to grab)'; });"
             + "c.addEventListener('mousedown', function () {"
-            + "  if (document.pointerLockElement === c) return;"
+            + "  if (document.pointerLockElement === c || window.relicriderGrabOk === false) return;"
             + "  if (!window.relicriderWantRaw) {"
             + "    c.requestPointerLock(); window.relicriderLock = 'plain (browser motion)'; return; }"
             + "  var p;"
@@ -67,6 +68,10 @@ public class TeaVMLauncher {
             + "});")
     private static native void grabRawOnClick();
 
+    /** The game says each frame whether a click may grab (a click on a settings row keeps the cursor free). */
+    @JSBody(params = "allowed", script = "window.relicriderGrabOk = allowed;")
+    private static native void setGrabAllowed(boolean allowed);
+
     @JSBody(script = "return '' + window.relicriderLock;")
     private static native String lockMode();
 
@@ -75,8 +80,12 @@ public class TeaVMLauncher {
             + "if (document.exitPointerLock) document.exitPointerLock();")
     private static native void toggleWantRaw();
 
-    /** Console, plus a GET to the page's own server so a local probe run can read it from the server log. */
+    /**
+     * Console, plus a GET to the page's own server so a local probe run can read it from the server
+     * log; only from a local server, so a hosted build (itch.io) doesn't send a request on every R.
+     */
     @JSBody(params = "line", script = "console.log(line);"
+            + "var h = location.hostname; if (h !== 'localhost' && h !== '127.0.0.1' && h !== '[::1]' && h !== '::1') return;"
             + "try { fetch('__probe?' + encodeURIComponent(line)).catch(function () {}); } catch (e) {}")
     private static native void sendReport(String line);
 }

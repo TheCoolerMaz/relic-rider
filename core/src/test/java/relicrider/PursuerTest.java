@@ -84,6 +84,22 @@ public class PursuerTest {
         throw new AssertionError("no live pursuer");
     }
 
+    /** Scenery rings boost pursuers in the menu's modes; a level neither draws them nor lets them boost anyone. */
+    @Test public void sceneryRingsBoostPursuersOnlyOutsideLevels() {
+        for (int pass = 0; pass < 2; pass++) {
+            boolean inLevel = pass == 1;
+            world = new SkyWorld(7L, new Planet().set(0f));
+            world.pillars.clear();
+            world.rings.clear();
+            world.rings.add(new Matrix4().setToTranslation(0f, 300f, 0f));   // upright, facing Z
+            df = new Dogfight(world, t, inLevel ? Level.ALL[6] : null);
+            board(new Vector3(0f, 300f, 3000f), new Vector3(0f, 0f, -1f), 320f);
+            Dogfight.Target g = pursuerAt(new Vector3(0f, 300f, 1f), new Vector3(0f, 0f, -1f), 275f);
+            step(false);
+            assertEquals(inLevel ? "in a level: no boost" : "menu mode: boosted", !inLevel, g.body.body.boostLeft > 0f);
+        }
+    }
+
     // ---- Speed and turn --------------------------------------------------------------------------
 
     /**

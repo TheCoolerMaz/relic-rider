@@ -231,6 +231,21 @@ public class LevelTest {
         assertEquals("the result is the lap", g.race.lastLap, g.run.result, 1e-4f);
     }
 
+    /** R (or picking the level again) after a win flies it again: the old lap doesn't finish it at once. */
+    @Test public void aRaceLevelCanBeRetriedForABetterTime() {
+        Built g = new Built(level(1));
+        int gates = g.track.gates.size;
+        for (int i = 0; i <= gates; i++) g.through(g.track.gates.get(i % gates).centre);
+        assertTrue(g.run.complete);
+        g.race.restart();
+        g.run.restart();
+        assertEquals(0, g.race.laps);
+        g.wait(0.5f);
+        assertFalse("not complete again before a lap is flown", g.run.complete);
+        for (int i = 0; i <= gates; i++) g.through(g.track.gates.get(i % gates).centre);
+        assertTrue("a new lap completes it", g.run.complete);
+    }
+
     @Test public void aHealingRingMendsOnceAndOnlyAHurtBoard() {
         Built g = new Built(level(5));
         LevelRun.Ring r = g.run.heals.first();
@@ -318,6 +333,24 @@ public class LevelTest {
         int ev = g.wait(0.1f);
         assertTrue(g.df.cleared);
         assertTrue((ev & LevelRun.EV_COMPLETE) != 0);
+    }
+
+    /** A crash after the win waits out the pause, then flies on: the turrets stay down, the level stays won. */
+    @Test public void dyingAfterTheWinRestartsNothing() {
+        Built g = new Built(level(3));
+        g.place(new Vector3(0, 80, 0), new Vector3(0, 0, -1));
+        for (Dogfight.Target tg : g.df.targets) tg.alive = false;
+        g.wait(0.1f);
+        assertTrue(g.run.complete && g.df.ceaseFire);
+        g.df.die(g.b.pos, Dogfight.DOWN_CRASH);
+        boolean respawned = false;
+        for (int i = 0; i < 300 && !respawned; i++) { g.df.step(g.b, false, g.t, DT); g.df.clearEvents(); respawned = g.df.takeRespawn(); }
+        assertTrue(respawned);
+        g.run.onDeath();
+        assertFalse(g.df.dead);
+        assertEquals("full hull", g.t.playerHp, g.df.hp, 1e-4f);
+        assertTrue("still won and quiet", g.run.complete && g.df.ceaseFire && g.df.cleared);
+        for (Dogfight.Target tg : g.df.targets) assertFalse("nothing rebuilt", tg.alive);
     }
 
     /** The heist: waves wait for the core to fall; the beacon stays shut until they are down; dying rebuilds the core. */

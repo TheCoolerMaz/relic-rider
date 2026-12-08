@@ -20,6 +20,7 @@ import com.badlogic.gdx.utils.Disposable;
  */
 public final class Billboards implements Disposable {
     private final DecalBatch batch;
+    private final CameraGroupStrategy strategy;
     private final Texture dot, puff, chunk;
     private final TextureRegion[] regions;
     private final Array<Decal> pool = new Array<>();
@@ -32,7 +33,7 @@ public final class Billboards implements Disposable {
 
     public Billboards(PerspectiveCamera cam) {
         this.cam = cam;
-        batch = new DecalBatch(6000, new CameraGroupStrategy(cam));
+        batch = new DecalBatch(6000, strategy = new CameraGroupStrategy(cam));
         dot = Textures.softDot();
         puff = Textures.puff();
         chunk = Textures.chunk();
@@ -133,6 +134,7 @@ public final class Billboards implements Disposable {
 
     @Override public void dispose() {
         batch.dispose();
+        strategy.dispose();   // DecalBatch.dispose leaves its strategy's shader
         dot.dispose();
         puff.dispose();
         chunk.dispose();

@@ -8,9 +8,18 @@
 set -euo pipefail
 out=${1:?out dir}; shift || true
 mkdir -p "$out"
+out=$(cd "$out" && pwd)   # absolute: the game runs from assets/, where a relative -Pshot would land (and is refused)
 looks=("$@"); [ ${#looks[@]} -gt 0 ] || looks=(day)
 cd "$(dirname "$0")/.."
-run() { ./gradlew -q lwjgl3:run -Pdogfight=false -Prace=false -Ppursuit=false -PshotAt=1 "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true; }
+# Each shot is deleted first and must exist afterwards: a failed scene stops the script instead of
+# leaving the last run's frame in the montage.
+run() {
+    local shot="" a
+    for a in "$@"; do case $a in -Pshot=*) shot=${a#-Pshot=} ;; esac; done
+    [ -z "$shot" ] || rm -f "$shot"
+    ./gradlew -q lwjgl3:run -Pdogfight=false -Prace=false -Ppursuit=false -PshotAt=1 "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true
+    [ -z "$shot" ] || [ -f "$shot" ] || { echo "capture failed: $shot" >&2; exit 1; }
+}
 for L in "${looks[@]}"; do
     # The nose goes down with the horizon's dip (30 deg at 800 m, 48 at 2.5 km, 67 at 8 km), so the
     # planet's edge is in frame.

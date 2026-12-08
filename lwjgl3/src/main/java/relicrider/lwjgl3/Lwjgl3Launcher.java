@@ -20,6 +20,7 @@ public class Lwjgl3Launcher {
         config.useVsync(true);
         config.setForegroundFPS(0);
         config.setSamples(4);
+        config.setPauseWhenLostFocus(true);   // alt-tab pauses into the menu (RelicRiderGame.pause)
         if (System.getProperty("relicrider.shot") != null) config.setInitialVisible(false);
         // Raw (unaccelerated) mouse motion while the cursor is grabbed, as the web build requests
         // from the browser. F8 switches to accelerated motion to compare on the HUD readout.

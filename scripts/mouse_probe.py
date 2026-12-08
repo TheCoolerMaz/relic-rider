@@ -6,7 +6,7 @@ this machine), so the motion goes through the kernel, libinput and the composito
 real mouse. For each mouse mode the game offers (F8 switches raw <-> accelerated), it presses R,
 does a slow and a fast swipe of known counts, presses R again and reads the game's
 "mouse readout x=... mode=..." line from a log: the desktop game's stdout, or the web build's local
-server log (the web build GETs __probe?<line> on R/F8).
+server log (the web build GETs __probe?<line> on R/F8, only when served from localhost).
 
     python3 scripts/mouse_probe.py --title '^Relic Rider \\(prototype\\)' --log <desktop game log>
     python3 scripts/mouse_probe.py --title '^Relic Rider' --class chromium --web --log <server log>

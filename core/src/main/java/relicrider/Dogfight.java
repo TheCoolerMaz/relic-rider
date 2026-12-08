@@ -247,6 +247,17 @@ public final class Dogfight {
         waveTimer = 0f;
     }
 
+    /** Down after the win (a crash, a ram): full hull again, the won level left as it is. */
+    private void revive(Tunables t) {
+        hp = t.playerHp;
+        dead = false;
+        locked = null;
+        rounds.clear();
+        gun.reset();
+        havePrev = false;
+        histCount = 0;
+    }
+
     /** Shot down in pursuit: the same wave again, from full hull, with fresh pursuers. The clock runs on. */
     private void restartWave(Tunables t) {
         hp = t.playerHp;
@@ -347,7 +358,8 @@ public final class Dogfight {
         if (dead) {
             deadTimer -= dt;
             if (deadTimer <= 0f) {
-                if (restartsWhole(t)) restart(t); else restartWave(t);
+                if (ceaseFire) revive(t);   // the level is won: back at spawn, nothing rebuilt or rearmed
+                else if (restartsWhole(t)) restart(t); else restartWave(t);
                 respawn = true;
                 return;
             }
@@ -639,8 +651,10 @@ public final class Dogfight {
                 die(board.pos, DOWN_RAM);
                 continue;
             }
-            int ring = world.ringAlong(before, p.body.pos);   // rings boost pursuers by the player's rule
-            if (ring >= 0) p.body.boostThrough(ring, t);
+            if (level == null) {   // scenery rings boost pursuers by the player's rule; a level neither draws them nor boosts with them
+                int ring = world.ringAlong(before, p.body.pos);
+                if (ring >= 0) p.body.boostThrough(ring, t);
+            }
             if (p.aware && !wasAware) alert(g, t);
             int shots = p.gun.update(wantFire, t.pursuerGunRate, t, dt);
             for (int i = 0; i < shots; i++) firePursuerRound(p, t);
@@ -892,7 +906,7 @@ public final class Dogfight {
         r.life -= dt;
         d.set(r.pos).sub(r.prev);
         float f = dead ? 2f : closest(r, boardPrev, board.pos);
-        boolean hits = !dead && closestDist2 <= t.playerHitRadius * t.playerHitRadius;
+        boolean hits = !dead && !ceaseFire && closestDist2 <= t.playerHitRadius * t.playerHitRadius;   // won: rounds in flight are spent
         float pf = world.segmentHitsPillar(r.prev, r.pos, 0f);
         if (pf >= 0f && (!hits || pf < f)) {
             event(EV_STOP, e.set(r.prev).mulAdd(d, pf), Vector3.Zero);
@@ -927,7 +941,7 @@ public final class Dogfight {
     private void burst(Rounds.Round r, Vector3 at, FlightModel board, Tunables t, float early) {
         event(EV_BURST, at, Vector3.Zero);
         boardThen.set(board.pos).mulAdd(board.vel, -early);
-        if (dead || at.dst2(boardThen) > t.flakBlastRadius * t.flakBlastRadius) return;
+        if (dead || ceaseFire || at.dst2(boardThen) > t.flakBlastRadius * t.flakBlastRadius) return;
         hp -= t.flakDamage;
         event(EV_PLAYER_HIT, board.pos, d.set(r.origin).sub(board.pos).nor());
         if (hp <= 0f) die(board.pos);

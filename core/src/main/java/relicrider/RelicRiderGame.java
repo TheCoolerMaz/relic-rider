@@ -153,6 +153,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private boolean fireArmed;          // the click that grabs the mouse doesn't fire
     private float viewTime, hurtFlash, hurtAge = 99f;
     private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), tmpV = new Vector3();
+    private final Color hurtIn = new Color();
+    private static final Color HURT_OUT = new Color(0.8f, 0f, 0f, 0f);
     private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
             HUNTER = new Color(0.16f, 0.16f, 0.18f, 1f), HUNTER_GLOW = new Color(0.95f, 0.12f, 0.15f, 1f),
             BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
@@ -323,9 +325,24 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private Tunables readTunables() {
         FileHandle f = Gdx.files.internal("tunables.json");
         if (!f.exists()) return null;
+        String text = f.readString("UTF-8");
+        Tunables read = parseTunables(text);
+        lastGoodTunables = text;
+        return read;
+    }
+
+    /** The text of the last tunables.json that parsed: a level's numbers are never kept past a bad or missing file. */
+    private String lastGoodTunables;
+
+    /** Fresh, unmodified numbers: the last good file, or the code defaults. */
+    private Tunables lastGoodTunables() {
+        return lastGoodTunables != null ? parseTunables(lastGoodTunables) : new Tunables();
+    }
+
+    private static Tunables parseTunables(String text) {
         Json json = new Json();
         json.setIgnoreUnknownFields(true);
-        Tunables tunables = json.fromJson(Tunables.class, f);
+        Tunables tunables = json.fromJson(Tunables.class, text);
         {
             String planetOverride = System.getProperty("relicrider.planetRadius");   // capture runs: -Pplanet=<radius>
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
@@ -345,10 +362,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void retune() {
         try {
             Tunables fresh = readTunables();
-            if (fresh != null) tunables = fresh;
+            if (fresh != null) { tunables = fresh; fileMode = GameMode.of(fresh); }   // a load like F5's
+            else tunables = lastGoodTunables();
         } catch (Exception e) {
             flash("tunables.json error: " + e.getMessage());
             Gdx.app.error("RelicRider", "tunables", e);
+            tunables = lastGoodTunables();   // not the last level's numbers, which were written into the old object
         }
         mode.apply(tunables);
         if (level != null) level.apply(tunables);
@@ -846,6 +865,16 @@ public final class RelicRiderGame extends ApplicationAdapter {
     /** The world waits behind the menu (a flight paused with Esc). */
     private boolean paused() { return menuOpen && inGame; }
 
+    /** In a flight with the menu closed but the pointer not yet grabbed (web: only a click on the page grabs it). */
+    private boolean waitingForGrab() {
+        return inGame && !menuOpen && mouse.grabsOnClick() && shotPath == null && script == null && !Gdx.input.isCursorCatched();
+    }
+
+    /** Desktop: the window lost focus (alt-tab) or was minimised: pause into the menu. */
+    @Override public void pause() {
+        if (inGame && !menuOpen) openMenu();
+    }
+
     /** Put the board on the demo's path, high over the spawn, and the camera behind it. */
     private void startDemo() {
         demo.reset(tunables, theme.sunAtPole);
@@ -870,7 +899,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         if (w <= 0 || h <= 0) return;
         float pitch = DemoFlight.viewPitch(board.planet, at), orbit = Math.min(pitch, DemoFlight.ORBIT);
-        Vector3 side = new Vector3(chase.cam.direction).crs(chase.cam.up).nor();
+        Vector3 side = tmpV.set(chase.cam.direction).crs(chase.cam.up).nor();
         chase.cam.position.sub(at).rotate(side, -orbit).add(at);   // up over the rider
         chase.cam.direction.rotate(side, -pitch).nor();            // and looking down past it
         chase.cam.up.rotate(side, -pitch).nor();
@@ -1021,7 +1050,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** Build what the mode or level needs (if it changed), put everything back and fly. */
     private void beginRun() {
-        if (!raceSignature().equals(builtRace)) buildWorld();
+        if (!raceSignature().equals(builtRace) || tunables.planetRadius != builtRadius || tunables.terrainRelief != builtRelief)
+            buildWorld();   // also a new planet size or relief from the file: collision must match what is drawn
+        crashHold = fadeIn = hurtFlash = 0f;   // a crash's hold mustn't carry into the new run and reset it
+
         if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
         else if (race != null) { race.restart(); spawnAtStart(); }
         else spawnBoard();
@@ -1170,6 +1202,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     private void resetBoard(String why) {
         boolean restart = why.equals("reset");   // R; anything else is a crash
+        crashHold = 0f;   // R during a crash's hold resets once, not again when the hold runs out
         if (levelRun != null && restart) { levelRun.restart(); introTime = 0f; }
         else if (levelRun != null) levelRun.onDeath();
         if (dogfight != null) {
@@ -1232,6 +1265,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 fadeIn = 0.45f;
             }
         }
+        mouse.allowGrab(!menuOpen || menu.startsFlight(menu.itemAt(Gdx.input.getX(), Gdx.graphics.getHeight() - Gdx.input.getY())));
+        if (waitingForGrab()) accumulator = 0f;   // web: the flight waits for the click that grabs the pointer
         while (!menuOpen && crashHold <= 0f && accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
             snapshot();
             if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
@@ -1244,8 +1279,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     snapshot();
                     chase.snap();
                     clearEffects();
-                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
-                            ? "level restarted" : "wave restarted");
+                    if (!dogfight.ceaseFire)   // after the win nothing restarts
+                        flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                                ? "level restarted" : "wave restarted");
                 }
                 accumulator -= STEP;
                 continue;
@@ -1299,7 +1335,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * MainMenu.SHAKE;
         chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) {
-            wind.setSpeed(paused() || (dogfight != null && dogfight.dead) ? 0f : board.speed);
+            wind.setSpeed(paused() || crashHold > 0f || (dogfight != null && dogfight.dead) ? 0f : board.speed);
             wind.synth.windGain = Mix.fromDb(tunables.windDb);
             wind.synth.volume = menu.mix.effectsGain();
         }
@@ -1717,7 +1753,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         // Red edge when hit.
         if (hurtFlash > 0f) {
             float a = 0.45f * hurtFlash / 0.35f, e = Math.min(w, h) * 0.05f;
-            Color in = new Color(0.8f, 0f, 0f, a), out = new Color(0.8f, 0f, 0f, 0f);
+            Color in = hurtIn.set(0.8f, 0f, 0f, a), out = HURT_OUT;
             shapes.rect(0, 0, w, e, in, in, out, out);
             shapes.rect(0, h - e, w, e, out, out, in, in);
             shapes.rect(0, 0, e, h, in, out, out, in);
@@ -2172,7 +2208,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         String hero, sub;
         Color heroC = HUD_TEXT;
         boolean whole = level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST);
-        if (dogfight.dead) { hero = "Shot down"; sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
+        if (dogfight.dead && !dogfight.ceaseFire) { hero = "Shot down"; sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
         else if (levelRun != null && levelRun.complete) {
             hero = "Complete";
             heroC = HUD_GOOD;
@@ -2222,10 +2258,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
      * The controls, as key caps along the bottom left, for the first seconds of a flight. Called
      * twice: the caps in the shapes pass, their words in the text pass.
      */
+    private static final String[][] KEYS_DOGFIGHT = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}},
+            KEYS_RESTART = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", "Restart"}, {"Esc", "Menu"}},
+            KEYS_RESET = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", "Reset"}, {"Esc", "Menu"}};
+
     private void keyChips(int w, float k, float alpha, boolean caps) {
-        String[][] keys = dogfight != null
-                ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
-                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", race != null || level != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
+        String[][] keys = dogfight != null ? KEYS_DOGFIGHT : race != null || level != null ? KEYS_RESTART : KEYS_RESET;
         float total = 0f;   // shrink the strip to fit a narrow window
         for (String[] kv : keys)
             total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;
@@ -2372,10 +2410,19 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
-    private static String clock(float s) {
+    private static final StringBuilder clockText = new StringBuilder(12);
+
+    /** m:ss.cc from whole centiseconds: no locale (a German system wrote 1:05,23), no 0:60.00, no format per frame. */
+    static String clock(float s) {
         if (s < 0) return "\u2014";
-        int m = (int) (s / 60);
-        return String.format("%d:%05.2f", m, s - m * 60);
+        int cs = Math.round(s * 100f), sec = cs / 100 % 60, c = cs % 100;
+        StringBuilder b = clockText;
+        b.setLength(0);
+        b.append(cs / 6000).append(':');
+        if (sec < 10) b.append('0');
+        b.append(sec).append('.');
+        if (c < 10) b.append('0');
+        return b.append(c).toString();
     }
 
     private static String trim(float v) {

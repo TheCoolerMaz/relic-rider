@@ -109,4 +109,19 @@ public class RaceTest {
         assertEquals(0f, (float) Math.toDegrees(m.rollAngle()), 0.05f);
         assertEquals(80f, m.vel.len(), 1e-3f);
     }
+
+    /** Lap clocks: m:ss.cc whatever the system locale, rounded to the centisecond without a 60th second. */
+    @Test public void theClockReadsTheSameEverywhere() {
+        java.util.Locale was = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY);
+            assertEquals("1:05.23", RelicRiderGame.clock(65.23f));
+            assertEquals("0:00.00", RelicRiderGame.clock(0f));
+            assertEquals("1:00.00", RelicRiderGame.clock(59.996f));
+            assertEquals("12:09.05", RelicRiderGame.clock(729.05f));
+            assertEquals("\u2014", RelicRiderGame.clock(-1f));
+        } finally {
+            java.util.Locale.setDefault(was);
+        }
+    }
 }

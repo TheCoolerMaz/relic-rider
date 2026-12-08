@@ -120,7 +120,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   delivered 0.14x the raw counts at slow/medium speed, 0.10x on fast flicks. The F3 debug HUD shows the
   readout and mode; F8 cycles raw / plain / legacy on desktop, raw / plain on web. Pointer lock is refused
   in the extension-driven Chrome test tab (WrongDocumentError): probe in a normal browser window; no wind audio (AudioDevice + thread) and no pointer lock
-  until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
+  until a click on WebGL (a click grabs only outside the menu or on a row that starts a flight, `MainMenu.startsFlight`, and the flight waits for the grab; the `__probe` report is sent only from localhost); desktop pauses into the menu on focus loss (`RelicRiderGame.pause`); HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `relicrider.Tunables`).
 
 - The look (2026-12-07, view only, nothing in the simulation reads it): `WorldShader` (DefaultShader

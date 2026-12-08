@@ -238,6 +238,13 @@ public final class MainMenu {
     public float rowY(int i) { return panelY + panelH - headerH - (i + 1) * rowH; }
 
     /** The row under a point (y up), or -1. */
+    /** True if clicking row i starts or resumes a flight (the web build grabs the pointer only on such a click). */
+    public boolean startsFlight(int i) {
+        if (i < 0 || i >= items.size) return false;
+        Item item = items.get(i);
+        return item == Item.RESUME || item == Item.RACE || item == Item.LEVEL && isUnlocked(levelAt(i));
+    }
+
     public int itemAt(float x, float y) {
         if (x < panelX || x > panelX + panelW) return -1;
         for (int i = 0; i < items.size; i++) {

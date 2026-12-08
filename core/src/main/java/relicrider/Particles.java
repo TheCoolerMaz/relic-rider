@@ -53,7 +53,7 @@ public final class Particles {
     public P add(Vector3 pos, int tex, boolean additive, float r, float g, float b, float alpha,
                  float size0, float size1, float life) {
         P p;
-        if (live.size >= MAX) p = live.removeIndex(0);   // the oldest goes first
+        if (live.size >= MAX) p = live.removeIndex(nearestDeath());   // the one closest to its end makes room
         else p = free.size > 0 ? free.pop() : new P();
         p.pos.set(pos);
         p.vel.setZero();
@@ -64,6 +64,18 @@ public final class Particles {
         p.tex = tex; p.additive = additive;
         live.add(p);
         return p;
+    }
+
+    /** Index of the particle furthest through its life (live is unordered: index 0 isn't the oldest). */
+    private int nearestDeath() {
+        int best = 0;
+        float most = -1f;
+        for (int i = 0; i < live.size; i++) {
+            P q = live.get(i);
+            float f = q.age / q.life;
+            if (f > most) { most = f; best = i; }
+        }
+        return best;
     }
 
     private Vector3 randomDir() {

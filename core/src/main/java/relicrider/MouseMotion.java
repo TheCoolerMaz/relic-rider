@@ -8,6 +8,9 @@ public interface MouseMotion {
     /** True if the backend grabs the mouse itself on click (the web build, for raw pointer lock). */
     default boolean grabsOnClick() { return false; }
 
+    /** Each frame: whether a click on the page may grab the pointer now (web: not on a menu row that keeps the menu open). */
+    default void allowGrab(boolean allowed) { }
+
     /** Which kind of motion the deltas are right now, for the HUD (raw device counts or accelerated). */
     default String mode() { return ""; }
 

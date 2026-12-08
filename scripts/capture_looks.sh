@@ -10,9 +10,18 @@
 set -euo pipefail
 out=${1:?out dir}; shift || true
 mkdir -p "$out"
+out=$(cd "$out" && pwd)   # absolute: the game runs from assets/, where a relative -Pshot would land (and is refused)
 looks=("$@"); [ ${#looks[@]} -gt 0 ] || looks=(day ember relic bronze eclipse)
 cd "$(dirname "$0")/.."
-run() { ./gradlew -q lwjgl3:run "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true; }
+# Each shot is deleted first and must exist afterwards: a failed scene stops the script instead of
+# leaving the last run's frame in the montage.
+run() {
+    local shot="" a
+    for a in "$@"; do case $a in -Pshot=*) shot=${a#-Pshot=} ;; esac; done
+    [ -z "$shot" ] || rm -f "$shot"
+    ./gradlew -q lwjgl3:run "$@" 2>&1 | grep -iE "exception|error|at relicrider" | head -12 || true
+    [ -z "$shot" ] || [ -f "$shot" ] || { echo "capture failed: $shot" >&2; exit 1; }
+}
 for L in "${looks[@]}"; do
     run -Plook="$L" -Pshot="$out/${L}_cruise.png" -PshotAt=4 -Pmoves="0-20:W;2-2.6:mx=12"
     run -Plook="$L" -Pshot="$out/${L}_race.png" -PshotAt=1.2 -Prace=true -Pmoves="0-30:W"

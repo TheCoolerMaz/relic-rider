@@ -21,8 +21,9 @@ public final class Race {
 
     public Race(RaceTrack track) { this.track = track; }
 
-    /** Back to the start: no lap running, best lap and ghost kept. */
+    /** Back to the start: no lap running, no laps flown (a level counts them); best lap, last lap and ghost kept. */
     public void restart() {
+        laps = 0;
         next = 0;
         lastPassed = -1;
         timing = false;
@@ -49,7 +50,7 @@ public final class Race {
                     bestGhost.clear();
                     bestGhost.addAll(recording);
                 }
-                msg = String.format("lap %.2f s%s", lastLap, best ? "  BEST" : "");
+                msg = String.format(java.util.Locale.ROOT, "lap %.2f s%s", lastLap, best ? "  BEST" : "");
             } else {
                 msg = "go!";
             }

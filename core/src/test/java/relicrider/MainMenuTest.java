@@ -21,6 +21,28 @@ public class MainMenuTest {
         assertFalse("no Quit in the browser", m.items.contains(MainMenu.Item.QUIT, true));
     }
 
+    /** The web build grabs the pointer on a click only where that click starts a flight: settings rows keep the cursor. */
+    @Test public void onlyRowsThatFlyGrabTheMouse() {
+        MainMenu m = new MainMenu();
+        m.open(true, GameMode.RACE, true);
+        for (int i = 0; i < m.items.size; i++) {
+            MainMenu.Item it = m.items.get(i);
+            assertEquals(it.toString(), it == MainMenu.Item.RESUME || it == MainMenu.Item.RACE, m.startsFlight(i));
+        }
+        assertFalse("no row under the cursor", m.startsFlight(-1));
+        m.unlocked = 2;
+        m.openLevels();
+        int open = 0, locked = 0;
+        for (int i = 0; i < m.items.size; i++) {
+            int lv = m.levelAt(i);
+            if (lv < 0) assertFalse(m.items.get(i).toString(), m.startsFlight(i));
+            else if (m.isUnlocked(lv)) { assertTrue(m.startsFlight(i)); open++; }
+            else { assertFalse("a locked level doesn't fly", m.startsFlight(i)); locked++; }
+        }
+        assertEquals(2, open);
+        assertEquals(Level.ALL.length - 2, locked);
+    }
+
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
         m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, volume, music, effects
