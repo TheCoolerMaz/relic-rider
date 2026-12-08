@@ -29,12 +29,28 @@ public final class Pursuer {
      */
     public static final float NOSE = 9f, MUZZLE_SIDE = 0.45f, BODY = 4f;
     /**
-     * On a collision course with the player (closest approach under PASS_CLEAR m within
-     * SIDESTEP_TIME s, along the player's turn) it aims to pass PASS_CLEAR m off them: it wants to
-     * shoot you, not ram you. At its 60 deg/s that sideways move is ~300 m in 1.5 s, so the pass
-     * stays close.
+     * It rams (designer 2026-12-08: "fly into you"; a ram downs both, Dogfight.rams): once its own
+     * body can meet the player within RAM_TIME s (the player kept on their turn as it last read
+     * it), it flies at that meeting point instead of its guns' lead. Head-on that is ~1.4 km out
+     * at cruise; behind a player a little slower than it, only the last few tens of metres, so a
+     * chase is still fought with its guns. It reads the player 0.35 s late and turns at 60 deg/s,
+     * so what beats it is a late break (within ~0.9 s of the meeting) or a turn harder than its
+     * own, never flying at it. A player out-turning it is not rammed at all: a steady circle is
+     * predictable, and cutting across one rammed 4 of 8 players in the brief's 86 deg/s circle,
+     * which is the out-turning the fight is built on.
      */
-    static final float SIDESTEP_TIME = 1.5f, PASS_CLEAR = 25f;
+    static final float RAM_TIME = 3f, RAM_STEP = 0.05f;
+    /**
+     * Its nose is aimed past the meeting point by its path's error times this, so the path closes
+     * on it (0: a 5 m miss head-on, as wide as the contact; 2 overshoots).
+     */
+    static final float RAM_GAIN = 1f;
+    /**
+     * Out-turning it means a turn over this x pursuerMaxTurn (72 deg/s). Its read of the player's
+     * turn jitters over 0.2 s, and at exactly 1 a player charging it at its own 60 deg/s flickered
+     * out of the ram (14 of 20 charges rammed, 18 at 1.2).
+     */
+    static final float OUTTURN = 1.2f;
     /** s: steer()'s lag (1 / its gain of 4 per second), led along the player's turn when engaging. */
     static final float STEER_LAG = 0.25f;
     /** s: steer()'s roll damping, on the rate the roll error changes (0.3-1 all measured steady). */
@@ -49,6 +65,9 @@ public final class Pursuer {
     public final Vector3 omega = new Vector3();
     public int state = ENGAGE;
     public boolean aware = true, sees;
+    /** Flying at where its body meets the player (RAM_TIME), not its guns' lead. */
+    public boolean ramming;
+    private boolean merging;   // the player ahead within MERGE_RANGE: passing it makes it extend
     public float stateTimer, tailTimer, unseen, breakCooldown;
     public int breakSide = 1;
     private float holdAlt;   // the height a break or extend holds
@@ -67,7 +86,8 @@ public final class Pursuer {
     private boolean havePrev;
     private final RandomXS128 rng;
     private final Vector3 want = new Vector3(), lead = new Vector3(), a = new Vector3(), b = new Vector3(),
-            c = new Vector3(), aimPt = new Vector3(), shotVel = new Vector3();
+            c = new Vector3(), aimPt = new Vector3(), shotVel = new Vector3(),
+            ramAxis = new Vector3(), ramVel = new Vector3(), ramPrev = new Vector3();
 
     public Pursuer(long seed) { rng = new RandomXS128(seed); }
 
@@ -77,6 +97,7 @@ public final class Pursuer {
         post.set(p);
         state = resume = ENGAGE;
         aware = true;
+        ramming = merging = false;
         sees = false;
         stateTimer = tailTimer = unseen = breakCooldown = 0;
         havePrev = false;
@@ -115,6 +136,7 @@ public final class Pursuer {
         this.dt = dt;
         measureTurn(dt);
         range = m.pos.dst(pp);
+        ramming = false;
 
         // Sight: in range, in its cone until it is aware (then all round), nothing in the way.
         a.set(pp).sub(m.pos);
@@ -160,7 +182,6 @@ public final class Pursuer {
                     break;
                 case EXTEND:
                     extendWant(t);
-                    sidestep(pp, pv, pTurn);
                     if (stateTimer >= EXTEND_TIME) enter(ENGAGE);
                     break;
                 case BREAK:
@@ -200,25 +221,37 @@ public final class Pursuer {
             breakTime = BREAK_TIME * (0.8f + 0.4f * rng.nextFloat());
             holdAlt = m.altitude;
             tailTimer = 0;
-        } else if (range < MERGE_RANGE && a.dot(m.fwd) > 0f && a.dot(b.set(m.vel).sub(pv)) > 0f) {
-            // About to pass through a player ahead of it (its overshoot or a head-on pass): fly out
+        } else if (merging && a.dot(m.fwd) < 0f) {
+            // It went past a player it had ahead within MERGE_RANGE (a ram that missed): fly out
             // level and come back. A player overshooting it from behind is not its cue to run.
             enter(EXTEND);
             holdAlt = m.altitude;
         }
+        merging = range < MERGE_RANGE && a.dot(m.fwd) > 0f || merging && range < 2f * MERGE_RANGE && state == ENGAGE;
         if (state != ENGAGE) {   // re-run the new state's steering on this step
-            if (state == BREAK) breakWant(); else { extendWant(t); sidestep(pp, pv, pTurn); }
+            merging = false;
+            if (state == BREAK) breakWant(); else extendWant(t);
             steer(want, t.pursuerMaxTurn, t);
             return false;
         }
-        if (haveLead) want.set(lead); else want.set(a).nor();
+        ramming = ram(pp, pv, pTurn, t);
+        if (ramming) {
+            // Its path, not its nose, must point at the meeting point: the nose rides above the
+            // path (the glide's angle of attack), which on the nose alone passed ~9 m under.
+            want.set(aimPt).sub(m.pos).nor();
+            b.set(m.vel).nor();
+            c.set(want).sub(b);   // how far its path is off the meeting point
+            want.add(m.fwd).sub(b).mulAdd(c, RAM_GAIN).nor();
+        } else if (haveLead) want.set(lead); else want.set(a).nor();
         // Its lead ahead: steer at it as it will be STEER_LAG s on along the player's turn. Steering
         // pulls at 4x the angle off (a 0.25 s lag), so following a turn at w on the angle alone left
         // the nose w/4 behind (7.5 deg at 30 deg/s, past its 3 deg fire cone); now the lag lands
         // the nose on the lead. (Feeding the turn rate into the pull instead left no angle for the
         // roll to follow and it rolled right round.)
+        // Not when ramming: the meeting point already lies along the player's turn, and leading it
+        // again let a player holding their nose on it slip past (rammed in 3 of 20 fights; 18 without).
         float w = pTurn.len();
-        if (want.dot(m.fwd) > 0f && w > 1e-4f) want.rotateRad(c.set(pTurn).scl(1f / w), w * STEER_LAG);
+        if (!ramming && want.dot(m.fwd) > 0f && w > 1e-4f) want.rotateRad(c.set(pTurn).scl(1f / w), w * STEER_LAG);
         // A target in its rear half is reached with a level turn toward its side (and toward its
         // height), not a loop: pulling toward a point near its six from whatever roll it had sent
         // it climbing vertically or flipping as the player crossed a few metres either way.
@@ -227,7 +260,6 @@ public final class Pursuer {
             horizontal(m.fwd).nor().rotate(m.localUp, side);
             hold(m.planet.altitude(pp));
         }
-        sidestep(pp, pv, pTurn);
         // A hard deck: near the ground it won't point down, however low the player flies.
         float down = -want.dot(m.localUp);
         if (down > 0f && m.altitude < HARD_DECK)
@@ -237,34 +269,33 @@ public final class Pursuer {
     }
 
     /**
-     * On a collision course with the player within SIDESTEP_TIME: `want` becomes the point PASS_CLEAR
-     * m off where the player will be at the closest approach, on the side it already misses on (or
-     * over the top when dead centre). The player's path follows their turn, as its aim does: a
-     * player turning into it closes a straight-line miss of 370 m to nothing in the last second.
-     * Returns true when it sidestepped.
+     * Where its body first meets the player within RAM_TIME s, flying straight at its own speed,
+     * the player kept on their turn: left in aimPt, true when there is such a point. Marched in
+     * RAM_STEP steps (the player's path as Dogfight.predict flies it) to the first step where the
+     * player is within reach, then interpolated. A player it can't catch (ahead and faster, or
+     * crossing too fast) or turning harder than it can (OUTTURN x pursuerMaxTurn) has none.
      */
-    private boolean sidestep(Vector3 pp, Vector3 pv, Vector3 pTurn) {
+    private boolean ram(Vector3 pp, Vector3 pv, Vector3 pTurn, Tunables t) {
         FlightModel m = body;
-        float w = pTurn.len(), best = Float.MAX_VALUE, bestT = -1f, h = 0.05f;
-        if (w > 1e-5f) b.set(pTurn).scl(1f / w);
-        a.set(pp);                  // the player along their turn
-        aimPt.set(pv);              // their velocity
-        for (float tt = h; tt <= SIDESTEP_TIME + 1e-4f; tt += h) {
-            a.mulAdd(aimPt, h * 0.5f);
-            if (w > 1e-5f) aimPt.rotateRad(b, w * h);
-            a.mulAdd(aimPt, h * 0.5f);
-            c.set(m.pos).mulAdd(m.vel, tt).sub(a).scl(-1f);   // the player relative to where it will be
-            float d2 = c.len2();
-            if (d2 < best) { best = d2; bestT = tt; shotVel.set(c); }
+        float sp = Math.max(1f, m.speed), w = pTurn.len(), h = RAM_STEP;
+        if (w > OUTTURN * t.pursuerMaxTurn * MathUtils.degRad) return false;
+        if (w > 1e-5f) ramAxis.set(pTurn).scl(1f / w);
+        aimPt.set(pp);
+        ramVel.set(pv);
+        float prevGap = range;   // the player's distance from it minus its reach, at time 0
+        for (float tt = h; tt <= RAM_TIME + 1e-4f; tt += h) {
+            ramPrev.set(aimPt);   // the player's point a step earlier
+            aimPt.mulAdd(ramVel, h * 0.5f);
+            if (w > 1e-5f) ramVel.rotateRad(ramAxis, w * h);
+            aimPt.mulAdd(ramVel, h * 0.5f);
+            float gap = m.pos.dst(aimPt) - sp * tt;
+            if (gap <= 0f) {
+                aimPt.lerp(ramPrev, -gap / (prevGap - gap));
+                return true;
+            }
+            prevGap = gap;
         }
-        if (bestT >= SIDESTEP_TIME - 1e-3f || best >= PASS_CLEAR * PASS_CLEAR) return false;   // still closing past the window, or clear
-        float miss = (float) Math.sqrt(best);
-        c.set(shotVel);
-        if (miss < 1f) c.set(m.localUp).mulAdd(m.fwd, -m.localUp.dot(m.fwd)).scl(-1f);   // dead centre: go over
-        c.nor();
-        // Aim at the player's point then, moved PASS_CLEAR m to its own side.
-        want.set(m.pos).mulAdd(m.vel, bestT).add(shotVel).mulAdd(c, -PASS_CLEAR).sub(m.pos).nor();
-        return true;
+        return false;
     }
 
     /** A level hard turn to breakSide at the height it broke at. */

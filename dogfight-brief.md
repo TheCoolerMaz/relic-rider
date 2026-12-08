@@ -484,7 +484,7 @@ Changed:
   (from the nose after the step, inheriting the pursuer's turned velocity); and it steers at the
   lead rotated 0.25 s (its steering lag) along the turn. Feeding the turn rate into the pull
   instead rolled it right round; the roll control is now damped (it wobbled +-1.5 deg at ~1 Hz).
-- **It sidesteps**: on a collision course within 1.5 s (judged along the player's turn) it aims to
+- **It sidesteps** (replaced by ramming, below): on a collision course within 1.5 s (judged along the player's turn) it aims to
   pass 25 m off.
 
 Measured (`PursuerTest`, before -> after):
@@ -498,3 +498,45 @@ Measured (`PursuerTest`, before -> after):
 | straight flight with it 400 m behind | dead after 7.4 s | 7.4 s |
 
 Not checked: a fight played by hand.
+
+### Pursuers ram (2026-12-08)
+
+Designer: "there was a commit where the pursuers would be more aggressive and fly into you, it
+doesn't seem like they do that at all. If I'm stationary they still fly past me. Charging into one
+head on should definitely be a poor decision."
+
+Found: they never rammed anything. The sidestep above steered every collision course 25 m wide,
+and inside 150 m with the player ahead it switched to extend (straight out, level) before the
+pass, so even a near-stationary player was flown past.
+
+Changed (`Pursuer.ram`):
+- **It flies its body at you**: once it can meet the player within `RAM_TIME` 3 s (the player kept
+  on the turn it read 0.35 s late, marched in 0.05 s steps), it aims at that meeting point instead
+  of its guns' lead. Head-on that is ~1.4 km out; behind a player a little slower than it, only
+  the last tens of metres, so tail chases are still gun fights (it fires whenever its nose is on
+  the guns' lead, as before).
+- **Its path, not its nose**: the glide's angle of attack keeps the nose above the path, which
+  passed 9 m under; the nose is now aimed past the point by the path's error (`RAM_GAIN` 1: 0 left
+  a 5.5 m miss, as wide as the contact; 2 overshot), and the steering's turn lead is off while
+  ramming (with it, a player charging it was rammed in 3 of 20 fights).
+- **Out-turning it still wins**: no ram while the player turns harder than 1.2 x its 60 deg/s. A
+  steady circle is predictable, and cutting across the brief's 86 deg/s circle rammed 4 of 8;
+  at exactly 1x a charger at its own 60 deg/s flickered out of the ram (14 of 20, 19 at 1.2).
+- **Extend after the pass, not before**: it extends 0.8 s once a player it had ahead within 150 m
+  is behind it (a ram that missed).
+
+Measured (`PursuerTest`, before -> after):
+
+| Scripted player | Before | After |
+|---|---|---|
+| 60 m/s (near stationary), it 1.5 km off at any bearing | 0 of 12 rammed | 12 of 12 |
+| the same on the globe | - | 4 of 4 |
+| cruise, it within 30 deg of the nose, 60 m above/below | 0 of 14 | 14 of 14 (2.5-3 s in) |
+| charging it (nose held on it, up to 60 deg/s) | 1 in 69 merges | rammed in 19 of 20 fights |
+| head-on at 183 m/s: 45 deg/s break from 700 m / 400 m | - | 5 of 5 / 0 of 5 |
+| head-on: 86 deg/s break from 700 m; the 86 deg/s circle | - | 0 of 5; never rammed, 0% firing solution |
+| 30 deg/s circle, it behind: on a firing solution | ~100% | ~100% (guns unchanged) |
+
+Not checked: a fight played by hand (whether the ram reads as it comes in, and whether 0.9 s is a
+fair dodge window).
+

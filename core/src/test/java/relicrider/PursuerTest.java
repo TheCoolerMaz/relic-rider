@@ -164,8 +164,10 @@ public class PursuerTest {
         int steps = 0, onTarget = 0, n = 0;
         float maxTurn = 0, sumTurn = 0, hp0 = df.hp, window = 0;
         float[] last = new float[60];   // its turn rate over the last second
+        boolean down = false;
         for (float time = 0; time < 12f; time += DT) {
             step(false);
+            down |= df.dead;
             Pursuer p = g.body;
             window += p.turnRate - last[n % 60];
             last[n++ % 60] = p.turnRate;
@@ -179,6 +181,7 @@ public class PursuerTest {
                 100f * onTarget / steps, sumTurn / steps, maxTurn, hp0 - df.hp);
         assertTrue("on target under 20% of the time", onTarget < 0.2f * steps);
         assertTrue("its sustained turn stays near 60 deg/s, highest 1 s mean " + maxTurn, maxTurn < 66f);
+        assertFalse("out-turned, it neither shoots nor rams the player down", down);
     }
 
     // ---- Its guns --------------------------------------------------------------------------------
@@ -273,7 +276,7 @@ public class PursuerTest {
         assertEquals("the swerve reaches the pilot 0.35 s late", t.pursuerReaction, steps * DT, 1.5f * DT);
     }
 
-    @Test public void sittingOnItsTailMakesItBreakAndAHeadOnPassMakesItExtend() {
+    @Test public void sittingOnItsTailMakesItBreakAndAMissedPassMakesItExtend() {
         arena();
         board(new Vector3(0, 300, 300), new Vector3(0, 0, -1), LIVE_CRUISE);
         Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
@@ -286,8 +289,13 @@ public class PursuerTest {
         board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
         g = pursuerAt(new Vector3(0, 300, -1200), new Vector3(0, 0, 1), LIVE_CRUISE);   // nose to nose
         boolean extended = false;
-        for (int i = 0; i < 300 && !extended; i++) { step(false); extended = g.body.state == Pursuer.EXTEND; }
-        assertTrue("a head-on pass makes it extend", extended);
+        for (int i = 0; i < 300 && !extended; i++) {
+            if (g.pos.dst(b.pos) < 250f) turnDegPerS = 86f;   // a late break: its ram misses
+            step(false);
+            assertFalse("rammed", df.dead);
+            extended = g.body.state == Pursuer.EXTEND;
+        }
+        assertTrue("a head-on pass it missed makes it extend", extended);
     }
 
     // ---- Readable: a chaser on its tail gets the kill, and the fight stays low ---------------------
@@ -478,7 +486,7 @@ public class PursuerTest {
         assertTrue("holds its bank (rolled right round before the damping)", minRoll > 50f && maxRoll < 130f);
     }
 
-    /** After a head-on pass it extends only EXTEND_TIME (0.8 s, was 2) before turning back in. */
+    /** After a head-on pass it missed it extends only EXTEND_TIME (0.8 s, was 2) before turning back in. */
     @Test public void itTurnsBackSoonAfterAPass() {
         arena();
         board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
@@ -486,7 +494,9 @@ public class PursuerTest {
         int extendSteps = 0;
         boolean extended = false;
         for (int i = 0; i < 600; i++) {
+            if (g.pos.dst(b.pos) < 250f) turnDegPerS = 86f;   // a late break: its ram misses
             step(false);
+            assertFalse("rammed", df.dead);
             if (g.body.state == Pursuer.EXTEND) { extended = true; extendSteps++; }
             else if (extended) break;
         }
@@ -494,14 +504,67 @@ public class PursuerTest {
         assertEquals(Pursuer.EXTEND_TIME, extendSteps * DT, 2 * DT);
     }
 
+    // ---- Ramming -------------------------------------------------------------------------------
+
     /**
-     * A player who turns into it (here: nose held on it, turning at up to 60 deg/s) makes a merge
-     * every ~8 s. Leading the player's turn puts it on a collision course, so it sidesteps to pass
-     * 25 m off, judging the miss along the player's turn: before the sidestep 11 of 20 such fights
-     * ended in a ram within 30 s, with it on straight-line paths 7.
+     * One fight: the player flies straight at `speed` from the origin along -z (breaking into a
+     * level turn at `breakDeg` deg/s once it is within `breakAt` m, 0 = never; then only that pass
+     * counts), it starts `range` m off at `bearingDeg` from the player's nose (`dy` m above), nose
+     * on them, at cruise. Only a ram ends it (gun damage is undone). Seconds to the ram, or -1.
      */
-    @Test public void aPlayerTurningIntoItIsRarelyRammed() {
-        int rams = 0, merges = 0;
+    float ramTime(float speed, float bearingDeg, float range, float dy, float breakAt, float breakDeg, float seconds) {
+        setUp();
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), speed);
+        Vector3 at = new Vector3(MathUtils.sinDeg(bearingDeg) * range, 300 + dy, -MathUtils.cosDeg(bearingDeg) * range);
+        Dogfight.Target g = pursuerAt(at, new Vector3(b.pos).sub(at).nor(), 275f);
+        turnDegPerS = 0f;
+        boolean closed = false;
+        for (float time = 0; time < seconds; time += DT) {
+            if (breakAt > 0f && g.pos.dst(b.pos) < breakAt) turnDegPerS = breakDeg;
+            step(false);
+            if (df.dead) return time;
+            if (!g.alive) return -1f;
+            df.hp = t.playerHp;
+            float r = g.pos.dst(b.pos);
+            if (r < 100f) closed = true;
+            else if (closed && breakAt > 0f && r > 200f) return -1f;   // the pass it broke out of is over
+        }
+        return -1f;
+    }
+
+    /**
+     * Designer 2026-12-08: "if I'm stationary they still fly past me". A slow player (60 m/s, as
+     * near stationary as the board flies) is rammed from wherever it starts, 1.5 km off. Before:
+     * 0 of 12 (it sidestepped to pass 25 m off).
+     */
+    @Test public void aSlowPlayerIsRammedFromAnyBearing() {
+        int hit = 0;
+        for (float brg = 0f; brg < 360f; brg += 30f) if (ramTime(60f, brg, 1500f, 40f, 0f, 0f, 20f) >= 0) hit++;
+        System.out.printf("slow 60 m/s player, it 1.5 km off at any bearing: %d of 12 rammed%n", hit);
+        assertEquals(12, hit);
+    }
+
+    /**
+     * A player at cruise flying on with it ahead (within 30 deg of the nose, 60 m above or below)
+     * is rammed head-on, ~2.5-3 s in. Before: 0 of 14. Further round it can't meet a player 45 m/s
+     * faster than it, and its guns fight that.
+     */
+    @Test public void aPlayerFlyingOnTowardItIsRammed() {
+        int hit = 0;
+        for (float brg = -30f; brg <= 30f; brg += 10f)
+            for (float dy : new float[]{-60f, 60f}) if (ramTime(LIVE_CRUISE, brg, 1500f, dy, 0f, 0f, 20f) >= 0) hit++;
+        System.out.printf("cruise, it within 30 deg of the nose: %d of 14 rammed%n", hit);
+        assertEquals(14, hit);
+    }
+
+    /**
+     * Designer: "charging into one head on should definitely be a poor decision". A player who
+     * turns into it (nose held on it, turning at up to 60 deg/s) is rammed in most fights. Before:
+     * 1 in 69 merges (it sidestepped); with the steering's turn lead kept while ramming, 3 of 20.
+     */
+    @Test public void chargingOneHeadOnIsFatal() {
+        int rams = 0;
         for (int seed = 0; seed < 20; seed++) {
             setUp();
             arena();
@@ -510,7 +573,6 @@ public class PursuerTest {
             float ang = MathUtils.random(360f);
             Vector3 at = new Vector3(MathUtils.cosDeg(ang) * 1000, 300, MathUtils.sinDeg(ang) * 1000);
             Dogfight.Target g = pursuerAt(at, new Vector3(b.pos).sub(at).nor(), 275f);
-            boolean close = false;
             for (int i = 0; i < 60 * 30; i++) {
                 Vector3 d = new Vector3(g.body.body.pos).sub(b.pos).nor();
                 turnDegPerS = MathUtils.clamp(3f * MathUtils.atan2(d.dot(b.right), d.dot(b.fwd)) * MathUtils.radDeg, -60f, 60f);
@@ -518,16 +580,34 @@ public class PursuerTest {
                 if (df.dead) { rams++; break; }
                 if (!g.alive) break;
                 df.hp = t.playerHp;   // only rams end it
-                float r = g.pos.dst(b.pos);
-                if (r < 150f && !close) { merges++; close = true; } else if (r > 400f) close = false;
             }
         }
-        System.out.printf("turning into it: %d rams in %d merges (20 fights of up to 30 s)%n", rams, merges);
-        assertTrue("merges happen", merges > 60);
-        assertTrue("rams are rare", rams <= 2);
+        System.out.printf("charging it: rammed in %d of 20 fights of up to 30 s%n", rams);
+        assertTrue("most charges end in a ram: " + rams, rams >= 15);
     }
 
-    // ---- Ramming -------------------------------------------------------------------------------
+    /**
+     * What beats a ram: a late break, or a turn harder than its own. It reads the player 0.35 s
+     * late and turns at 60 deg/s. Head-on at 183 m/s (closing ~460 m/s), a 45 deg/s break from
+     * 700 m is followed round; from 400 m (~0.9 s out) it slips the pass. An 86 deg/s break (out-
+     * turning it) is never rammed, however early.
+     */
+    @Test public void aLateBreakOrAHarderTurnDodgesTheRam() {
+        int none = 0, early = 0, late = 0, hard = 0;
+        for (float off = -30f; off <= 30f; off += 15f) {
+            float brg = off * 0.1f;
+            if (ramTime(183f, brg, 2500f, off, 0f, 0f, 20f) >= 0) none++;
+            if (ramTime(183f, brg, 2500f, off, 700f, 45f, 20f) >= 0) early++;
+            if (ramTime(183f, brg, 2500f, off, 400f, 45f, 20f) >= 0) late++;
+            if (ramTime(183f, brg, 2500f, off, 700f, 86f, 20f) >= 0) hard++;
+        }
+        System.out.printf("head-on at 183 m/s, rammed of 5: holding on %d; 45 deg/s break at 700 m %d, at 400 m %d; 86 deg/s at 700 m %d%n",
+                none, early, late, hard);
+        assertEquals("holding on", 5, none);
+        assertTrue("an early break within its turn is followed", early >= 4);
+        assertEquals("a late break slips it", 0, late);
+        assertEquals("out-turning it", 0, hard);
+    }
 
     /**
      * A pursuer that flies into the player kills them, and goes down itself. Head-on at cruise the
@@ -605,6 +685,31 @@ public class PursuerTest {
     // ---- On the game's globe -------------------------------------------------------------------
 
     /** As aGentleTurnNoLongerSpoilsItsAim, 300 m over the globe's hills near the spawn. */
+    /** The same rams on the game's globe (hills, curved up): a slow player 400 m over the spawn, it 1.5 km off. */
+    @Test public void onTheGlobeASlowPlayerIsRammed() {
+        int hit = 0;
+        for (float brg = 0f; brg < 360f; brg += 90f) {
+            setUp();
+            onTheGlobe();
+            arena();
+            holdAlt = 400f;
+            board(world.planet.pointAtPolar(0f, 0f, holdAlt, new Vector3()), new Vector3(0, 0, -1), 60f);
+            Vector3 off = new Vector3(b.fwd).rotate(b.localUp, brg);
+            Vector3 dir = new Vector3(b.pos).mulAdd(off, 1500f).sub(world.planet.centre).nor();
+            Vector3 at = world.planet.pointAbove(dir, holdAlt + 40f, new Vector3());
+            Dogfight.Target g = pursuerAt(at, new Vector3(b.pos).sub(at).nor(), 275f);
+            for (float time = 0; time < 20f; time += DT) {
+                step(false);
+                if (df.dead) { hit++; break; }
+                if (!g.alive) break;
+                df.hp = t.playerHp;
+            }
+        }
+        holdAlt = Float.NaN;
+        System.out.printf("globe, slow 60 m/s player, it 1.5 km off: %d of 4 rammed%n", hit);
+        assertEquals(4, hit);
+    }
+
     @Test public void onTheGlobeAGentleTurnIsStillUnderItsGuns() {
         onTheGlobe();
         arena();
