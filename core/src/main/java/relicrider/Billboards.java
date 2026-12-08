@@ -120,6 +120,31 @@ public final class Billboards implements Disposable {
         }
     }
 
+    /**
+     * The contrail's smoke puffs ({@link Trails#puff}), in the theme's trail colour: each faces the camera with its
+     * long side along the path as seen, so seen end-on (the path running at the lens) it is round.
+     */
+    public void contrail(Trails t) {
+        float[] c = t.trailColor;
+        for (int i = 0, n = t.puffCount(); i < n; i++) {
+            if (!t.puff(i, cam, tmp, ray, spec)) continue;
+            Decal d = next(Particles.PUFF, t.additive);
+            color(d, c[0], c[1], c[2], spec[2]);
+            // Up = the path's direction minus its part toward the viewer: its length is how much of the puff shows.
+            along.set(ray).mulAdd(facing, -ray.dot(facing));
+            float shows = along.len();
+            if (shows < 1e-3f) along.set(cam.up); else along.scl(1f / shows);
+            d.setPosition(tmp);
+            d.setDimensions(spec[0], Math.max(spec[0], spec[1] * shows));
+            d.setRotation(facing, along);
+            if (spec[3] != 0f) d.rotateZ(spec[3]);
+            batch.add(d);
+        }
+    }
+
+    private final float[] spec = new float[4];
+    private final Vector3 along = new Vector3();
+
     /** A one-frame additive halo. */
     public void glow(Vector3 pos, float size, float r, float g, float b, float a) {
         Decal d = next(Particles.DOT, true);

@@ -54,14 +54,17 @@ final class Textures {
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
             float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1;
             float r = (float) Math.sqrt(dx * dx + dy * dy);
-            float lump = sample(lat, 8, x / (float) n, y / (float) n);
-            float edge = 0.62f + 0.3f * lump;
-            float a = MathUtils.clamp((edge - r) / 0.32f, 0f, 1f);
-            a = a * a * (3 - 2 * a);
+            float a = puffProfile(r, sample(lat, 8, x / (float) n, y / (float) n));
             float shade = 0.86f + 0.14f * MathUtils.clamp(0.5f - dy * 0.6f, 0f, 1f);   // pixmap y runs down: top is lit
             pm.drawPixel(x, y, rgba(shade, shade, shade, a));
         }
         return linear(pm);
+    }
+
+    /** The puff's alpha `r` (0 middle, 1 rim) out from its middle where the lumps read `lump` (0..1). */
+    static float puffProfile(float r, float lump) {
+        float a = MathUtils.clamp((0.62f + 0.3f * lump - r) / 0.32f, 0f, 1f);
+        return a * a * (3 - 2 * a);
     }
 
     /** A small hard-edged shard for debris. */

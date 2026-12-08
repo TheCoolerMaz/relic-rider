@@ -57,24 +57,61 @@ public class TrailsTest {
                 Trails.screenRadius(eye, dir, up, right, tanH, tanV, new Vector3(eye).mulAdd(dir, -5f)), 0f);
     }
 
-    /** Contrails leave the board translucent and hang on long enough to see the path after banking all the way round (designer, 2026-12-07). */
-    @Test public void contrailsShowThePathFlownAfterAFullCircle() {
-        float v = Trails.vapour(320f, 19f);   // a held A/D carve at cruise
-        float peak = Trails.PEAK * v;
-        assertEquals("translucent off the board", Trails.FADE_IN_FROM * peak, Trails.pathAlpha(v, 0f), 1e-5f);
-        assertEquals("full ~100 m back", peak, Trails.pathAlpha(v, Trails.FADE_IN), 1e-5f);
-        assertEquals("half a circle back (4 s at 45 deg/s): still full", peak, Trails.pathAlpha(v, 4f), 1e-5f);
-        assertTrue("a full circle back (8 s): still clear", Trails.pathAlpha(v, 8f) > 0.5f * peak);
-        assertEquals("gone by LIFE", 0f, Trails.pathAlpha(v, Trails.LIFE), 1e-6f);
-        assertTrue("straight flight still leaves a visible line", Trails.pathAlpha(Trails.vapour(320f, 0f), 2f) > 0.2f);
+    /**
+     * How opaque the contrail reads along its middle, `age` s old: the puffs laid every SPACING m along a straight
+     * path, each with the puff texture's profile (lumps averaged), stacked as alpha blending stacks them.
+     */
+    private static float seenThrough(float age, float strength) {
+        float sum = 0f;
+        int samples = 0;
+        for (float x = 40f; x < 60f; x += 0.05f) {   // well inside a 100 m run of puffs
+            float clear = 1f;
+            for (int k = 0; k <= 100; k++) {
+                float dia = Trails.puffWidth(age, strength);
+                float len = Math.max(dia, Trails.puffLength(k, age));
+                float r = Math.abs(x - k * Trails.SPACING) / (len / 2f);
+                if (r >= 1f) continue;
+                clear *= 1f - Trails.puffAlpha(k, age, dia) * Textures.puffProfile(r, 0.5f);
+            }
+            sum += 1f - clear;
+            samples++;
+        }
+        return sum / samples;
     }
 
-    @Test public void contrailsStayVisibleFarOff() {
+    /** Smoke, not a line, 33% opaque off the board (designer, 2026-12-07). */
+    @Test public void contrailIsAThirdOpaqueOffTheBoard() {
+        float straight = Trails.vapour(320f, 0f), carve = Trails.railLine(320f, 1f, Trails.vapour(320f, 19f));
+        assertEquals("straight flight", 0.33f, seenThrough(0f, straight), 0.015f);
+        assertEquals("on a carve", 0.33f, seenThrough(0f, carve), 0.015f);
+    }
+
+    /** The sparse puffs drop out as the smoke spreads without it thinning or thickening. */
+    @Test public void contrailHoldsItsOpacityAsPuffsDropOut() {
+        for (float age : new float[] {0.5f, 1.5f, 1.6f, 1.7f, 1.9f, 3f, 4f, 4.1f, 4.2f, 4.4f, 6f}) {
+            float seen = seenThrough(age, 0.5f);
+            assertEquals("at " + age + " s", Trails.smokeOpacity(age), seen, 0.03f);
+        }
+    }
+
+    /** It hangs on long enough to see the path after banking all the way round. */
+    @Test public void contrailShowsThePathAfterAFullCircle() {
+        assertTrue("a full A/D circle back (8 s): still there", Trails.smokeOpacity(8f) > 0.6f * Trails.BOARD_OPACITY);
+        assertEquals("gone by LIFE", 0f, Trails.smokeOpacity(Trails.LIFE), 1e-6f);
+        assertTrue("every puff of LIFE s at 500 m/s is kept", Trails.MAX_PUFFS * Trails.SPACING >= Trails.LIFE * 500f);
+        assertTrue("spreads as it ages", Trails.puffWidth(8f, 0.5f) > 3f * Trails.puffWidth(0f, 0.5f));
         float pixel = 2f * (float) Math.tan(Math.toRadians(41)) / 720f;   // rad per pixel at 720p, 82 deg FOV
-        float far = 320f * 4f;   // half a circle back at cruise, at most this far
-        assertTrue("at least ~1.5 px wide at 1.3 km", 2f * Trails.pathWidth(4f, far) / far / pixel > 1.5f);
-        assertEquals("thin at the board", Trails.WIDTH_0, Trails.pathWidth(0f, 7f), 0.02f);
-        assertTrue("spreads as it ages", Trails.pathWidth(8f, 50f) > 1f);
-        assertTrue("one sample per STEP covers LIFE", Trails.SAMPLES * Trails.STEP > Trails.LIFE);
+        assertTrue("at least 3 px wide however far", Trails.MIN_ANGLE / pixel >= 1.5f);
+    }
+
+    /** Contrails only while banking or on A/D (designer, 2026-12-07). */
+    @Test public void contrailOnlyWhileBankingOrCarving() {
+        assertEquals("level flight", 0f, Trails.turning(0f, 0f, 0f), 1e-6f);
+        assertEquals("a wobble", 0f, Trails.turning(5f, 0f, 0f), 1e-6f);
+        assertEquals("inverted, not banked", 0f, Trails.turning(180f, 0f, 0f), 1e-4f);
+        assertEquals("banked 30 deg left", 1f, Trails.turning(-30f, 0f, 0f), 1e-6f);
+        assertEquals("knife edge", 1f, Trails.turning(90f, 0f, 0f), 1e-6f);
+        assertEquals("D held, level", 1f, Trails.turning(0f, 0f, 1f), 1e-6f);
+        assertEquals("on the rail", 1f, Trails.turning(0f, -0.5f, 0f), 1e-6f);
     }
 }
