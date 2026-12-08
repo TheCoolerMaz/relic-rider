@@ -12,7 +12,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 
-/** Low-poly, flat-shaded meshes built in code: the surfboard and its rider, and the rings and gates in each look's shape. */
+/** Low-poly, flat-shaded meshes built in code: the surfboard and its rider, the pursuers' hunter, and the rings and gates in each look's shape. */
 final class Meshes {
     private Meshes() { }
 
@@ -100,6 +100,43 @@ final class Meshes {
         SphereShapeBuilder.build(h, 0.125f, 0.1f, 0.125f, 8, 4, 0f, 360f, 0f, 90f);   // helmet: half a sphere
         h.setVertexTransform(null);
         return mb.end();
+    }
+
+    /**
+     * A pursuer (levels-brief.md): no surfer, a geometric hunter. A faceted diamond (nose at -Z,
+     * Pursuer.NOSE ahead of its centre, 15 m long, 10 wide, 6 tall: three times the 2.5x board it
+     * replaced) in `body`, with a halo ring round its waist and an eye on the nose in `glow`.
+     * Part 0 is the body, part 1 the glow.
+     */
+    static Model hunter(ModelBuilder mb, long attrs, Material body, Material glow) {
+        mb.begin();
+        MeshPartBuilder b = mb.part("hull", GL20.GL_TRIANGLES, attrs, body);
+        diamond(b, new Vector3(0, 0, -1f), Pursuer.NOSE - 1f, 6f, 5f, 3f);
+        MeshPartBuilder g = mb.part("glow", GL20.GL_TRIANGLES, attrs, glow);
+        torus(g, 6.5f, 0.55f, 8, 4);
+        diamond(g, new Vector3(0, 0.6f, -6.6f), 1.6f, 1.6f, 1.6f, 1.6f);
+        return mb.end();
+    }
+
+    /** A flat-shaded octahedron about c: `front` toward -Z, `back` toward +Z, half-width w, half-height h. */
+    private static void diamond(MeshPartBuilder p, Vector3 c, float front, float back, float w, float h) {
+        Vector3 nose = new Vector3(c).add(0, 0, -front), tail = new Vector3(c).add(0, 0, back);
+        Vector3[] rim = {new Vector3(c).add(w, 0, 0), new Vector3(c).add(0, h, 0), new Vector3(c).add(-w, 0, 0), new Vector3(c).add(0, -h, 0)};
+        for (int i = 0; i < 4; i++) {
+            Vector3 r0 = rim[i], r1 = rim[(i + 1) % 4];
+            tri(p, nose, r0, r1, c);
+            tri(p, tail, r0, r1, c);
+        }
+    }
+
+    /** A flat-shaded triangle, wound to face away from `inside`. */
+    private static void tri(MeshPartBuilder p, Vector3 a, Vector3 b, Vector3 c, Vector3 inside) {
+        Vector3 nrm = new Vector3(b).sub(a).crs(new Vector3(c).sub(a));
+        Vector3 out = new Vector3(a).add(b).add(c).scl(1f / 3f).sub(inside);
+        if (nrm.dot(out) < 0) { Vector3 t = b; b = c; c = t; nrm.scl(-1f); }
+        nrm.nor();
+        p.triangle(new MeshPartBuilder.VertexInfo().setPos(a).setNor(nrm), new MeshPartBuilder.VertexInfo().setPos(b).setNor(nrm),
+                new MeshPartBuilder.VertexInfo().setPos(c).setNor(nrm));
     }
 
     /** A box from `from` to `to`, `w` thick, through the part's vertex transform. */

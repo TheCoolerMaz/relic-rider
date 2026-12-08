@@ -11,7 +11,8 @@ incentivised to interact with them even when the objective is the turrets. Three
 player collects an item to complete the level, tying in the ancient technology theme."
 
 2026-12-07, after the first build: "destroy the core instead of take the core; it's too big", and
-"make balloons break in 2 bullets" (`balloonHp` 2).
+"make balloons break in 2 bullets" (`balloonHp` 2). Then pursuers 20% slower, 3x as big, and
+geometric hunters rather than surfers (`dogfight-brief.md`, "Slower, bigger, not surfers").
 
 ## The question
 

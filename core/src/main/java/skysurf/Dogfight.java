@@ -582,7 +582,7 @@ public final class Dogfight {
             p.fly(t, dt);
             g.pos.set(p.body.pos);
             g.up.set(p.body.up);
-            if (p.body.crashed || world.hitsPillarAlong(before, p.body.pos, 0.6f)) {   // flew into something
+            if (p.body.crashed || world.hitsPillarAlong(before, p.body.pos, Pursuer.BODY)) {   // flew into something (its drawn body)
                 g.alive = false;
                 pursuerCrashes++;
                 event(EV_DOWN, g.pos, g.up);
@@ -604,7 +604,7 @@ public final class Dogfight {
 
     private void firePursuerRound(Pursuer p, Tunables t) {
         FlightModel m = p.body;
-        Vector3 muzzle = a.set(m.pos).mulAdd(m.right, 0.45f * p.gun.side).mulAdd(m.fwd, 1.2f);
+        Vector3 muzzle = a.set(m.pos).mulAdd(m.right, Pursuer.MUZZLE_SIDE * p.gun.side).mulAdd(m.fwd, Pursuer.NOSE);
         p.gun.side = -p.gun.side;
         Vector3 dir = b.set(m.fwd);
         spread(dir, t.pursuerGunSpread);

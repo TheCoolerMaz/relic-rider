@@ -141,7 +141,7 @@ public final class Level {
         l6.heals = new float[][] {{850, 22, 70}, {1050, 46, 60}, {1150, -36, 80}, {1350, -62, 60}};
 
         Level l7 = new Level(7, "First Contact", "One board that hunts you",
-                "A pursuer: faster than you in a straight line, but it can't turn as hard. Turn into it.",
+                "A pursuer: slower than you, and it turns wider. Turn into it and shoot it down.",
                 Kind.PURSUIT, Relic.NONE, of(U, P));
         l7.waves = 1;
         l7.heals = new float[][] {{600, 90, 150}, {600, -90, 150}};

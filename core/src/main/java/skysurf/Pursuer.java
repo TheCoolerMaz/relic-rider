@@ -22,6 +22,12 @@ public final class Pursuer {
     static final float EXTEND_TIME = 2f, BREAK_TIME = 2f, TAIL_TIME = 1f, TAIL_CONE = 30f, TAIL_RANGE = 600f;
     /** s after a break before it can break again: the window to track it through its turn and shoot. */
     static final float BREAK_COOLDOWN = 4f;
+    /**
+     * Its drawn body (Meshes.hunter, levels-brief.md): the nose this far ahead of its centre, its
+     * guns either side of the eye there (close in: rounds fly parallel to its aim, so a wider pair
+     * would straddle the player's 3 m hitbox), and 4 m round for pillars.
+     */
+    public static final float NOSE = 9f, MUZZLE_SIDE = 0.45f, BODY = 4f;
     static final float MERGE_RANGE = 150f, LOOK_AHEAD = 1.5f, FLOOR = 40f, HARD_DECK = 100f, AVOID_TURN = 1.5f;
 
     public final FlightModel body = new FlightModel();

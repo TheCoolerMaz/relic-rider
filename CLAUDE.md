@@ -65,6 +65,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,
   `Rounds`, pure and tested in `DogfightTest`; phase B built (pursuers: `Pursuer`, a pilot writing
   `BoardInput` from a delayed percept, tested in `PursuerTest`; the menu's Pursuers mode, `pursuit` true).
+  Pursuers are drawn as geometric hunters (`Meshes.hunter`, 15 m, hitbox 18 m) and cruise ~275 m/s, under the player's 320.
   Capture them with `-Pdogfight=true` / `-Ppursuit=true` and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc

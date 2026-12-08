@@ -291,7 +291,7 @@ perfect aim), or every fight ends in head-on jousting or circling with nobody ga
 
 | Exploit | Cap |
 |---|---|
-| Out-running pursuers | They are 10% faster in a straight line |
+| Out-running pursuers | They were 10% faster in a straight line; since 2026-12-07 they are slower (below), so a run escapes their guns but never clears a wave |
 | Luring them into pillars and the ground | Avoid state with a 1.5 s look-ahead; crash share tracked in the test above |
 | Pulling one at a time | Awareness spreads to every pursuer within 1500 m |
 | Jousting head-on with more HP | Extend after a head-on pass, and both sides shoot; the playtest watches the share of kills made head-on |
@@ -302,13 +302,13 @@ perfect aim), or every fight ends in head-on jousting or circling with nobody ga
 
 | Name | Start |
 |---|---|
-| pursuerSpeedScale | 1.1 |
+| pursuerSpeedScale | 1.1 (0.83 since 2026-12-07) |
 | pursuerMaxTurn (deg/s) | 60 |
 | pursuerReaction (s) | 0.35 |
 | pursuerSight (m) / pursuerCone (deg) | 1500 / 120 |
 | pursuerGunRate / pursuerGunSpread / pursuerDamage | 8 / 1.0 / 6 |
 | pursuerHp | 12 |
-| pursuerHitRadius / playerHitRadius (m) | 6 / 3 |
+| pursuerHitRadius / playerHitRadius (m) | 6 (18 since 2026-12-07) / 3 |
 | pursuerFireCone (deg) / pursuerFireRange (m) | 3 / 600 |
 | pursuerLeash (m) / pursuerForget (s) | 3000 / 8 |
 | pursuerWaves | 1, 2, 3 |
@@ -335,6 +335,7 @@ Changes from the plan, each found while building:
 - **Its lead ignores the player's turn**: a steady turn is enough to spoil its aim. The player's
   lead on a pursuer (the assist, the lock's amber diamond) does use the pursuer's turn.
 - **Pursuers are drawn 2.5x size**, the size of their 6 m hitbox: a 2.4 m board is ~3 px at 400 m.
+  (Replaced 2026-12-07, below.)
 - **No leash while it can see you**: a 3 km leash from the spawn let a straight run reset it before
   it caught up, so it gives up only after losing sight (8 s, or 1 s when beyond the leash).
 - Waves spawn 2 km ahead of the player (±25 deg per pursuer), aware, nose on.
@@ -437,3 +438,25 @@ stratosphere. Calmer pilot and a 700 m ceiling above (round 3).
 ## Decision
 
 Decision: TODO
+
+### Slower, bigger, not surfers (2026-12-07)
+
+Designer: "the pursuers need to be 20% slower and like 3 times as big and not also surfers, they
+can just be like generic geometric enemies."
+
+- **Speed**: `pursuerSpeedScale` 1.1 -> 0.83: thrust 332, cruise 160 x 332 / (160 + 33.2) =
+  ~275 m/s, 20% under the old 345 and 45 m/s under the player's 320. Predicted and measured
+  (`PursuerTest`): a straight run at full thrust from 400 m ahead leaves its 600 m gun range in
+  ~6.5 s (measured 6.0 s, 42 damage taken), and survives. A player a little slower than it is
+  still killed (255 m/s: 7.4 s); much slower and it overshoots to its 150 m merge and breaks off
+  (230 m/s: 84 damage in 5.5 s, then past). Running never wins: waves must be shot down, and a
+  pursuer that loses sight goes back to its post.
+- **Size**: drawn at its true size, 15 m long, 10 wide, 6 tall (3x the 2.5x board), and
+  `pursuerHitRadius` 6 -> 18. Nose on one: dead in 1.5 s of fire (was 1.9).
+- **Shape**: `Meshes.hunter`, a dark faceted diamond with a red halo round its waist and a red eye
+  on the nose (both glowing, white on a hit). Its guns fire from beside the eye
+  (`Pursuer.NOSE` 9 m ahead, 0.45 m apart: a wider pair would straddle the 3 m player hitbox, as
+  2.5 m did in a first try: no kill in 30 s). It dies on a pillar within `Pursuer.BODY` 4 m of
+  its centre (was 0.6 m), so it can't sink half its body into one: low chases through pillars
+  crash 2 of 30 (was 0; the test allows 3).
+

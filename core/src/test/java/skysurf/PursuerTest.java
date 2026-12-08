@@ -86,16 +86,27 @@ public class PursuerTest {
 
     // ---- Speed and turn --------------------------------------------------------------------------
 
-    /** Brief: +10% thrust gives ~345 m/s against 320, so from 1 km behind it reaches gun range in ~16 s. */
-    @Test public void aStraightEscapeIsCaughtFromBehind() {
+    /**
+     * Designer (2026-12-07): pursuers 20% slower than the old 345 m/s. pursuerSpeedScale 0.83 gives
+     * thrust 332 and a cruise of 160 x 332 / (160 + 33.2) = ~275 m/s against the player's 320, so a
+     * straight run at full thrust from 400 m ahead opens the gap past its 600 m gun range in ~5-8 s.
+     */
+    @Test public void aStraightRunAtFullThrustOutpacesIt() {
         arena();
         board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
-        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 1000), new Vector3(0, 0, -1), 345f);
-        float time = 0;
-        while (g.pos.dst(b.pos) > t.pursuerFireRange && time < 60f) { step(false); time += DT; }
-        System.out.printf("straight escape: pursuer at %.0f m/s closes from 1000 to 600 m in %.1f s%n", g.body.body.speed, time);
-        assertEquals("cruise ~345", 345f, g.body.body.speed, 8f);
-        assertEquals("~16 s", 16f, time, 4f);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 400), new Vector3(0, 0, -1), LIVE_CRUISE);
+        float time = 0, outOfRange = -1f, speedAt12 = 0;
+        while (time < 20f) {
+            step(false);
+            time += DT;
+            if (outOfRange < 0 && g.pos.dst(b.pos) > t.pursuerFireRange) outOfRange = time;
+            if (Math.abs(time - 12f) < DT / 2) speedAt12 = g.body.body.speed;
+        }
+        System.out.printf("straight run: pursuer at %.0f m/s after 12 s, out of its gun range after %.1f s, %.0f damage%n",
+                speedAt12, outOfRange, t.playerHp - df.hp);
+        assertEquals("cruise ~275", 275f, speedAt12, 10f);
+        assertEquals("~5-8 s", 6.5f, outOfRange, 2.5f);
+        assertFalse("the run survives", df.dead);
     }
 
     /**
@@ -132,12 +143,15 @@ public class PursuerTest {
 
     /**
      * Brief: 400 m behind a straight-flying player, 1 deg spread is 7 m wide against a 3 m hitbox:
-     * ~18% of 8 rounds/s, ~9 damage/s, more as it closes. Death in ~8-11 s.
+     * ~18% of 8 rounds/s, ~9 damage/s, more as it closes. Death in ~8-11 s. Since it is slower than
+     * the player's full thrust, this holds for a player a little slower than it (255 m/s: off the
+     * throttle). Much slower and it overshoots: at 230 m/s it closed to its 150 m merge in 5.5 s,
+     * having done 84 damage, and broke off.
      */
     @Test public void steadyFlightUnderItsGunsIsFatal() {
         arena();
-        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
-        pursuerAt(new Vector3(0, 300, 400), new Vector3(0, 0, -1), LIVE_CRUISE);
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), 255f);
+        pursuerAt(new Vector3(0, 300, 400), new Vector3(0, 0, -1), 275f);
         float time = 0;
         while (!df.dead && time < 30f) { step(false); time += DT; }
         System.out.printf("straight flight with a pursuer 400 m behind: dead after %.1f s%n", time);

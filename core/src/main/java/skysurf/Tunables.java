@@ -84,7 +84,7 @@ public final class Tunables {
     // 1, 2, ... pursuitWaves pursuers. Sized against the designer's 320 m/s cruise (maxThrust 400).
     public boolean pursuit = false;
     public int pursuitWaves = 3;         // the last wave has this many pursuers
-    public float pursuerSpeedScale = 1.1f;  // its maxThrust = maxThrust x this: cruise 345 against the player's 320 m/s
+    public float pursuerSpeedScale = 0.83f; // its maxThrust = maxThrust x this: cruise 276 against the player's 320 m/s (designer: 20% under the old 345, 2026-12-07)
     public float pursuerMaxTurn = 60f;   // deg/s its pilot holds the path's turn under (player sustains 86 at 183 m/s)
     public float pursuerRollRate = 300f; // deg/s its pilot rolls at, at most
     public float pursuerReaction = 0.35f;// s; it reads the player's position and velocity this late
@@ -94,7 +94,7 @@ public final class Tunables {
     public float pursuerGunSpread = 1f;  // deg
     public float pursuerDamage = 6f;     // per round
     public float pursuerHp = 12f;        // the player's rounds do 1
-    public float pursuerHitRadius = 6f;  // m: the player's rounds hit within this of a pursuer
+    public float pursuerHitRadius = 18f; // m: the player's rounds hit within this of a pursuer (3x the old 6, with its drawn size; designer 2026-12-07)
     public float playerHitRadius = 3f;   // m: a pursuer's rounds hit within this of the player
     public float pursuerFireCone = 3f;   // deg off its lead point it fires within
     public float pursuerFireRange = 600f;// m

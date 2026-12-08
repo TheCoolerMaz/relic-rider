@@ -151,12 +151,13 @@ public final class SkySurfGame extends ApplicationAdapter {
     private float viewTime, hurtFlash, hurtAge = 99f;
     private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), tmpV = new Vector3();
     private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
+            HUNTER = new Color(0.16f, 0.16f, 0.18f, 1f), HUNTER_GLOW = new Color(0.95f, 0.12f, 0.15f, 1f),
             BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
             TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
             FIRE = new Color(1f, 0.6f, 0.15f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
             ENEMY_TRACER = new Color(1f, 0.2f, 0.35f, 1f), ENEMY_MARK = new Color(1f, 0.25f, 0.6f, 1f);
     // Pursuers: the player's board, dark, with a red rider. Drawn between their last two steps.
-    private Model boardModel;
+    private Model boardModel, hunterModel;
     private final Array<ModelInstance> enemyInsts = new Array<>();
     private final Quaternion enemyRot = new Quaternion();
 
@@ -377,6 +378,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         paintBoard(boardModel.materials);
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
+        // Pursuers: a dark faceted hunter with a red halo and eye, not a surfer.
+        hunterModel = Meshes.hunter(mb, pn, new Material(ColorAttribute.createDiffuse(HUNTER), ColorAttribute.createEmissive(Color.BLACK)),
+                new Material(ColorAttribute.createDiffuse(HUNTER_GLOW), ColorAttribute.createEmissive(HUNTER_GLOW)));
+        models.add(hunterModel);
         // Ghost of the best lap: the same board, translucent cyan.
         ghostInst = new ModelInstance(boardModel);
         for (Material m : ghostInst.materials) {
@@ -704,7 +709,6 @@ public final class SkySurfGame extends ApplicationAdapter {
             paintBoard(boardModel.materials);
             paintBoard(boardInst.materials);
         }
-        enemyInsts.clear();   // pursuers copy the board's colours when next drawn
         if (clouds != null && clouds.density != t.cloudDensity) clouds = new Clouds(23L, board.planet, t.cloudDensity);
         tintScenery();
         if (world != null) buildRings();   // the look's ring shape
@@ -1464,19 +1468,14 @@ public final class SkySurfGame extends ApplicationAdapter {
             Dogfight.Target g = dogfight.targets.get(i);
             if (g.kind == Dogfight.PURSUER) {   // added per wave, after the fixed targets
                 if (!g.alive) continue;
-                while (enemyInsts.size <= enemies) {
-                    ModelInstance e = new ModelInstance(boardModel);
-                    for (Material m : e.materials) m.set(ColorAttribute.createEmissive(Color.BLACK));
-                    ((ColorAttribute) e.materials.get(0).get(ColorAttribute.Diffuse)).color.set(0.16f, 0.16f, 0.18f, 1f);
-                    ((ColorAttribute) e.materials.get(2).get(ColorAttribute.Diffuse)).color.set(0.85f, 0.1f, 0.15f, 1f);
-                    enemyInsts.add(e);
-                }
+                while (enemyInsts.size <= enemies) enemyInsts.add(new ModelInstance(hunterModel));
                 ModelInstance e = enemyInsts.get(enemies++);
                 enemyRot.set(g.body.body.rot);
-                // 2.5x: the size of its 6 m hitbox, and visible at gun range (a 2.4 m board is ~3 px at 400 m).
-                e.transform.set(sp.set(g.prevPos).lerp(g.pos, alpha), enemyRot).scale(2.5f, 2.5f, 2.5f);
-                for (Material m : e.materials)
-                    ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(g.hitFlash > 0f ? Color.WHITE : Color.BLACK);
+                // Drawn at its true size (15 m, inside its 18 m hitbox): ~15 px at 400 m.
+                e.transform.set(sp.set(g.prevPos).lerp(g.pos, alpha), enemyRot);
+                boolean hit = g.hitFlash > 0f;
+                ((ColorAttribute) e.materials.get(0).get(ColorAttribute.Emissive)).color.set(hit ? Color.WHITE : Color.BLACK);
+                ((ColorAttribute) e.materials.get(1).get(ColorAttribute.Emissive)).color.set(hit ? Color.WHITE : HUNTER_GLOW);
                 modelBatch.render(e, env);
                 continue;
             }
