@@ -17,7 +17,7 @@ They are in `assets/music`, encoded to OGG from the original WAVs.
 
 The thrust and banking formulas (and the optional righting) in `FlightModel` are adapted from
 [Do a Barrel Roll](https://codeberg.org/enjarai/do-a-barrel-roll) by enjarai, a Minecraft mod
-(GPL-3.0). The optional glide mode (`liftScale` > 0) is modelled on Minecraft's elytra flight.
+(GPL-3.0).
 
 ## Fonts
 
