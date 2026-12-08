@@ -35,7 +35,12 @@ public final class Trails implements Disposable {
     private final float[] age = new float[SAMPLES], strength = new float[SAMPLES];
     private int head, count;
     private float shed;   // turnShed, smoothed: one step's value is noisy
-    private float carveK; // bleed(speed, shed) as last recorded
+    private float carveK; // bleed(speed, shed) as last recorded, or the boost burst
+    private float burst;  // 1 at a ring boost, gone in BURST s
+    static final float BURST = 0.5f;
+
+    /** A ring boost: a rush of carve streaks for BURST s, whatever the turn. */
+    public void burst() { burst = 1f; }
     private final Vector3[] streak = new Vector3[STREAKS], carve = new Vector3[CARVE];
     private final RandomXS128 rng = new RandomXS128(17);
     private final Vector3 a = new Vector3(), b = new Vector3(), side = new Vector3(), view = new Vector3(), tmp = new Vector3();
@@ -46,7 +51,7 @@ public final class Trails implements Disposable {
     }
 
     public void clear() {
-        count = 0; shed = 0;
+        count = 0; shed = 0; burst = 0;
         for (Vector3 s : streak) s.x = Float.NaN;
         for (Vector3 s : carve) s.x = Float.NaN;
     }
@@ -77,7 +82,8 @@ public final class Trails implements Disposable {
         count = Math.min(SAMPLES, count + 1);
         age[head] = 0f;
         strength[head] = vapour(speed, shed);
-        carveK = bleed(speed, shed);
+        burst = Math.max(0f, burst - dt / BURST);
+        carveK = Math.max(bleed(speed, shed), 0.8f * burst);
         for (int k = 0; k < 2; k++) {
             a.set(tips[k]).mul(rot).add(pos);
             px[k][head * 3] = a.x; px[k][head * 3 + 1] = a.y; px[k][head * 3 + 2] = a.z;

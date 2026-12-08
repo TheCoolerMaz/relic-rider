@@ -45,6 +45,13 @@ public final class WindAudio implements Disposable {
     /** A boom, 0..1 (scaled by the caller for distance); overlapping booms keep the loudest. */
     public synchronized void boom(float volume) { pendingBoom = Math.max(pendingBoom, Math.min(1f, volume)); }
 
+    /** A ring boost: a rising rush of air, 0..1. */
+    public synchronized void whoosh(float volume) { pendingWhoosh = Math.max(pendingWhoosh, Math.min(1f, volume)); }
+
+    private float pendingWhoosh;
+
+    private synchronized float takeWhoosh() { float v = pendingWhoosh; pendingWhoosh = 0; return v; }
+
     private synchronized int takeShots() { int n = pendingShots; pendingShots = 0; return n; }
 
     private synchronized float takeBoom() { float v = pendingBoom; pendingBoom = 0; return v; }
@@ -59,6 +66,9 @@ public final class WindAudio implements Disposable {
         final float boomA = 1f - (float) Math.exp(-2 * Math.PI * 120 / RATE);
         final float thumpDecay = (float) Math.exp(-1.0 / (RATE * 0.05));
         final float boomDecay = (float) Math.exp(-1.0 / (RATE * 0.45));
+        // Whoosh: band-passed noise whose band sweeps up ~600 Hz -> 4 kHz as it fades over ~0.3 s.
+        final float whooshDecay = (float) Math.exp(-1.0 / (RATE * 0.22));
+        float whooshEnv = 0, whooshAge = 0, wLo1 = 0, wLo2 = 0, wHi1 = 0, wHi2 = 0;
         while (running) {
             // Each new round restarts the crack, its length varied a little so a held trigger
             // doesn't machine-gun one identical sample (audio-only RNG).
@@ -71,6 +81,11 @@ public final class WindAudio implements Disposable {
             if (enemy > 0f) thumpEnv = Math.max(thumpEnv, enemy * (0.7f + rng.nextFloat() * 0.2f));
             float boom = takeBoom();
             if (boom > boomEnv) boomEnv = boom;
+            float whoosh = takeWhoosh();
+            if (whoosh > 0f) { whooshEnv = Math.max(whooshEnv, whoosh); whooshAge = 0f; }
+            float wHz = 600f * (float) Math.pow(6.5, Math.min(1f, whooshAge / 0.3f));   // per chunk
+            float wHiA = 1f - (float) Math.exp(-2 * Math.PI * wHz / RATE), wLoA = 1f - (float) Math.exp(-2 * Math.PI * wHz * 0.35f / RATE);
+            whooshAge += (float) CHUNK / RATE;
             float s = speed;
             float targetGain = 0.5f * (float) Math.pow(MathUtils.clamp(s / 180f, 0f, 1f), 1.5);
             float cutoff = 200f + s * 30f;                                 // Hz
@@ -93,6 +108,12 @@ public final class WindAudio implements Disposable {
                     boomLp2 += (boomLp1 - boomLp2) * boomA;
                     out += boomLp2 * boomEnv * 6f;
                     boomEnv *= boomDecay;
+                }
+                if (whooshEnv > 1e-4f) {
+                    wHi1 += (white - wHi1) * wHiA; wHi2 += (wHi1 - wHi2) * wHiA;
+                    wLo1 += (white - wLo1) * wLoA; wLo2 += (wLo1 - wLo2) * wLoA;
+                    out += (wHi2 - wLo2) * whooshEnv * 1.4f;
+                    whooshEnv *= whooshDecay;
                 }
                 buf[i] = MathUtils.clamp(out, -1f, 1f);
             }

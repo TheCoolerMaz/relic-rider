@@ -1,5 +1,6 @@
 package skysurf;
 
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.RandomXS128;
 import com.badlogic.gdx.math.Vector3;
@@ -124,7 +125,24 @@ public final class SkyWorld {
         out.set(r * (float) Math.cos(a), z, r * (float) Math.sin(a));
     }
 
-    private final Vector3 sample = new Vector3();
+    private final Vector3 sample = new Vector3(), ringC = new Vector3(), seg = new Vector3();
+
+    /**
+     * Index of a ring flown through moving from a to b this step, or -1: the step's closest point
+     * passes within RING_INNER of its centre. Rings are drawn turned parallel to the screen, so
+     * "through the circle you see" is "close to its centre" from any direction (as race gates).
+     */
+    public int ringAlong(Vector3 a, Vector3 b) {
+        seg.set(b).sub(a);
+        float len2 = seg.len2(), reach = (float) Math.sqrt(len2) + RING_INNER;
+        for (int i = 0; i < rings.size; i++) {
+            rings.get(i).getTranslation(ringC);
+            if (ringC.dst2(a) > reach * reach) continue;
+            float f = len2 > 1e-9f ? MathUtils.clamp(sample.set(ringC).sub(a).dot(seg) / len2, 0f, 1f) : 0f;
+            if (sample.set(seg).scl(f).add(a).dst2(ringC) <= RING_INNER * RING_INNER) return i;
+        }
+        return -1;
+    }
 
     /** Remove pillars standing within `r` of point `c` (measured across the ground). */
     public void clearAround(Vector3 c, float r) {

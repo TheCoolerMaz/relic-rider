@@ -32,6 +32,10 @@ public final class FlightModel {
     // Read-outs for the HUD
     public float speed, pitchDeg, rollDeg, climbRate, slipDeg, altitude;
     public boolean onGround, crashed;
+    /** Seconds of ring boost surge still to come (Tunables.ringBoost), and the last ring that gave one. */
+    public float boostLeft;
+    private int boostRing = Integer.MIN_VALUE;
+    private float sinceBoost;
     /** m/s^2 of speed the last step's turns cost (turn drag): banks, pulls and A/D slides; read by the view's vapour trails. */
     public float turnShed;
 
@@ -51,6 +55,8 @@ public final class FlightModel {
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = mouseYawVel = 0;
         tailSpin = 0;
+        boostLeft = 0;
+        boostRing = Integer.MIN_VALUE;
         crashed = onGround = false;
         planet.upAt(pos, localUp);
         altitude = planet.altitude(pos);
@@ -111,6 +117,7 @@ public final class FlightModel {
         float h = (float) Math.exp(-t.dragH * dt), v = (float) Math.exp(-t.dragV * dt);
         vel.mulAdd(localUp, -vy).scl(h).mulAdd(localUp, vy * v);
         thrust(in, t, dt);   // after drag, as the mod adds it to vanilla's already-dragged velocity
+        surge(t, dt);
         float altBefore = planet.altitude(pos), climbBefore = vel.dot(localUp);
         pos.mulAdd(vel, dt);
 
@@ -398,6 +405,30 @@ public final class FlightModel {
         vel.mul(q);
         turnAccum += excess;
         updateAxes();
+    }
+
+    /**
+     * Flew through ring `id` (any int naming it; each ring boosts a board once per pass: the same
+     * ring again within 1 s gives nothing, and turning back to it costs far more in turn drag).
+     * Returns true if it started a boost.
+     */
+    public boolean boostThrough(int id, Tunables t) {
+        if (t.ringBoost <= 0 || t.ringBoostTime <= 0) return false;
+        if (id == boostRing && sinceBoost < 1f) return false;
+        boostRing = id;
+        sinceBoost = 0f;
+        boostLeft = t.ringBoostTime;
+        return true;
+    }
+
+    /** The ring boost's surge: ringBoost / ringBoostTime m/s^2 along the path, never past the cap. */
+    private void surge(Tunables t, float dt) {
+        sinceBoost += dt;
+        if (boostLeft <= 0f) return;
+        float s = vel.len(), cap = t.ringBoostCap * t.maxThrust;
+        float add = Math.min(t.ringBoost / t.ringBoostTime * Math.min(dt, boostLeft), cap - s);
+        boostLeft = Math.max(0f, boostLeft - dt);
+        if (add > 0f && s > 1e-3f) vel.scl((s + add) / s);
     }
 
     /** Do a Barrel Roll's thrust: full acceleration from rest, fading to nothing at maxThrust. */

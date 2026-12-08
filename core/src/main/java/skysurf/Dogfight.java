@@ -530,6 +530,8 @@ public final class Dogfight {
                 event(EV_DOWN, g.pos, g.up);
                 continue;
             }
+            int ring = world.ringAlong(before, p.body.pos);   // rings boost pursuers by the player's rule
+            if (ring >= 0) p.body.boostThrough(ring, t);
             if (p.aware && !wasAware) alert(g, t);
             int shots = p.gun.update(wantFire, t.pursuerGunRate, t, dt);
             for (int i = 0; i < shots; i++) firePursuerRound(p, t);

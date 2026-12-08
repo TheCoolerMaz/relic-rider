@@ -10,6 +10,8 @@ public final class ChaseCamera {
     private final Vector3 smoothPos = new Vector3(), smoothUp = new Vector3(0, 1, 0), smoothFwd = new Vector3(0, 0, -1);
     private final Vector3 fwd = new Vector3(), up = new Vector3(), look = new Vector3();
     private boolean snapped;
+    /** Degrees added to the field of view this frame (the ring boost's kick); view only. */
+    public float fovKick;
 
     public ChaseCamera(float width, float height) {
         cam = new PerspectiveCamera(70f, width, height);
@@ -60,7 +62,7 @@ public final class ChaseCamera {
         cam.direction.set(smoothFwd);
         cam.up.set(Math.abs(cam.direction.dot(smoothUp)) > 0.98f ? up : smoothUp);
         cam.normalizeUp();
-        cam.fieldOfView = t.fovBase + Math.min(speed * t.fovSpeedGain, t.fovMaxExtra);
+        cam.fieldOfView = t.fovBase + Math.min(speed * t.fovSpeedGain, t.fovMaxExtra) + fovKick;
         cam.update();
     }
 

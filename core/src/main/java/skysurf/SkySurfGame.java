@@ -45,6 +45,10 @@ import java.util.zip.Deflater;
 /** The game: flight, the three modes, and the view (world shader, sky, clouds, particles, HUD). */
 public final class SkySurfGame extends ApplicationAdapter {
     private static final float STEP = 1f / 60f;
+    /** Ring boost view effects: how long they last (s) and the FOV kick's peak (degrees, x the menu's Screen shake). */
+    static final float BOOST_FX = 0.6f, BOOST_FOV = 6f;
+    private float boostFx;
+    private final Color boostColor = new Color();
     private static final float TILE = 20f;   // metres per checker texture repeat
     private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
     /** The visual type (colours and light), picked in the menu; -Plook=<name> in captures. View only. */
@@ -729,9 +733,31 @@ public final class SkySurfGame extends ApplicationAdapter {
         batch.end();
     }
 
+    /**
+     * Flew through a ring or gate: the board's boost (FlightModel.boostThrough, which refuses the
+     * same ring twice in a pass) and, if it took, the view's answer: a FOV kick, a halo round the
+     * board, a whoosh and a rush of carve streaks. No shake: in a race it fires every ~1.5 s.
+     */
+    private void ringBoost(int id, float r, float g, float b) {
+        if (!board.boostThrough(id, tunables)) return;
+        boostFx = 1f;
+        boostColor.set(r, g, b, 1f);
+        trails.burst();
+        if (wind != null) wind.whoosh(0.8f);
+    }
+
+    /** The FOV kick's shape over its life p 0..1: up in the first 15%, then eased back to 0. */
+    static float boostKick(float p) {
+        if (p <= 0f || p >= 1f) return 0f;
+        if (p < 0.15f) return p / 0.15f;
+        float q = 1f - (p - 0.15f) / 0.85f;
+        return q * q;
+    }
+
     private void clearEffects() {
         particles.clear();
         if (trails != null) trails.clear();
+        boostFx = 0f;
     }
 
     private void gatherInput() {
@@ -847,8 +873,14 @@ public final class SkySurfGame extends ApplicationAdapter {
                 else dogfight.step(board, input.fire, tunables, STEP);
             } else if (crash || pillar) startCrash(crash ? "Crashed into the ground" : "Hit a pillar", crash);
             else if (race != null) {
+                int gate = race.next;
                 String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
+                if (race.next != gate) ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
                 if (msg != null) flash(msg);
+            }
+            if (track == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
+                int ring = world.ringAlong(prevPos, board.pos);
+                if (ring >= 0) ringBoost(ring, theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2]);
             }
             accumulator -= STEP;
         }
@@ -858,6 +890,8 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         Planet planet = board.planet;
         planet.upAt(drawPos, lu);
+        boostFx = Math.max(0f, boostFx - delta / BOOST_FX);
+        chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * menu.shake();
         chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
         viewTime += delta;
@@ -927,6 +961,10 @@ public final class SkySurfGame extends ApplicationAdapter {
             Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;
             float size = Math.max(1.2f, r.pos.dst(chase.cam.position) * 0.012f);
             billboards.glow(r.pos, size, c.r, c.g, c.b, 0.55f);
+        }
+        if (boostFx > 0f && boardShown) {   // a halo bursting out round the board (the ring itself is already behind the camera)
+            float p = 1f - boostFx;
+            billboards.glow(drawPos, 4f + 14f * p, boostColor.r, boostColor.g, boostColor.b, 0.6f * boostFx * boostFx);
         }
         if (race != null) billboards.glow(track.gates.get(race.next).centre, tunables.raceGateRadius * 2.8f,
                 GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));

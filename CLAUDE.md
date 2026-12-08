@@ -41,6 +41,11 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   atan2(|cross|, dot); transforms from axes use `Basis.set(out, x, y, z, pos)`. `BannedCallsTest`
   rejects the globe-breaking alternatives (`Vector3.Y`, acos, `setFromCross`, `Matrix4.set` axes).
   The scan only sees `Vector3.Y`: a literal `(0, 1, 0)` is model-space +Y (deck normal), not up.
+- Ring boost (2026-12-07, designer-approved numbers in `RingBoostTest`): flying through a race gate,
+  or a scenery ring in free flight and the dogfight modes (`SkyWorld.ringAlong`), surges any board
+  (player and pursuers) `ringBoost` 50 m/s over 0.3 s, capped at `ringBoostCap` x `maxThrust`
+  (`FlightModel.boostThrough`, the same ring once per pass). The view answers with a FOV kick, a
+  halo, a whoosh and a rush of carve streaks (`SkySurfGame.ringBoost`), no shake.
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,

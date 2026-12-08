@@ -108,6 +108,14 @@ public final class Tunables {
     // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
     public float turnDrag = 0.25f;
 
+    // Ring boost: flying through a ring (a race gate, or a scenery ring in free flight and the
+    // dogfight modes) adds ringBoost m/s along the path, spread over ringBoostTime, never past
+    // ringBoostCap x maxThrust. What brings it back: above cruise thrust fades and drag acts, so with
+    // W held the excess decays at ~0.5/s (320 -> 370, 345 after 1 s, 334 after 2 s); without W at dragH.
+    public float ringBoost = 50f;        // m/s per ring; 0 = off
+    public float ringBoostTime = 0.3f;   // s the surge is spread over
+    public float ringBoostCap = 1.2f;    // x maxThrust: 480 m/s at the designer's 400
+
     // Thrust (Do a Barrel Roll): accel * (1 - speed / maxThrust) along the nose while W is held
     public float maxThrust = 240f;       // m/s; mod default 2 blocks/tick = 40, slider 0.1-10 (2-200); past the slider for 2x speed
     public float thrustAccel = 160f;     // m/s^2; mod default 0.1 blocks/tick^2 = 40, slider 0.1-1 (40-400)
