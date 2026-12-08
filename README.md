@@ -4,7 +4,7 @@ Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kil
 `prototype-brief.md`.
 
 ```
-./gradlew lwjgl3:run          # play: main menu first; W thrust, mouse roll/pitch, A/D carve, R reset, Esc menu
+./gradlew lwjgl3:run          # play: main menu first; W thrust, mouse roll/pitch, A/D carve, wheel view distance, R reset, Esc menu
 ./gradlew build               # compile + flight-model tests and source scans (core/src/test)
 ```
 
@@ -87,6 +87,8 @@ Capture flags (for checking changes without playing):
   run, + = right), heading on outward; `-PspawnHeading` still turns it (landmarks, mountains).
 - `-PspawnAlt=<m>` spawns that high (the globe's atmosphere seen from altitude);
   `scripts/capture_altitude.sh <dir> [look ...]` captures 80 m, 800 m, 2.5 km, 8 km, dusk and night plus a montage.
+- `-PviewDistance=<x>` sets the mouse wheel's view distance, a multiple of `camDistance` (0.6-4, 15% a click;
+  in play it is saved per player as Preferences `viewDistance`).
 - A shot due within a second after a crash is taken 0.3 s into the crash hold, to show the wreck.
 
 Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),

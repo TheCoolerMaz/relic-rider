@@ -77,6 +77,8 @@ project(':lwjgl3') {
         if (project.hasProperty('spawnHeading')) systemProperty 'relicrider.spawnHeading', project.property('spawnHeading')
         // -PspawnAlt=<m>: spawn this high (the atmosphere seen from altitude), for captures
         if (project.hasProperty('spawnAlt')) systemProperty 'relicrider.spawnAlt', project.property('spawnAlt')
+        // -PviewDistance=<x>: the mouse wheel's view distance (multiple of camDistance), for captures
+        if (project.hasProperty('viewDistance')) systemProperty 'relicrider.viewDistance', project.property('viewDistance')
         // -PspawnAt=<metres>,<bearing deg>: spawn that far from the spawn point along that bearing (0 = the spawn run), facing on along it
         if (project.hasProperty('spawnAt')) systemProperty 'relicrider.spawnAt', project.property('spawnAt')
     }

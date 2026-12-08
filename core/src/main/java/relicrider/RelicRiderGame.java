@@ -219,6 +219,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         env.set(new ColorAttribute(ColorAttribute.Fog, SKY));
         env.add(new DirectionalLight().set(0.75f, 0.75f, 0.7f, -0.4f, -1f, -0.3f));
         chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        String viewDistance = System.getProperty("relicrider.viewDistance");   // captures: -PviewDistance=<x>
+        if (viewDistance != null) chase.zoom = ChaseCamera.zoomed(Float.parseFloat(viewDistance), 0f);
         billboards = new Billboards(chase.cam);
         trails = new Trails();
         white = Textures.softDot();   // any texture: the veil and flashes draw a solid colour from its middle
@@ -239,6 +241,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (shotPath == null && script == null) {
             prefs = PlayerPrefs.open(Gdx.app);
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
+            chase.zoom = ChaseCamera.zoomed(prefs.getFloat("viewDistance", 1f), 0f);
             for (MainMenu.Item v : VOLUMES) menu.setStep(v, prefs.getInteger(prefKey(v), Mix.STEPS));
             theme = Theme.named(prefs.getString("look", theme.label));
             menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
@@ -278,6 +281,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 if (menuOpen) return menuKey(key);
                 if (key == Input.Keys.ESCAPE) openMenu();
                 if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
+                return true;
+            }
+            @Override public boolean scrolled(float amountX, float amountY) {
+                if (menuOpen || amountY == 0f) return true;
+                chase.zoom = ChaseCamera.zoomed(chase.zoom, amountY);   // wheel toward you: further out
+                if (prefs != null) { prefs.putFloat("viewDistance", chase.zoom); prefs.flush(); }
                 return true;
             }
             @Override public boolean mouseMoved(int x, int y) {
@@ -2160,8 +2169,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
      */
     private void keyChips(int w, float k, float alpha, boolean caps) {
         String[][] keys = dogfight != null
-                ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
-                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"R", race != null || level != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
+                ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
+                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", race != null || level != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
         float total = 0f;   // shrink the strip to fit a narrow window
         for (String[] kv : keys)
             total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;

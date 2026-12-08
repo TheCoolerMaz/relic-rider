@@ -1,6 +1,7 @@
 package relicrider;
 
 import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 
@@ -12,6 +13,14 @@ public final class ChaseCamera {
     private boolean snapped;
     /** Degrees added to the field of view this frame (the ring boost's kick); view only. */
     public float fovKick;
+    /**
+     * The player's view distance (mouse wheel), a multiple of camDistance and camHeight, so the view
+     * keeps its angle onto the board. `zoom` is the target; the view glides to it at ZOOM_RATE.
+     */
+    public float zoom = 1f;
+    private float zoomShown = 1f;
+    /** 0.6 x 7 m = 4.2 m: closer, the near trail cut (Trails.NEAR_FROM) eats the contrails at the board. */
+    static final float ZOOM_MIN = 0.6f, ZOOM_MAX = 4f, ZOOM_NOTCH = 1.15f, ZOOM_RATE = 12f;
 
     public ChaseCamera(float width, float height) {
         cam = new PerspectiveCamera(70f, width, height);
@@ -20,6 +29,16 @@ public final class ChaseCamera {
     }
 
     public void snap() { snapped = false; }
+
+    /** One frame of the view distance's glide toward the wheel's target (frame-rate independent). */
+    static float glide(float shown, float target, float dt) {
+        return shown + (target - shown) * (1f - (float) Math.exp(-ZOOM_RATE * dt));
+    }
+
+    /** The zoom after `notches` wheel clicks (+ = toward the player = further out), clamped to ZOOM_MIN..ZOOM_MAX. */
+    static float zoomed(float zoom, float notches) {
+        return MathUtils.clamp(zoom * (float) Math.pow(ZOOM_NOTCH, notches), ZOOM_MIN, ZOOM_MAX);
+    }
 
     /** Rolls the board's `up` back about its nose `fwd` by the share of the carve's `edge` the view doesn't follow. */
     static Vector3 unEdge(Vector3 up, Vector3 fwd, float edge, float follow) {
@@ -55,15 +74,17 @@ public final class ChaseCamera {
         if (!snapped) {
             smoothFwd.set(fwd);
             smoothUp.set(upTarget);
+            zoomShown = zoom;
             snapped = true;
         } else {
             float k = 1f - (float) Math.exp(-t.camRate * dt);
             smoothFwd.lerp(fwd, k).nor();
             smoothUp.lerp(upTarget, k).nor();
+            zoomShown = glide(zoomShown, zoom, dt);
         }
         // Behind and "above" in the camera's own frame, so with camLevelPull 0 the view is
         // locked to the board through rolls and loops, like the mod's camera.
-        smoothPos.set(smoothFwd).scl(-t.camDistance).add(boardPos).mulAdd(smoothUp, t.camHeight);
+        smoothPos.set(smoothFwd).scl(-t.camDistance * zoomShown).add(boardPos).mulAdd(smoothUp, t.camHeight * zoomShown);
         float camAlt = planet.altitude(smoothPos);
         if (camAlt < 0.8f) smoothPos.mulAdd(localUp, 0.8f - camAlt);   // never below the ground
 
