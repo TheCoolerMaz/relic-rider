@@ -55,6 +55,13 @@ the drawn 4.5 m sphere. Level 4 unseals it through its relays (the race's skill,
 pillars) and teaches shooting something big and still; level 6 behind turrets (the dogfight's);
 level 9 brings it down among turrets, then the player escapes home through pursuers (everything).
 
+Colour language: the accent (gold in Day) is the objective (relays, the core, the home beacon),
+green is healing only. The heist's beacon first turned green when it opened and read as one more
+healing ring (designer, 2026-12-07); now it is a gyroscope like the core (two rings turning inside
+it, fast once open), gold, under an opaque gold beam (a thin one over blue sky reads green), and its
+marker says "Home" and the distance (beside it when in view, so the marker doesn't hide it). Capture
+it with `-Plevel=9 -PlevelStage=home` (core down and hunters cleared at once).
+
 It was first built to be flown through and carried; the designer found the core too big for
 that, so it is destroyed, and the first relic level moved from 3 to after the gun.
 

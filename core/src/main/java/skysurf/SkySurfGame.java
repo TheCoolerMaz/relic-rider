@@ -174,7 +174,10 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final float[] levelBest = new float[Level.ALL.length];
     private Model objRingModel;
     private ModelInstance coreInst, shieldInst, homeInst, beamInst;
-    private final ModelInstance[] gyro = new ModelInstance[2];
+    private final ModelInstance[] gyro = new ModelInstance[2], homeGyro = new ModelInstance[2];
+    private float homeMarkX, homeMarkY;   // where the beacon's marker was drawn this frame (its label follows it)
+    private boolean homeMarked, homeBeside;
+    private final Vector3 homeRight = new Vector3();
     private final Array<ModelInstance> levelRingInsts = new Array<>();
     private final Matrix4 tmpM = new Matrix4();
     private static final Color HEAL = new Color(0.3f, 1f, 0.45f, 1f), SPENT = new Color(0.22f, 0.24f, 0.27f, 1f);
@@ -422,6 +425,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         models.add(beam);
         beamInst = new ModelInstance(beam);
         for (int i = 0; i < gyro.length; i++) gyro[i] = new ModelInstance(objRingModel);
+        for (int i = 0; i < homeGyro.length; i++) homeGyro[i] = new ModelInstance(objRingModel);
 
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
@@ -1177,6 +1181,12 @@ public final class SkySurfGame extends ApplicationAdapter {
                 levelRingBoosts();
                 levelEvents(levelRun.update(prevPos, board.pos, dogfight, race, tunables, STEP));
             }
+            if (levelRun != null && dogfight != null && dogfight.core != null && stepCount == 30 && shotPath != null
+                    && "home".equals(System.getProperty("skysurf.levelStage"))) {   // captures: the heist with the core down, hunters cleared
+                dogfight.core.alive = false;
+            }
+            if (levelRun != null && dogfight != null && levelRun.coreDown && stepCount == 32 && shotPath != null
+                    && "home".equals(System.getProperty("skysurf.levelStage"))) dogfight.clearNow();
             if (levelRun != null && stepCount == 60 && shotPath != null && Boolean.getBoolean("skysurf.levelDone")) {
                 levelRun.finishNow(dogfight);   // captures: -PlevelDone=true shows the result card
                 levelEvents(LevelRun.EV_COMPLETE);
@@ -1333,6 +1343,8 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void drawMarker(Vector3 world, Color c, float size, float offSize) { drawMarker(world, c, size, offSize, true); }
 
     /** As above; unpinned (`pin` false), a point off screen or behind is not drawn at all. */
+    private float markX, markY;   // where drawMarker last drew
+
     private void drawMarker(Vector3 world, Color c, float size, float offSize, boolean pin) {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         boolean behind = marker.set(world).sub(chase.cam.position).dot(chase.cam.direction) < 0;
@@ -1349,6 +1361,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             y = cy + dy * sc;
         }
         float r = off ? offSize : size;
+        markX = x;
+        markY = y;
         shapes.setColor(c);
         shapes.circle(x, y, r);
         shapes.setColor(Color.BLACK);
@@ -1719,14 +1733,35 @@ public final class SkySurfGame extends ApplicationAdapter {
             inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
             modelBatch.render(inst, env);
         }
-        if (lr.home != null) {   // the beacon: gold while shut, green once it lets the board in
+        if (lr.home != null) {
+            // The beacon is an objective, so it wears the objective's accent (the core's, the relays'),
+            // never the healing rings' green; and it is a gyroscope like the core, not a flat ring:
+            // two rings turn inside it, slowly while it is shut, fast once it lets the board in.
             boolean open = lr.homeOpen(dogfight);
-            ringColour(homeInst, open ? HEAL : MENU_ACCENT, lr.coreDown ? 0.7f : 0.25f);
+            float pulse = 0.75f + 0.25f * MathUtils.sin(viewTime * 5f);
+            Color dull = tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f);
+            if (open) ringColour(homeInst, MENU_ACCENT, pulse);
+            else {
+                ringColour(homeInst, dull, 0f);
+                ((ColorAttribute) homeInst.materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(lr.coreDown ? 0.3f : 0.12f);
+            }
             billboard(homeInst, lr.home.centre);
             float sc = lr.home.radius / SkyWorld.RING_OUTER;
             homeInst.transform.scale(sc, sc, sc);
             modelBatch.render(homeInst, env);
-            if (lr.coreDown && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, open ? HEAL : MENU_ACCENT, 6f, 0.45f);
+            for (int i = 0; i < homeGyro.length; i++) {
+                float gs = sc * (i == 0 ? 0.68f : 0.5f), spin = (open ? 90f : 20f) * (i == 0 ? 1f : -1.4f);
+                homeGyro[i].transform.setToTranslation(lr.home.centre).rotate(lr.home.up, viewTime * spin)
+                        .rotate(Vector3.X, 90f + i * 70f + viewTime * spin * 0.6f).scale(gs, gs, gs);
+                if (open) ringColour(homeGyro[i], MENU_ACCENT, 0.6f * pulse);
+                else {
+                    ringColour(homeGyro[i], dull, 0f);
+                    ((ColorAttribute) homeGyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.1f);
+                }
+                modelBatch.render(homeGyro[i], env);
+            }
+            // Nearly opaque when open: a thin gold over blue sky reads green, the healing rings' colour.
+            if (lr.coreDown && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, MENU_ACCENT, open ? 9f : 4f, open ? 0.85f : 0.25f);
         }
         if (!lr.hasCore || lr.coreDown) return;
         boolean sealed = lr.sealed(dogfight);
@@ -1783,8 +1818,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (lr.hasCore && !lr.coreDown)
             billboards.glow(lr.core, lr.sealed(dogfight) ? 40f : 60f, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b, 0.2f + 0.1f * pulse);
         if (lr.home != null && lr.coreDown)
-            billboards.glow(lr.home.centre, lr.home.radius * 2.6f, lr.homeOpen(dogfight) ? HEAL.r : MENU_ACCENT.r,
-                    lr.homeOpen(dogfight) ? HEAL.g : MENU_ACCENT.g, lr.homeOpen(dogfight) ? HEAL.b : MENU_ACCENT.b, 0.12f + 0.06f * pulse);
+            billboards.glow(lr.home.centre, lr.home.radius * (lr.homeOpen(dogfight) ? 3.2f : 2f), MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b,
+                    lr.homeOpen(dogfight) ? 0.2f + 0.1f * pulse : 0.06f);
     }
 
     /**
@@ -1807,7 +1842,28 @@ public final class SkySurfGame extends ApplicationAdapter {
             boolean sealed = lr.sealed(dogfight);
             drawMarker(lr.core, sealed ? HUD_MUTED : MENU_ACCENT, sealed ? 5f : 8f, sealed ? 9f : 13f, true);
         }
-        if (lr.home != null && lr.coreDown) drawMarker(lr.home.centre, lr.homeOpen(dogfight) ? HEAL : MENU_ACCENT, 8f, 13f, true);
+        homeMarked = false;
+        if (lr.home != null && lr.coreDown) {   // a ringed marker, labelled in the text pass (drawLevelText)
+            boolean open = lr.homeOpen(dogfight);
+            homeBeside = open && inView(lr.home.centre);
+            if (homeBeside) {   // in view the beacon shows itself; only its label, beside its right edge (the rider sits in front of it)
+                homeRight.set(chase.cam.direction).crs(chase.cam.up).nor();
+                chase.cam.project(marker.set(lr.home.centre).mulAdd(homeRight, lr.home.radius + 4f));
+                markX = Math.max(marker.x, w / 2f + 40f);
+                markY = marker.y;
+            } else if (open) {
+                drawMarker(lr.home.centre, MENU_ACCENT, 13f, 17f, true);
+                shapes.setColor(Color.BLACK);
+                shapes.circle(markX, markY, 10f);
+                shapes.setColor(MENU_ACCENT);
+                shapes.circle(markX, markY, 7.5f);
+                shapes.setColor(Color.BLACK);
+                shapes.circle(markX, markY, 3f);
+            } else drawMarker(lr.home.centre, HUD_MUTED, 6f, 9f, true);
+            homeMarkX = markX;
+            homeMarkY = markY;
+            homeMarked = open;
+        }
         shapes.end();
     }
 
@@ -1827,7 +1883,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: destroy the core" + coreLeft(); break;
             case HEIST:
                 o = !lr.coreDown ? "Destroy the core among the turrets" + coreLeft()
-                        : lr.homeOpen(dogfight) ? "Fly home through the beacon" : "Shoot down the hunters, then fly home";
+                        : lr.homeOpen(dogfight) ? "Fly home through the beacon: " + distance(lr.home.centre) : "Shoot down the hunters, then fly home";
                 break;
             default:
                 o = level.kind == Level.Kind.RACE ? "" : dogfight != null && dogfight.turretCount() > 0 ? "Down every turret"
@@ -1845,8 +1901,24 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     /** The level's name, the intro card while it is new, and the result card once it is complete. */
+    /** "640 m" or "1.4 km" from the board. */
+    private String distance(Vector3 p) {
+        float d = p.dst(board.pos);
+        return d < 1000f ? Math.round(d / 10f) * 10 + " m" : String.format(java.util.Locale.ROOT, "%.1f km", d / 1000f);
+    }
+
     private void drawLevelText(int w, int h, float k, float m, float delta) {
         LevelRun lr = levelRun;
+        if (homeMarked && !lr.complete) {   // the open beacon's marker says what it is
+            String label = "Home  " + distance(lr.home.centre);
+            if (homeBeside) fonts.draw(batch, fonts.ui, label, homeMarkX + 8f * k, homeMarkY + 7f * k, 16f * k, MENU_ACCENT, Align.left);
+            else {
+                boolean below = homeMarkY > h - 60f * k;   // under a marker pinned to the top edge, else above
+                float ly = below ? homeMarkY - 24f * k : homeMarkY + 28f * k;
+                float lx = MathUtils.clamp(homeMarkX, 60f * k, w - 60f * k);
+                fonts.draw(batch, fonts.ui, label, lx, ly, 16f * k, MENU_ACCENT, Align.center);
+            }
+        }
         float lw = fonts.draw(batch, fonts.ui, "Level " + level.number + " of " + Level.ALL.length, m, h - m, 15f * k, HUD_MUTED, Align.left);
         fonts.draw(batch, fonts.ui, level.name, m + lw + 10f * k, h - m, 15f * k, HUD_TEXT, Align.left);
         introTime = Math.max(0f, introTime - delta);

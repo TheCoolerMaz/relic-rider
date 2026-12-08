@@ -162,6 +162,13 @@ public final class Dogfight {
         return true;
     }
 
+    /** Captures only (-PlevelStage=home): every wave down at once, nothing more to spawn. */
+    void clearNow() {
+        wavesHeld = spawnPending = false;
+        for (Target g : targets) if (g.kind == PURSUER) g.alive = false;
+        cleared = true;
+    }
+
     /** The held waves may launch: the first spawns next step. */
     public void releaseWaves() { wavesHeld = false; }
 

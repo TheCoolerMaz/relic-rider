@@ -73,7 +73,8 @@ Capture flags (for checking changes without playing):
   mx=, my= in px per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
 - `-Pdogfight=true` turns dogfight mode on for that run; `-PspawnHeading=<deg>` turns the spawn
   (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
-- `-Plevel=<1-9>` flies that campaign level; `-Pmenu=levels` captures the campaign page.
+- `-Plevel=<1-9>` flies that campaign level; `-Pmenu=levels` captures the campaign page; `-PlevelStage=home`
+  with `-Plevel=9` starts the heist's last leg (core down, hunters cleared).
 - `-Prace=true` race mode for that run; `-Pdebug=true` shows the F3 debug HUD (flight readout,
   mouse readout, every tunable) in the capture.
 - `-Plook=ember` captures in another visual type (`Theme.ALL`: `day`, `ember`, `relic`, `bronze`,

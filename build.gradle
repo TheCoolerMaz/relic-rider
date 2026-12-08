@@ -68,6 +68,7 @@ project(':lwjgl3') {
         // -Plevel=<1-9>: fly that campaign level (levels-brief.md)
         if (project.hasProperty('level')) systemProperty 'skysurf.level', project.property('level')
         if (project.hasProperty('levelDone')) systemProperty 'skysurf.levelDone', project.property('levelDone')
+        if (project.hasProperty('levelStage')) systemProperty 'skysurf.levelStage', project.property('levelStage')   // -PlevelStage=home: the heist's last leg
         if (project.hasProperty('debug')) systemProperty 'skysurf.debug', project.property('debug')
         // -Plook=ember: capture in a visual type other than Day (Theme.ALL)
         if (project.hasProperty('look')) systemProperty 'skysurf.look', project.property('look')
