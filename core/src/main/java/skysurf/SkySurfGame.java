@@ -555,6 +555,7 @@ public final class SkySurfGame extends ApplicationAdapter {
      */
     private void spawnBoard() {
         board.reset(tunables);
+        if (spawnAtSunHeight()) return;
         String heading = System.getProperty("skysurf.spawnHeading");
         if (heading == null) return;
         Quaternion q = new Quaternion(board.localUp, -Float.parseFloat(heading));   // negative about up = nose right
@@ -562,6 +563,27 @@ public final class SkySurfGame extends ApplicationAdapter {
         board.rot.nor();
         board.vel.mul(q);
         board.updateAxes();
+    }
+
+    /**
+     * Captures of day and night on the globe (-PspawnSun=<deg>): start where the look's fixed sun
+     * stands that high (negative: below the horizon, night), facing toward it, at the spawn
+     * altitude and speed. False when unset or on the flat world (always day there).
+     */
+    private boolean spawnAtSunHeight() {
+        String want = System.getProperty("skysurf.spawnSun");
+        if (want == null || !board.planet.isGlobe()) return false;
+        Vector3 s = theme.sunAtPole;
+        float e0 = (float) Math.atan2(s.y, Math.sqrt(s.x * s.x + s.z * s.z));
+        float az = (float) Math.atan2(s.x, -s.z);   // the sun's compass bearing from the pole (0 = -Z, toward +X)
+        float arc = e0 - Float.parseFloat(want) * MathUtils.degRad;   // the sun sinks 1 rad per R metres flown away from it
+        Vector3 p = board.planet.pointAtPolar(Math.abs(arc) * board.planet.radius, arc >= 0f ? az + MathUtils.PI : az,
+                tunables.spawnAltitude, new Vector3());
+        Vector3 up = board.planet.upAt(p, new Vector3());
+        Vector3 toward = new Vector3(s).mulAdd(up, -s.dot(up));
+        if (toward.len2() < 1e-6f) toward.set(1f, 0f, 0f).mulAdd(up, -up.x);
+        board.resetTo(tunables, p, toward.nor(), tunables.spawnSpeed);
+        return true;
     }
 
     private boolean canQuit() { return Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL; }
@@ -873,9 +895,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         for (int k = 0; k < scenery.size; k++)
             if (sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
 
-        ScreenUtils.clear(theme.horizon[0], theme.horizon[1], theme.horizon[2], 1f, true);
         planet.upAt(chase.cam.position, WorldShader.viewUp);
-        Look.sunDir(theme.sunAtPole, WorldShader.viewUp, WorldShader.sunDir);
+        WorldShader.sunDir.set(theme.sunAtPole);   // fixed in the world: the far side of the globe is night
+        float viewDay = Look.daylight(WorldShader.sunDir, WorldShader.viewUp);
+        float[] hn = theme.nightHorizon, hd = theme.horizon;
+        ScreenUtils.clear(hn[0] + (hd[0] - hn[0]) * viewDay, hn[1] + (hd[1] - hn[1]) * viewDay, hn[2] + (hd[2] - hn[2]) * viewDay, 1f, true);
         WorldShader.time = viewTime % 60f;   // wrapped: every pulse period divides 60 s
         if (theme.circuitBase + theme.circuitNear > 0f) nearestPylons(drawPos);
         sky.render(chase.cam);
@@ -904,7 +928,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.end();
 
         billboards.begin();
-        billboards.clouds(clouds, fogBase, fogBase * theme.fogScale, theme);
+        billboards.clouds(clouds, fogBase, fogBase * theme.fogScale, theme, viewDay);
         billboards.particles(particles);
         if (dogfight != null) for (Rounds.Round r : dogfight.rounds.live) {   // halos on rounds and shells
             Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;

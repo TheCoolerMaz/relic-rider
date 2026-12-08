@@ -33,7 +33,7 @@ public final class SkyDome implements Disposable {
         String cor = "vec3(" + t.corona[0] + ", " + t.corona[1] + ", " + t.corona[2] + ")";
         return WorldShader.HEADER + WorldShader.sky(t)
                 + "varying vec3 v_dir;\n"
-                + (t.stars > 0f ? "#define themeStars\n" : "")
+                + (Math.max(t.stars, t.nightStars) > 0f ? "#define themeStars\n" : "")
                 + "float hash3(vec3 p) {\n"
                 + "    p = fract(p * 0.1031);\n"
                 + "    p += dot(p, p.zyx + 31.32);\n"
@@ -43,17 +43,23 @@ public final class SkyDome implements Disposable {
                 + "    vec3 d = normalize(v_dir);\n"
                 + "    vec3 c = skyColor(d);\n"
                 + "    float s = dot(d, u_sunDir);\n"
-                + "    float disc = smoothstep(" + t.discFrom + ", " + t.discTo + ", s);\n"
+                // The disc (and a corona) fades out as the sun sinks below the horizon here: on a 5 km
+                // globe the ground only hides the sky ~10 degrees below it, so a set sun would hang
+                // over a night sky.
+                + "    float risen = smoothstep(-0.12, -0.01, dot(u_sunDir, u_viewUp));\n"
+                + "    float disc = smoothstep(" + t.discFrom + ", " + t.discTo + ", s) * risen;\n"
                 + "#ifdef themeStars\n"
                 // Stars: a few cells of a 3D grid over view directions hold a dot, dimmer near the horizon.
                 + "    vec3 sc = d * 300.0;\n"
                 + "    float pick = hash3(floor(sc));\n"
-                + "    float star = step(1.0 - " + (0.006f * t.stars) + ", pick) * (1.0 - smoothstep(0.12, 0.38, length(fract(sc) - 0.5)));\n"
-                + "    c += vec3(0.85, 0.9, 1.0) * star * (0.4 + 0.6 * hash3(floor(sc) + 7.0)) * smoothstep(0.03, 0.3, dot(d, u_viewUp));\n"
+                // Seen by day in a starry look, and wherever the sun has set.
+                + "    float star = step(1.0 - " + (0.006f * Math.max(t.stars, t.nightStars)) + ", pick) * (1.0 - smoothstep(0.12, 0.38, length(fract(sc) - 0.5)));\n"
+                + "    float seen = clamp(" + (t.stars > 0f ? 1f : 0f) + " + 1.0 - daylight(dot(u_sunDir, u_viewUp)), 0.0, 1.0);\n"
+                + "    c += vec3(0.85, 0.9, 1.0) * star * seen * (0.4 + 0.6 * hash3(floor(sc) + 7.0)) * smoothstep(0.03, 0.3, dot(d, u_viewUp));\n"
                 + "#endif\n"
                 + "    c = mix(c, " + v + ", disc);\n"
                 // A corona just outside the disc (an eclipse); zero in the other looks.
-                + "    c += " + cor + " * pow(clamp((s - " + t.coronaFrom + ") / (" + t.discFrom + " - " + t.coronaFrom + "), 0.0, 1.0), 3.0) * (1.0 - disc);\n"
+                + "    c += " + cor + " * pow(clamp((s - " + t.coronaFrom + ") / (" + t.discFrom + " - " + t.coronaFrom + "), 0.0, 1.0), 3.0) * (1.0 - disc) * risen;\n"
                 + "    gl_FragColor = vec4(grade(c), 1.0);\n"
                 + "}\n";
     }

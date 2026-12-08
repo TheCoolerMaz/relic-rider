@@ -5,38 +5,42 @@ import static org.junit.Assert.*;
 import com.badlogic.gdx.math.Vector3;
 import org.junit.Test;
 
-/** The sun and the view-only feedback: numbers the look depends on. */
+/** The sun, day and night, the looks and the view-only feedback: numbers the look depends on. */
 public class LookTest {
-    @Test public void theSunStandsAtTheSameHeightEverywhereOnTheGlobe() {
-        Planet planet = new Planet().set(5000);
-        float atPole = Look.SUN_AT_POLE.dot(new Vector3(0, 1, 0));
-        Vector3 up = new Vector3(), sun = new Vector3(), p = new Vector3();
-        for (int i = 0; i < 200; i++) {
-            float d = i * 75f, az = i * 0.7f;   // out to 15 km: past the equator, near the south pole
-            planet.upAt(planet.pointAtPolar(d, az, 80f, p), up);
-            Look.sunDir(up, sun);
-            assertEquals("unit length at " + d + " m", 1f, sun.len(), 1e-4f);
-            assertEquals("sun height at " + d + " m", atPole, sun.dot(up), 1e-3f);
-        }
-        // The antipode itself has no shortest arc; the sun must still be above the horizon there.
-        Look.sunDir(new Vector3(0, -1, 0), sun);
-        assertEquals(atPole, sun.dot(new Vector3(0, -1, 0)), 1e-4f);
-    }
-
-    @Test public void theSunMovesSmoothlyAsTheBoardFlies() {
-        Planet planet = new Planet().set(5000);
-        Vector3 up = new Vector3(), a = new Vector3(), b = new Vector3(), p = new Vector3();
-        // 300 m/s for a frame is 5 m: the sun may not jump more than a hair between frames.
-        for (float d = 0; d < 14000; d += 5f) {
-            Look.sunDir(planet.upAt(planet.pointAtPolar(d, 1.1f, 80f, p), up), a);
-            Look.sunDir(planet.upAt(planet.pointAtPolar(d + 5f, 1.1f, 80f, p), up), b);
-            assertTrue("jump at " + d + " m", a.dot(b) > 0.9999f);
+    /** Every look starts in its designed light: full day at the spawn (and so on the whole flat world). */
+    @Test public void everyLookIsFullDayAtTheSpawn() {
+        Vector3 pole = new Vector3(0, 1, 0);
+        for (Theme t : Theme.ALL) {
+            assertEquals(t.label, 1f, t.sunAtPole.len(), 1e-5f);
+            assertTrue(t.label + " sun up at spawn", t.sunAtPole.dot(pole) > 0.1f);
+            assertEquals(t.label, 1f, Look.daylight(t.sunAtPole, pole), 1e-6f);
         }
     }
 
-    @Test public void flatWorldSunIsFixed() {
-        Vector3 sun = Look.sunDir(new Vector3(0, 1, 0), new Vector3());
-        assertEquals(0f, sun.dst(Look.SUN_AT_POLE), 1e-6f);
+    /** The sun stands still, so the side of the globe facing away from it is night. */
+    @Test public void theFarSideOfTheGlobeIsNight() {
+        for (Theme t : Theme.ALL) {
+            assertEquals(t.label + " antipode of the sun", 0f, Look.daylight(t.sunAtPole, new Vector3(t.sunAtPole).scl(-1f)), 1e-6f);
+            assertEquals(t.label + " under the sun", 1f, Look.daylight(t.sunAtPole, t.sunAtPole), 1e-6f);
+        }
+    }
+
+    /** Flying through dusk at 300 m/s, a frame (5 m) changes the light by under 1%: no pop at the terminator. */
+    @Test public void dayTurnsToNightSmoothlyAlongTheFlight() {
+        Planet planet = new Planet().set(5000);
+        Vector3 up = new Vector3(), p = new Vector3();
+        for (Theme t : Theme.ALL)
+            for (float az = 0f; az < 6.28f; az += 1.05f) {
+                float prev = Look.daylight(t.sunAtPole, planet.upAt(planet.pointAtPolar(0f, az, 80f, p), up));
+                boolean sawNight = false;
+                for (float d = 5f; d < 31400f; d += 5f) {
+                    float now = Look.daylight(t.sunAtPole, planet.upAt(planet.pointAtPolar(d, az, 80f, p), up));
+                    assertTrue(t.label + " jump at " + d + " m", Math.abs(now - prev) < 0.01f);
+                    sawNight |= now == 0f;
+                    prev = now;
+                }
+                assertTrue(t.label + " a lap round the globe passes through night", sawNight);
+            }
     }
 
     @Test public void traumaShakeIsGoneWithinOneOverDecay() {
@@ -118,20 +122,6 @@ public class LookTest {
             assertTrue(t.label + " muted", contrast(t.menuMuted, t.menuPanel) >= 4.5);
             assertTrue(t.label + " accent", contrast(t.hudAccent, t.menuPanel) >= 3.0);
             assertTrue(t.label + " accent on the selected row", contrast(t.hudAccent, t.menuRow) >= 3.0);
-        }
-    }
-
-    /** Every theme's sun stands above the horizon all round the globe (a sun below it would light the ground from beneath). */
-    @Test public void everyThemesSunIsUpEverywhere() {
-        Planet planet = new Planet().set(5000f);
-        Vector3 p = new Vector3(), up = new Vector3(), sun = new Vector3();
-        for (Theme t : Theme.ALL) {
-            assertEquals(1f, t.sunAtPole.len(), 1e-5f);
-            for (float d = 0f; d < 15000f; d += 700f)
-                for (float az = 0f; az < 6.28f; az += 0.785f) {
-                    Look.sunDir(t.sunAtPole, planet.upAt(planet.pointAtPolar(d, az, 80f, p), up), sun);
-                    assertTrue(t.label, sun.dot(up) > 0.1f);
-                }
         }
     }
 

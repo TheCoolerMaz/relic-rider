@@ -1,10 +1,10 @@
 package skysurf;
 
-import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 
 /**
- * The art direction in numbers: where the sun is and the colours the shaders and overlays share.
+ * The art direction in numbers: where the sun is, and how much day it is where. The sun stands
+ * still in the world (each theme's sunAtPole); on the globe its far side is night.
  * Plain maths, no Gdx.* calls. The colours themselves are per visual type, in {@link Theme}.
  */
 public final class Look {
@@ -13,30 +13,16 @@ public final class Look {
     /** Day's sun from the north pole / the flat world: high behind-right of the spawn heading. */
     public static final Vector3 SUN_AT_POLE = Theme.DAY.sunAtPole;
 
-    // The globe's north pole, where the flat world's up and the globe's spawn up agree. Not a
-    // model axis: kept as a literal so it reads as a place, not as Vector3.Y.
-    private static final Vector3 POLE = new Vector3(0f, 1f, 0f);
-    private static final Vector3 axis = new Vector3();
-    private static final Quaternion turn = new Quaternion();
-
     /**
-     * The sun direction over local up `up`: the pole's sun carried along the shortest arc from the
-     * pole to `up`, so the sun stands at the same height above every horizon on the globe and
-     * only its compass bearing drifts as the board travels. The arc is undefined only at the
-     * south pole itself, where any 180 degree turn will do.
+     * How much day it is where local up is `up` (0 night, 1 day), from the sun's height there:
+     * full day from ~6 degrees up, night from ~7 degrees below. The GLSL `daylight` matches.
      */
-    public static Vector3 sunDir(Vector3 up, Vector3 out) { return sunDir(SUN_AT_POLE, up, out); }
+    public static float daylight(Vector3 sunDir, Vector3 up) { return daylight(sunDir.dot(up)); }
 
-    /** As {@link #sunDir(Vector3, Vector3)} for a theme's sun (`atPole`, a unit vector). */
-    public static Vector3 sunDir(Vector3 atPole, Vector3 up, Vector3 out) {
-        axis.set(POLE).crs(up);
-        float s = axis.len(), c = POLE.dot(up);
-        if (s < 1e-6f) {
-            if (c > 0f) return out.set(atPole);
-            axis.set(1f, 0f, 0f);
-            s = 0f;
-        } else axis.scl(1f / s);
-        turn.setFromAxisRad(axis, (float) Math.atan2(s, c));
-        return out.set(atPole).mul(turn).nor();
+    public static float daylight(float sunHeight) { return smoothstep(-0.12f, 0.10f, sunHeight); }
+
+    static float smoothstep(float a, float b, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - a) / (b - a)));
+        return t * t * (3f - 2f * t);
     }
 }

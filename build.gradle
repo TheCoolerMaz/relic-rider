@@ -68,6 +68,8 @@ project(':lwjgl3') {
         if (project.hasProperty('debug')) systemProperty 'skysurf.debug', project.property('debug')
         // -Plook=ember: capture in a visual type other than Day (Theme.ALL)
         if (project.hasProperty('look')) systemProperty 'skysurf.look', project.property('look')
+        // -PspawnSun=<deg>: start on the globe where the fixed sun stands that high (negative: night), facing it
+        if (project.hasProperty('spawnSun')) systemProperty 'skysurf.spawnSun', project.property('spawnSun')
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
     }
 }

@@ -17,7 +17,11 @@ public final class Theme {
     public final String label;
 
     // Sun and sky.
-    /** Toward the sun from the north pole / the flat world (carried round the globe by Look.sunDir). */
+    /**
+     * Toward the sun, fixed in the world: as seen at the spawn (the north pole / the flat world).
+     * On the globe the far side is night: the sky and light blend to the night palette as the sun
+     * sinks below the local horizon ({@link Look#daylight}).
+     */
     public final Vector3 sunAtPole;
     float[] sunCol, sunDisc, horizon, zenith, haze, hot;
     float sunStrength, glowWide, glowWidePow, glowTight, glowTightPow, zenithPow, hotPow, hotFall, hotAmount;
@@ -54,7 +58,7 @@ public final class Theme {
     /** Circuit traces on the ground: colour, glow everywhere, extra glow near pillar bases (0: none). */
     float[] circuit = c(0f, 0f, 0f);
     float circuitBase = 0f, circuitNear = 0f;
-    /** Stars in the sky (0: none, 1: the full count). */
+    /** Stars in the sky by day too (0: only at night, 1: the full count). */
     float stars = 0f;
     /** A corona round the sun disc (an eclipse: a dark disc), fading out to coronaFrom (cosine). */
     float[] corona = c(0f, 0f, 0f);
@@ -65,6 +69,21 @@ public final class Theme {
     float glint = 1.5f;
     /** Cloud clusters, as a multiple of the base count. */
     public float cloudDensity = 1f;
+
+    // Night: where the sun is below the local horizon (the far side of the globe).
+    float[] nightHorizon, nightZenith, nightHaze, nightAmbientUp, nightAmbientDown, nightCloudLo, nightCloudHi;
+    /** Stars at night (0..), on top of `stars` by day. */
+    float nightStars;
+    /** A sunset band toward the sun while it is near the horizon, and how strong (0: none). */
+    float[] twilight = c(0f, 0f, 0f);
+    float dusk;
+
+    private Theme night(float[] horizon, float[] zenith, float[] haze, float[] ambUp, float[] ambDown,
+                        float[] cloudLo, float[] cloudHi, float stars) {
+        nightHorizon = horizon; nightZenith = zenith; nightHaze = haze; nightAmbientUp = ambUp; nightAmbientDown = ambDown;
+        nightCloudLo = cloudLo; nightCloudHi = cloudHi; nightStars = stars;
+        return this;
+    }
 
     // Billboards, trails, overlays.
     float[] cloudLo, cloudHi, dust, trail, streak, veil, flash, vignette;
@@ -134,7 +153,9 @@ public final class Theme {
         t.deck = c(0.96f, 0.95f, 0.91f); t.accent = c(0.95f, 0.33f, 0.2f); t.suit = c(0.14f, 0.22f, 0.45f); t.skin = c(0.86f, 0.66f, 0.52f);
         t.ringDiffuse = c(1f, 0.55f, 0.18f); t.ringGlow = c(0.35f, 0.14f, 0.02f);
         t.corner = 1f;
-        return t;
+        t.twilight = c(0.95f, 0.50f, 0.25f); t.dusk = 0.9f;
+        return t.night(c(0.09f, 0.12f, 0.20f), c(0.01f, 0.015f, 0.04f), c(0.04f, 0.05f, 0.07f), c(0.14f, 0.18f, 0.30f),
+                c(0.04f, 0.045f, 0.05f), c(0.04f, 0.045f, 0.07f), c(0.12f, 0.14f, 0.20f), 1f);
     }
 
     private static Theme ember() {
@@ -169,7 +190,8 @@ public final class Theme {
         t.deck = c(0.30f, 0.30f, 0.32f); t.accent = c(1f, 0.36f, 0.10f); t.suit = c(0.12f, 0.12f, 0.13f); t.skin = c(0.70f, 0.52f, 0.42f);
         t.ringDiffuse = c(0.25f, 0.85f, 1f); t.ringGlow = c(0.10f, 0.55f, 0.75f);
         t.corner = 0.15f;
-        return t;
+        return t.night(c(0.08f, 0.04f, 0.05f), c(0.01f, 0.008f, 0.015f), c(0.03f, 0.015f, 0.015f), c(0.10f, 0.08f, 0.12f),
+                c(0.18f, 0.07f, 0.03f), c(0.03f, 0.02f, 0.02f), c(0.12f, 0.06f, 0.05f), 0.6f);
     }
 
     private static Color[] hud(float[] text, float[] muted, float[] bad, float[] track, float[] accent, float[] chip,
@@ -211,7 +233,9 @@ public final class Theme {
         t.deck = c(0.75f, 0.80f, 0.80f); t.accent = c(0.25f, 0.95f, 0.88f); t.suit = c(0.08f, 0.10f, 0.12f); t.skin = c(0.70f, 0.56f, 0.48f);
         t.ringDiffuse = c(0.14f, 0.17f, 0.17f); t.ringGlow = c(0.15f, 0.75f, 0.70f);
         t.corner = 0.3f;
-        return t;
+        // Its "sun" is the moon: past moonset, darker still, more stars.
+        return t.night(c(0.02f, 0.05f, 0.07f), c(0.004f, 0.01f, 0.02f), c(0.01f, 0.02f, 0.03f), c(0.05f, 0.09f, 0.11f),
+                c(0.02f, 0.03f, 0.03f), c(0.02f, 0.03f, 0.04f), c(0.10f, 0.13f, 0.16f), 1.3f);
     }
 
     /** A clockwork forge under amber smog: bronze pylons with plate bands and verdigris, slag, oil pools, brass rings. */
@@ -245,7 +269,9 @@ public final class Theme {
         t.deck = c(0.20f, 0.14f, 0.10f); t.accent = c(0.95f, 0.72f, 0.35f); t.suit = c(0.12f, 0.10f, 0.08f); t.skin = c(0.78f, 0.58f, 0.45f);
         t.ringDiffuse = c(0.95f, 0.70f, 0.30f); t.ringGlow = c(0f, 0f, 0f);
         t.corner = 0.4f;
-        return t;
+        // Smog hides the stars; the forge glow keeps the haze warm.
+        return t.night(c(0.14f, 0.08f, 0.04f), c(0.02f, 0.015f, 0.01f), c(0.06f, 0.04f, 0.02f), c(0.16f, 0.12f, 0.09f),
+                c(0.12f, 0.07f, 0.04f), c(0.05f, 0.035f, 0.02f), c(0.16f, 0.10f, 0.06f), 0f);
     }
 
     /** The dead star's observatory: an endless eclipse, pale bone sand, black glass monoliths with gold seams. */
@@ -277,6 +303,8 @@ public final class Theme {
         t.deck = c(0.95f, 0.92f, 0.85f); t.accent = c(1f, 0.78f, 0.35f); t.suit = c(0.10f, 0.08f, 0.14f); t.skin = c(0.78f, 0.60f, 0.50f);
         t.ringDiffuse = c(1f, 0.80f, 0.40f); t.ringGlow = c(0.35f, 0.25f, 0.08f);
         t.corner = 0f;
-        return t;
+        // The sand stays faintly lit, so the black monoliths still stand out against it.
+        return t.night(c(0.06f, 0.03f, 0.09f), c(0.008f, 0.004f, 0.02f), c(0.04f, 0.03f, 0.05f), c(0.14f, 0.11f, 0.20f),
+                c(0.14f, 0.12f, 0.11f), c(0.04f, 0.03f, 0.06f), c(0.15f, 0.12f, 0.20f), 1.2f);
     }
 }

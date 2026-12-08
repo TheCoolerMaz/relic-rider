@@ -68,13 +68,25 @@ public final class WorldShader {
                 + constant("HOT_AMOUNT", t.hotAmount) + constant("GLOW_WIDE", t.glowWide) + constant("GLOW_WIDE_POW", t.glowWidePow)
                 + constant("GLOW_TIGHT", t.glowTight) + constant("GLOW_TIGHT_POW", t.glowTightPow)
                 + constant("SATURATION", t.saturation) + constant("CURVE", t.curve)
+                + constant("N_HORIZON", t.nightHorizon) + constant("N_ZENITH", t.nightZenith) + constant("N_HAZE", t.nightHaze)
+                + constant("TWILIGHT", t.twilight) + constant("DUSK", t.dusk)
+                // Day where the sun is up over the local horizon, night ~7 degrees below it (Look.daylight).
+                + "float daylight(float sunHeight) { return smoothstep(-0.12, 0.10, sunHeight); }\n"
+                // The sun's colour reddens toward the twilight colour as it nears the horizon (DUSK 0: never).
+                + "vec3 sunColor(float sunHeight) { return mix(SUNCOL, TWILIGHT, DUSK * (1.0 - smoothstep(0.02, 0.3, sunHeight))); }\n"
+                // The sky as seen from where local up is u_viewUp: the night palette where the sun has set
+                // there, a sunset band toward it while it is near the horizon, its glow fading as it sinks.
                 + "vec3 skyColor(vec3 dir) {\n"
                 + "    float e = dot(dir, u_viewUp);\n"
-                + "    vec3 c = mix(HORIZON, ZENITH, pow(clamp(e, 0.0, 1.0), ZENITH_POW));\n"
+                + "    float sunE = dot(u_sunDir, u_viewUp);\n"
+                + "    float day = daylight(sunE);\n"
+                + "    vec3 c = mix(mix(N_HORIZON, HORIZON, day), mix(N_ZENITH, ZENITH, day), pow(clamp(e, 0.0, 1.0), ZENITH_POW));\n"
                 + "    float s = max(dot(dir, u_sunDir), 0.0);\n"
-                + "    c = mix(c, HOT, HOT_AMOUNT * pow(s, HOT_POW) * (1.0 - clamp(e * HOT_FALL, 0.0, 1.0)));\n"
-                + "    c = mix(c, HAZE, clamp(-e * 3.0, 0.0, 1.0));\n"
-                + "    return c + SUNCOL * (GLOW_WIDE * pow(s, GLOW_WIDE_POW) + GLOW_TIGHT * pow(s, GLOW_TIGHT_POW));\n"
+                + "    c = mix(c, HOT, HOT_AMOUNT * day * pow(s, HOT_POW) * (1.0 - clamp(e * HOT_FALL, 0.0, 1.0)));\n"
+                + "    float dusk = DUSK * (1.0 - smoothstep(0.0, 0.3, abs(sunE + 0.03)));\n"
+                + "    c = mix(c, TWILIGHT, dusk * pow(s, 2.0) * (1.0 - clamp(e * 3.0, 0.0, 1.0)));\n"
+                + "    c = mix(c, mix(N_HAZE, HAZE, day), clamp(-e * 3.0, 0.0, 1.0));\n"
+                + "    return c + sunColor(sunE) * smoothstep(-0.15, 0.05, sunE) * (GLOW_WIDE * pow(s, GLOW_WIDE_POW) + GLOW_TIGHT * pow(s, GLOW_TIGHT_POW));\n"
                 + "}\n"
                 + "vec3 grade(vec3 c) {\n"
                 + "    c = clamp(c, 0.0, 1.0);\n"
@@ -116,6 +128,7 @@ public final class WorldShader {
             + constant("ROCK_GLOW", t.rockGlow) + constant("AMBIENT_DOWN", t.ambientDown) + constant("AMBIENT_UP", t.ambientUp)
             + constant("SUN_STRENGTH", t.sunStrength) + constant("RIM", t.rim) + constant("RIM_AMOUNT", t.rimAmount)
             + constant("RIM_SUN", t.rimSun)
+            + constant("N_AMBIENT_UP", t.nightAmbientUp) + constant("N_AMBIENT_DOWN", t.nightAmbientDown)
             + constant("CRACK_COLOR", t.crackColor) + constant("CRACK_GLOW", t.crackGlow)
             + constant("BAND_GLOW", t.bandGlow) + constant("BAND_SPACING", Math.max(t.bandSpacing, 1f))
             + constant("BAND_WIDTH", t.bandWidth) + constant("BAND_ALBEDO", t.bandAlbedo) + constant("SEAM", t.seam)
@@ -238,9 +251,15 @@ public final class WorldShader {
             + "    glow += BAND_GLOW * beat * mix(edgeLine + rune, BAND_AVG * side, smoothstep(220.0, 600.0, dist));\n"
             + "#endif\n"
             + "#endif\n"
-            + "    float sun = max(dot(N, u_sunDir), 0.0);\n"
-            + "    vec3 ambient = mix(AMBIENT_DOWN, AMBIENT_UP, dot(N, up) * 0.5 + 0.5);\n"
-            + "    vec3 c = albedo * (SUNCOL * SUN_STRENGTH * sun + ambient) + glow;\n"
+            // The sun stands still in the world: here it may be low, set (the planet in the way:
+            // no direct light, even on a face turned toward it) or long gone (the night ambient).
+            + "    float sunUp = dot(up, u_sunDir);\n"
+            + "    float lit = smoothstep(-0.06, 0.06, sunUp);\n"
+            + "    float dayHere = daylight(sunUp);\n"
+            + "    float sun = max(dot(N, u_sunDir), 0.0) * lit;\n"
+            + "    vec3 ambient = mix(mix(N_AMBIENT_DOWN, AMBIENT_DOWN, dayHere), mix(N_AMBIENT_UP, AMBIENT_UP, dayHere), dot(N, up) * 0.5 + 0.5);\n"
+            + "    vec3 sunCol = sunColor(sunUp);\n"
+            + "    vec3 c = albedo * (sunCol * SUN_STRENGTH * sun + ambient) + glow;\n"
             + "#ifdef kindGround\n"
             + "    c = mix(c, CRACK_COLOR, vein * CRACK_GLOW);\n"
             + "#ifdef themeCircuits\n"
@@ -274,20 +293,20 @@ public final class WorldShader {
             + "#else\n"
             + "    vec3 R = reflect(-V, up);\n"
             + "    float fres = 0.25 + 0.75 * pow(1.0 - max(dot(V, up), 0.0), 4.0);\n"
-            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + SUNCOL * pow(max(dot(R, u_sunDir), 0.0), 120.0) * GLINT;\n"
+            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + sunCol * pow(max(dot(R, u_sunDir), 0.0), 120.0) * GLINT * lit;\n"
             + "    c = mix(c, wc, water);\n"
             + "#endif\n"
             + "#else\n"
             // Rim: a cool edge of sky light, and in a backlit theme the sun's colour round the silhouette.
             + "    float edge = pow(1.0 - max(dot(N, V), 0.0), 4.0);\n"
-            + "    c += RIM * edge * RIM_AMOUNT + SUNCOL * edge * RIM_SUN * pow(max(dot(-V, u_sunDir), 0.0), 2.0);\n"
+            + "    c += RIM * edge * RIM_AMOUNT + sunCol * edge * RIM_SUN * lit * pow(max(dot(-V, u_sunDir), 0.0), 2.0);\n"
             + "#ifdef themeSpec\n"
             // A sharp sun highlight for metal and glass.
-            + "    float spec = pow(max(dot(N, normalize(V + u_sunDir)), 0.0), SPEC_POW) * step(0.0, dot(N, u_sunDir));\n"
+            + "    float spec = pow(max(dot(N, normalize(V + u_sunDir)), 0.0), SPEC_POW) * step(0.0, dot(N, u_sunDir)) * lit;\n"
             + "#ifdef kindRock\n"
-            + "    c += SUNCOL * SUN_STRENGTH * spec * SPEC_ROCK;\n"
+            + "    c += sunCol * SUN_STRENGTH * spec * SPEC_ROCK;\n"
             + "#else\n"
-            + "    c += SUNCOL * SUN_STRENGTH * spec * SPEC_PLAIN;\n"
+            + "    c += sunCol * SUN_STRENGTH * spec * SPEC_PLAIN;\n"
             + "#endif\n"
             + "#endif\n"
             + "#endif\n"

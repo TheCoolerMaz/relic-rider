@@ -68,8 +68,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   teavm/build.gradle lists `skysurf.Tunables`).
 
 - The look (2026-12-07, view only, nothing in the simulation reads it): `WorldShader` (DefaultShader
-  with its own GLSL ES 1.00: per-pixel sun from `Look.sunDir` (same height over every horizon of the
-  globe), sky light by local up, procedural ground picked by material id "ground", banded stone by
+  with its own GLSL ES 1.00: per-pixel sun from `WorldShader.sunDir`, sky light by local up, procedural ground picked by material id "ground", banded stone by
   "rock", fog into the sky colour, colour grade), `SkyDome`, `Billboards` (one DecalBatch: `Clouds`,
   `Particles`, glow halos; no bloom pass, so the window keeps its MSAA), `Trails` (rail vapour, wind
   streaks), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
@@ -90,7 +89,16 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   add features a theme switches on by its numbers (0 = off, so Day and Ember are untouched): glyph
   bands, circuit traces (`u_pylons`, the 8 pillars nearest the board), metal highlight, patina, stars,
   eclipse corona, cloud density. `scripts/capture_looks.sh <dir> [look ...]` captures every look in
-  five scenes and tiles a montage per look.
+  seven scenes (incl. dusk and night) and tiles a montage per look.
+- Day and night (2026-12-07): the sun is fixed in the world (`Theme.sunAtPole`, its direction seen
+  from the spawn); it used to be rebuilt from the camera's up every frame and followed the player.
+  The far side of the globe is night: `Look.daylight(sunDir, up)` (smoothstep of the sun's height,
+  mirrored in GLSL `daylight`) blends each theme's night palette (`night(...)`: sky, ambients,
+  clouds, star density) and a per-pixel terminator shadows the ground; Day reddens toward
+  `twilight` near the horizon (`dusk` > 0). The sun drops ~1 degree per 87 m flown (R 5000), so the
+  low-sun looks (Ember 9, Bronze 15 degrees) hit night ~1 km from spawn; the flat world is always day.
+  `-PspawnSun=<deg>` spawns where the sun stands that high (negative = night), facing it.
+  `LookTest` checks spawn is full day, the far side night, and the change is smooth along a lap.
 
 ## Skill routing
 

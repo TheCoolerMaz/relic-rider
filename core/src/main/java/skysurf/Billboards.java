@@ -66,15 +66,27 @@ public final class Billboards implements Disposable {
         facing.set(cam.direction).scl(-1f);
     }
 
-    /** Clouds within `range`, coloured by the theme, fading into its horizon colour toward `fogEnd`. */
-    public void clouds(Clouds clouds, float range, float fogEnd, Theme theme) {
+    /**
+     * Clouds within `range`, coloured by the theme (its night colours where the sun is down over
+     * the cluster), fading into the horizon colour at the viewer (`viewDay`: daylight there) toward `fogEnd`.
+     */
+    public void clouds(Clouds clouds, float range, float fogEnd, Theme theme, float viewDay) {
         float deepest = 0f;
-        float[] hz = theme.horizon, lo = theme.cloudLo, hi = theme.cloudHi;
+        float[] hd = theme.horizon, hn = theme.nightHorizon;
+        for (int k = 0; k < 3; k++) hz[k] = hn[k] + (hd[k] - hn[k]) * viewDay;
         for (Clouds.Cluster c : clouds.clusters) {
             float dc = c.centre.dst(cam.position);
             if (dc - c.reach > range) continue;
             // Skip clusters well behind the camera.
             if (tmp.set(c.centre).sub(cam.position).dot(cam.direction) < -c.reach) continue;
+            // Day or night over this cluster: its up is away from the planet's centre (flat world: +Y).
+            if (WorldShader.planetRadius > 0f) tmp.set(c.centre).sub(WorldShader.planetCentre).nor();
+            else tmp.set(0f, 1f, 0f);
+            float day = Look.daylight(WorldShader.sunDir, tmp);
+            for (int k = 0; k < 3; k++) {
+                lo[k] = theme.nightCloudLo[k] + (theme.cloudLo[k] - theme.nightCloudLo[k]) * day;
+                hi[k] = theme.nightCloudHi[k] + (theme.cloudHi[k] - theme.nightCloudHi[k]) * day;
+            }
             for (Clouds.Puff p : c.puffs) {
                 float d = p.pos.dst(cam.position);
                 deepest = Math.max(deepest, MathUtils.clamp(1.1f - d / p.radius, 0f, 1f));
@@ -112,6 +124,8 @@ public final class Billboards implements Disposable {
     }
 
     public void end() { batch.flush(); }
+
+    private final float[] hz = new float[3], lo = new float[3], hi = new float[3];
 
     @Override public void dispose() {
         batch.dispose();
