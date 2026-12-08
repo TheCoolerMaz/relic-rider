@@ -255,6 +255,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             tunables = json.fromJson(Tunables.class, f);
             String planetOverride = System.getProperty("skysurf.planetRadius");   // capture runs: -Pplanet=<radius>
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
+            String altOverride = System.getProperty("skysurf.spawnAlt");   // capture runs: -PspawnAlt=<m>
+            if (altOverride != null) tunables.spawnAltitude = Float.parseFloat(altOverride);
             String dogfightOverride = System.getProperty("skysurf.dogfight");   // capture runs: -Pdogfight=true
             if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
             String raceOverride = System.getProperty("skysurf.race");   // capture runs: -Prace=true

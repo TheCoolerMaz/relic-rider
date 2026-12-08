@@ -62,6 +62,8 @@ public final class WorldShader {
     static String sky(Theme t) {
         return "uniform vec3 u_sunDir;\n"
                 + "uniform vec3 u_viewUp;\n"
+                + "uniform vec4 u_planet;\n"
+                + constant("AIR_H", Look.AIR_HEIGHT) + constant("AIR_TOP", Look.AIR_TOP) + constant("AIR_K", Look.AIR_OPACITY)
                 + constant("HORIZON", t.horizon) + constant("ZENITH", t.zenith) + constant("HAZE", t.haze)
                 + constant("HOT", t.hot) + constant("SUNCOL", t.sunCol) + constant("SHADOW_TINT", t.shadowTint)
                 + constant("ZENITH_POW", t.zenithPow) + constant("HOT_POW", t.hotPow) + constant("HOT_FALL", t.hotFall)
@@ -74,12 +76,10 @@ public final class WorldShader {
                 + "float daylight(float sunHeight) { return smoothstep(-0.12, 0.10, sunHeight); }\n"
                 // The sun's colour reddens toward the twilight colour as it nears the horizon (DUSK 0: never).
                 + "vec3 sunColor(float sunHeight) { return mix(SUNCOL, TWILIGHT, DUSK * (1.0 - smoothstep(0.02, 0.3, sunHeight))); }\n"
-                // The sky as seen from where local up is u_viewUp: the night palette where the sun has set
-                // there, a sunset band toward it while it is near the horizon, its glow fading as it sinks.
-                + "vec3 skyColor(vec3 dir) {\n"
-                + "    float e = dot(dir, u_viewUp);\n"
-                + "    float sunE = dot(u_sunDir, u_viewUp);\n"
-                + "    float day = daylight(sunE);\n"
+                // The sky's colour toward dir, e its elevation over the horizon (a sine: 1 straight up),
+                // sunE the sun's height where that air is, day its daylight there: the night palette where the sun has set there,
+                // a sunset band toward it while it is near the horizon, its glow fading as it sinks.
+                + "vec3 palette(vec3 dir, float e, float sunE, float day) {\n"
                 + "    vec3 c = mix(mix(N_HORIZON, HORIZON, day), mix(N_ZENITH, ZENITH, day), pow(clamp(e, 0.0, 1.0), ZENITH_POW));\n"
                 + "    float s = max(dot(dir, u_sunDir), 0.0);\n"
                 + "    c = mix(c, HOT, HOT_AMOUNT * day * pow(s, HOT_POW) * (1.0 - clamp(e * HOT_FALL, 0.0, 1.0)));\n"
@@ -87,6 +87,56 @@ public final class WorldShader {
                 + "    c = mix(c, TWILIGHT, dusk * pow(s, 2.0) * (1.0 - clamp(e * 3.0, 0.0, 1.0)));\n"
                 + "    c = mix(c, mix(N_HAZE, HAZE, day), clamp(-e * 3.0, 0.0, 1.0));\n"
                 + "    return c + sunColor(sunE) * smoothstep(-0.15, 0.05, sunE) * (GLOW_WIDE * pow(s, GLOW_WIDE_POW) + GLOW_TIGHT * pow(s, GLOW_TIGHT_POW));\n"
+                + "}\n"
+                // The flat world: one horizon, level, everywhere.
+                + "vec3 skyColor(vec3 dir) { float sunE = dot(u_sunDir, u_viewUp); return palette(dir, dot(dir, u_viewUp), sunE, daylight(sunE)); }\n"
+                // The globe: a shell of air AIR_TOP deep whose density falls by e every AIR_H metres up
+                // (Look.airMetres). Along the ray from o toward d, cut at the ground and at tEnd: rgb is
+                // the air's colour, a the metres of sea-level air crossed. Each sample is lit by the sun
+                // where it is (day over the day side, the planet's shadow on the far horizon at sunset,
+                // a dark limb over the night side). The colour runs from the horizon's haze for a long
+                // path to the zenith's for a short one (one column of air or less, or thin air high
+                // up), so the haze band sits on the true horizon however far it dips, and from above the
+                // air the planet's limb fades from haze through blue to space. info: x that elevation
+                // (below 0 where the ray ends on the ground), y the sun's height and z the daylight,
+                // both averaged over the air.
+                + "vec4 air(vec3 o, vec3 d, float tEnd, out vec3 info) {\n"
+                + "    vec3 oc = o - u_planet.xyz;\n"
+                + "    float R = u_planet.w;\n"
+                + "    float r = length(oc);\n"
+                + "    float b = dot(oc, d);\n"
+                + "    float top = R + AIR_TOP;\n"
+                + "    float hA = b * b - (r - top) * (r + top);\n"
+                + "    float t0 = 0.0, t1 = 0.0;\n"
+                + "    if (hA > 0.0) { hA = sqrt(hA); t0 = max(0.0, -b - hA); t1 = max(0.0, -b + hA); }\n"
+                + "    float hG = b * b - (r - R) * (r + R);\n"
+                + "    if (hG > 0.0 && -b - sqrt(hG) > 0.0) t1 = min(t1, -b - sqrt(hG));\n"
+                + "    t1 = max(min(t1, tEnd), t0);\n"
+                + "    float dt = (t1 - t0) / " + Look.AIR_SAMPLES + ".0;\n"
+                + "    float m = 0.0, se = 0.0, dy = 0.0;\n"
+                + "    for (int i = 0; i < " + Look.AIR_SAMPLES + "; i++) {\n"
+                + "        vec3 p = oc + d * (t0 + (float(i) + 0.5) * dt);\n"
+                + "        float lp = length(p);\n"
+                + "        float rho = exp(-max(lp - R, 0.0) / AIR_H);\n"
+                + "        float sE = dot(u_sunDir, p) / lp;\n"
+                + "        m += rho;\n"
+                + "        se += rho * sE;\n"
+                + "        dy += rho * daylight(sE);\n"
+                + "    }\n"
+                + "    float sunE = m > 0.0 ? se / m : dot(u_sunDir, oc / r);\n"
+                + "    float day = m > 0.0 ? dy / m : daylight(sunE);\n"
+                + "    m *= dt;\n"
+                + "    float sinDip = sqrt(max(1.0 - (R / r) * (R / r), 0.0));\n"
+                + "    float eRel = (dot(d, oc / r) + sinDip) / (1.0 + sinDip);\n"
+                // Columns of air crossed, against the most a ray from the ground can cross (to its horizon).
+                + "    float graze = 1.0 / sqrt(1.5707963 * R / AIR_H);\n"
+                + "    float cols = max(m / AIR_H, 0.001);\n"
+                + "    float x = (1.0 / cols - graze) / (1.0 - graze);\n"
+                // Eased into 0 and 1 (no kink: a kink shows as a bright ring in the sky).
+                + "    x = x < 0.15 ? (x < -0.15 ? 0.0 : (x + 0.15) * (x + 0.15) / 0.6) : x < 0.6 ? x : x < 1.4 ? x - (x - 0.6) * (x - 0.6) / 1.6 : 1.0;\n"
+                + "    float e = eRel < 0.0 ? eRel : x;\n"
+                + "    info = vec3(e, sunE, day);\n"
+                + "    return vec4(palette(d, e, sunE, day), m);\n"
                 + "}\n"
                 + "vec3 grade(vec3 c) {\n"
                 + "    c = clamp(c, 0.0, 1.0);\n"
@@ -144,7 +194,6 @@ public final class WorldShader {
             + "varying vec3 v_pos;\n"
             + "varying vec3 v_normal;\n"
             + "uniform vec4 u_cameraPosition;\n"
-            + "uniform vec4 u_planet;\n"
             + "uniform float u_fogDensity;\n"
             + "uniform float u_time;\n"
             + "#ifdef themeCircuits\n"
@@ -293,7 +342,7 @@ public final class WorldShader {
             + "#else\n"
             + "    vec3 R = reflect(-V, up);\n"
             + "    float fres = 0.25 + 0.75 * pow(1.0 - max(dot(V, up), 0.0), 4.0);\n"
-            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + sunCol * pow(max(dot(R, u_sunDir), 0.0), 120.0) * GLINT * lit;\n"
+            + "    vec3 wc = mix(WATER_DEEP, palette(R, dot(R, up), sunUp, dayHere), fres) + sunCol * pow(max(dot(R, u_sunDir), 0.0), 120.0) * GLINT * lit;\n"
             + "    c = mix(c, wc, water);\n"
             + "#endif\n"
             + "#else\n"
@@ -313,8 +362,20 @@ public final class WorldShader {
             + "#ifdef emissiveColorFlag\n"
             + "    c += u_emissiveColor.rgb;\n"
             + "#endif\n"
-            + "    float fog = 1.0 - exp(-dist * dist * u_fogDensity);\n"
-            + "    c = mix(c, skyColor(-V), fog);\n"
+            // Fog by the air between here and the eye: on the globe, thin air from high up leaves
+            // the ground below clear while the horizon still fades into the haze.
+            + "    float fog;\n"
+            + "    vec3 fogCol;\n"
+            + "    if (u_planet.w > 0.0) {\n"
+            + "        vec3 info;\n"
+            + "        vec4 a = air(u_cameraPosition.xyz, -V, dist, info);\n"
+            + "        fog = 1.0 - exp(-a.w * a.w * u_fogDensity);\n"
+            + "        fogCol = a.rgb;\n"
+            + "    } else {\n"
+            + "        fog = 1.0 - exp(-dist * dist * u_fogDensity);\n"
+            + "        fogCol = skyColor(-V);\n"
+            + "    }\n"
+            + "    c = mix(c, fogCol, fog);\n"
             + "    float alpha = 1.0;\n"
             + "#ifdef blendedFlag\n"
             + "    alpha = u_opacity * base.a;\n"

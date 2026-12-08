@@ -71,5 +71,7 @@ project(':lwjgl3') {
         // -PspawnSun=<deg>: start on the globe where the fixed sun stands that high (negative: night), facing it
         if (project.hasProperty('spawnSun')) systemProperty 'skysurf.spawnSun', project.property('spawnSun')
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
+        // -PspawnAlt=<m>: spawn this high (the atmosphere seen from altitude), for captures
+        if (project.hasProperty('spawnAlt')) systemProperty 'skysurf.spawnAlt', project.property('spawnAlt')
     }
 }

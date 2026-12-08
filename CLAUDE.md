@@ -99,6 +99,18 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   low-sun looks (Ember 9, Bronze 15 degrees) hit night ~1 km from spawn; the flat world is always day.
   `-PspawnSun=<deg>` spawns where the sun stands that high (negative = night), facing it.
   `LookTest` checks spawn is full day, the far side night, and the change is smooth along a lap.
+- Atmosphere (2026-12-07, globe only; the flat world keeps its level gradient and distance fog): a
+  shell of air `Look.AIR_TOP` 9 km deep, density falling by e every `AIR_HEIGHT` 1.5 km. Sky and fog
+  come from the metres of sea-level air along each view ray (`Look.airMetres`, GLSL `air` in
+  `WorldShader.sky`, 10 samples, each lit by its own daylight): sky opacity over space (`N_ZENITH`),
+  fog `1 - e^(-3.5 (air/fogEnd)^2)` (clouds too, in `Billboards`), and the palette colour from
+  columns of air crossed (haze at a horizon-long path, zenith at one column or less, eased at both
+  ends: a kink shows as a bright ring). So the haze band sits on the true horizon (10 deg below level
+  at 80 m, 48 at 2.5 km), the sky thins and the ground below clears as you climb, and from above
+  the air the planet wears a limb (lit on the day side, a sunset ring over the night side).
+  `-PspawnAlt=<m>` spawns that high; `scripts/capture_altitude.sh <dir> [look ...]` shoots 80 m to
+  8 km, dusk and night, pitched down with the horizon's dip. `LookTest` checks the thickest air
+  lies on the true horizon, the overhead sky thins, the limb, and fog by air, not distance.
 
 ## Skill routing
 

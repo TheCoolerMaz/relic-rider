@@ -43,6 +43,71 @@ public class LookTest {
             }
     }
 
+    private static final float R = 5000f;
+    private static final Vector3 CENTRE = new Vector3(0f, -R, 0f);
+
+    /** A unit ray `elevDeg` above level at the north pole (toward +X). */
+    private static Vector3 ray(float elevDeg) {
+        float e = elevDeg * com.badlogic.gdx.math.MathUtils.degRad;
+        return new Vector3((float) Math.cos(e), (float) Math.sin(e), 0f);
+    }
+
+    private static float air(float alt, float elevDeg) {
+        return Look.airMetres(new Vector3(0f, alt, 0f), ray(elevDeg), 1e9f, CENTRE, R);
+    }
+
+    /** The haze band follows the globe: the most air is along the true horizon, which dips as you climb. */
+    @Test public void theAirIsThickestAlongTheTrueHorizon() {
+        for (float alt : new float[]{80f, 800f, 2500f, 8000f}) {
+            float dip = (float) Math.toDegrees(Math.atan2(Math.sqrt((R + alt) * (R + alt) - R * R), R));
+            float best = 0f, bestAt = 0f;
+            for (float el = 90f; el > -90f; el -= 0.25f) {
+                float m = air(alt, el);
+                if (m > best) { best = m; bestAt = el; }
+            }
+            assertEquals("thickest air from " + alt + " m", -dip, bestAt, 1f);
+        }
+    }
+
+    /** Overhead the sky is opaque at the spawn and thins toward space as you climb. */
+    @Test public void theSkyOverheadThinsWithAltitude() {
+        assertTrue(Look.skyOpacity(air(80f, 90f)) > 0.98f);
+        float prev = 1f;
+        for (float alt = 0f; alt <= 12000f; alt += 100f) {
+            float a = Look.skyOpacity(air(alt, 90f));
+            assertTrue("thinner at " + alt + " m", a <= prev + 1e-4f);
+            prev = a;
+        }
+        assertEquals("above the air", 0f, Look.skyOpacity(air(Look.AIR_TOP + 500f, 90f)), 1e-6f);
+    }
+
+    /** From above the air the planet wears a limb: opaque near its edge, fading steadily to space above it. */
+    @Test public void fromAboveTheAirThePlanetHasAGlowingLimb() {
+        float alt = Look.AIR_TOP + 3000f, r = R + alt, prev = 1f;
+        for (float over = 250f; over < Look.AIR_TOP; over += 250f) {   // the ray's closest pass over the ground
+            float a = Look.skyOpacity(air(alt, (float) -Math.toDegrees(Math.acos((R + over) / r))));
+            if (over <= 500f) assertTrue("opaque " + over + " m over the edge: " + a, a > 0.95f);
+            if (over >= Look.AIR_TOP * 0.8f) assertTrue("faded " + over + " m over the edge: " + a, a < 0.3f);
+            assertTrue("fades with height at " + over + " m", a <= prev + 1e-3f);
+            prev = a;
+        }
+    }
+
+    /** Looking down from high up the ground is clear; at the horizon it is lost in the haze. Low down the fog is as it was. */
+    @Test public void fogFollowsTheAirNotTheDistance() {
+        float fogEnd = 3800f;
+        Vector3 down = new Vector3(0f, -1f, 0f);
+        float below = Look.fog(Look.airMetres(new Vector3(0f, 2500f, 0f), down, 2500f, CENTRE, R), fogEnd);
+        assertTrue("ground 2.5 km below: " + below, below < 0.35f && below < 0.5f * Look.fog(2500f, fogEnd));
+        float dip = (float) Math.toDegrees(Math.atan2(Math.sqrt(7500f * 7500f - R * R), R));
+        Vector3 o = new Vector3(0f, 2500f, 0f), d = ray(-dip - 0.5f);
+        float toGround = Look.airMetres(o, d, 1e9f, CENTRE, R);
+        assertTrue("ground at the horizon from 2.5 km is haze: " + Look.fog(toGround, fogEnd), Look.fog(toGround, fogEnd) > 0.85f);
+        // 1 km out at 80 m: within 10% of the old distance fog.
+        float m = Look.airMetres(new Vector3(0f, 80f, 0f), ray(0f), 1000f, CENTRE, R);
+        assertEquals(1000f, m, 100f);
+    }
+
     @Test public void traumaShakeIsGoneWithinOneOverDecay() {
         Feel f = new Feel();
         f.add(1f);

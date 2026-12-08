@@ -25,7 +25,7 @@ public final class Billboards implements Disposable {
     private final Array<Decal> pool = new Array<>();
     private int used;
     private final PerspectiveCamera cam;
-    private final Vector3 facing = new Vector3(), tmp = new Vector3();
+    private final Vector3 facing = new Vector3(), tmp = new Vector3(), ray = new Vector3();
 
     /** 0..1: how deep inside a cloud the camera is, for the veil over the screen. */
     public float inCloud;
@@ -91,7 +91,11 @@ public final class Billboards implements Disposable {
                 float d = p.pos.dst(cam.position);
                 deepest = Math.max(deepest, MathUtils.clamp(1.1f - d / p.radius, 0f, 1f));
                 float near = MathUtils.clamp((d - p.radius * 0.45f) / (p.radius * 0.9f), 0f, 1f);
-                float fog = 1f - (float) Math.exp(-3.5f * (d / fogEnd) * (d / fogEnd));
+                // Fog by the air on the way (the globe: thin from high up), as the world shader does.
+                float air = WorldShader.planetRadius > 0f
+                        ? Look.airMetres(cam.position, ray.set(p.pos).sub(cam.position).scl(1f / Math.max(d, 1e-3f)), d, WorldShader.planetCentre, WorldShader.planetRadius)
+                        : d;
+                float fog = Look.fog(air, fogEnd);
                 float a = 0.92f * near * (1f - fog * 0.85f);
                 if (a <= 0.01f) continue;
                 Decal dl = next(Particles.PUFF, false);

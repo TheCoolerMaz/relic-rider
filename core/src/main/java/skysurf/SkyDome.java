@@ -39,23 +39,38 @@ public final class SkyDome implements Disposable {
                 + "    p += dot(p, p.zyx + 31.32);\n"
                 + "    return fract((p.x + p.y) * p.z);\n"
                 + "}\n"
+                + "uniform vec3 u_camPos;\n"
                 + "void main() {\n"
                 + "    vec3 d = normalize(v_dir);\n"
-                + "    vec3 c = skyColor(d);\n"
+                + "    vec3 c;\n"
+                // On the globe, the air along the ray over space: thinning as you climb, a ring round
+                // the planet from above it. The flat world keeps its level gradient.
+                + "    float clear = 0.0, eUp = dot(d, u_viewUp), dayRay = daylight(dot(u_sunDir, u_viewUp));\n"
+                + "    if (u_planet.w > 0.0) {\n"
+                + "        vec3 info;\n"
+                + "        vec4 a = air(u_camPos, d, 100000.0, info);\n"
+                + "        float alpha = 1.0 - exp(-AIR_K * a.w / AIR_H);\n"
+                + "        c = mix(N_ZENITH, a.rgb, alpha);\n"
+                + "        clear = 1.0 - alpha;\n"
+                + "        eUp = info.x;\n"
+                + "        dayRay = info.z;\n"
+                + "    } else {\n"
+                + "        c = skyColor(d);\n"
+                + "    }\n"
                 + "    float s = dot(d, u_sunDir);\n"
-                // The disc (and a corona) fades out as the sun sinks below the horizon here: on a 5 km
-                // globe the ground only hides the sky ~10 degrees below it, so a set sun would hang
-                // over a night sky.
-                + "    float risen = smoothstep(-0.12, -0.01, dot(u_sunDir, u_viewUp));\n"
+                // The disc sets behind the planet's edge (the ground covers it there too).
+                + "    vec3 oc = u_camPos - u_planet.xyz;\n"
+                + "    float b = dot(oc, u_sunDir);\n"
+                + "    float risen = u_planet.w > 0.0 && b < 0.0 ? smoothstep(u_planet.w - 20.0, u_planet.w + 20.0, sqrt(max(dot(oc, oc) - b * b, 0.0))) : 1.0;\n"
                 + "    float disc = smoothstep(" + t.discFrom + ", " + t.discTo + ", s) * risen;\n"
                 + "#ifdef themeStars\n"
                 // Stars: a few cells of a 3D grid over view directions hold a dot, dimmer near the horizon.
                 + "    vec3 sc = d * 300.0;\n"
                 + "    float pick = hash3(floor(sc));\n"
-                // Seen by day in a starry look, and wherever the sun has set.
+                // Seen by day in a starry look, wherever the sun has set, and through thin air.
                 + "    float star = step(1.0 - " + (0.006f * Math.max(t.stars, t.nightStars)) + ", pick) * (1.0 - smoothstep(0.12, 0.38, length(fract(sc) - 0.5)));\n"
-                + "    float seen = clamp(" + (t.stars > 0f ? 1f : 0f) + " + 1.0 - daylight(dot(u_sunDir, u_viewUp)), 0.0, 1.0);\n"
-                + "    c += vec3(0.85, 0.9, 1.0) * star * seen * (0.4 + 0.6 * hash3(floor(sc) + 7.0)) * smoothstep(0.03, 0.3, dot(d, u_viewUp));\n"
+                + "    float seen = clamp(" + (t.stars > 0f ? 1f : 0f) + " + 1.0 - dayRay + clear, 0.0, 1.0);\n"
+                + "    c += vec3(0.85, 0.9, 1.0) * star * seen * (0.4 + 0.6 * hash3(floor(sc) + 7.0)) * max(smoothstep(0.03, 0.3, eUp), clear);\n"
                 + "#endif\n"
                 + "    c = mix(c, " + v + ", disc);\n"
                 // A corona just outside the disc (an eclipse); zero in the other looks.
@@ -95,6 +110,7 @@ public final class SkyDome implements Disposable {
         shader.setUniformf("u_camPos", cam.position);
         shader.setUniformf("u_sunDir", WorldShader.sunDir);
         shader.setUniformf("u_viewUp", WorldShader.viewUp);
+        shader.setUniformf("u_planet", WorldShader.planetCentre.x, WorldShader.planetCentre.y, WorldShader.planetCentre.z, WorldShader.planetRadius);
         quad.render(shader, GL20.GL_TRIANGLES);
         Gdx.gl.glDepthMask(true);
     }
