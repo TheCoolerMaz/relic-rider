@@ -2,7 +2,7 @@
 
 Flying-surfboard toy, libGDX 1.14.2, desktop only. The question and the keep/kill rules are in
 `prototype-brief.md`. Music by Nick (TheCoolerMaz), generated with Suno; all credits in
-`CREDITS.md`.
+`CREDITS.md` (with the flight model's debt to the Do a Barrel Roll mod).
 
 ```
 ./gradlew lwjgl3:run          # play: main menu first; W thrust, mouse roll/pitch, A/D carve, wheel view distance, R reset, Esc menu

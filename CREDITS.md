@@ -13,6 +13,12 @@ They are in `assets/music`, encoded to OGG from the original WAVs.
 | `concrete-jungle.ogg` | Concrete Jungle |
 | `dark-minimal-techno.ogg` | Dark Minimal Techno |
 
+## Flight model
+
+The thrust and banking formulas (and the optional righting) in `FlightModel` are adapted from
+[Do a Barrel Roll](https://codeberg.org/enjarai/do-a-barrel-roll) by enjarai, a Minecraft mod
+(GPL-3.0). The optional glide mode (`liftScale` > 0) is modelled on Minecraft's elytra flight.
+
 ## Fonts
 
 Inter, copyright (c) 2016 The Inter Project Authors (github.com/rsms/inter), under the SIL Open Font License 1.1
