@@ -87,6 +87,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     private int stepCount, resets;
     private float pendingMouseX, pendingMouseY;
     private final Vector3 prevPos = new Vector3(), drawPos = new Vector3();
+    private float prevEdge, drawEdge;   // the carve's lean, interpolated like the pose
     private final Quaternion prevRot = new Quaternion(), drawRot = new Quaternion();
     private String status = "";
     private float statusTime;
@@ -958,7 +959,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         prefs.flush();
     }
 
-    private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
+    private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); prevEdge = board.edge; }
 
     /** The board broke up: debris and a jolt, the world holds on the wreck, then the reset. */
     private void startCrash(String why, boolean ground) {
@@ -987,7 +988,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         com.badlogic.gdx.graphics.g3d.model.Node rider = boardInst.getNode(Meshes.RIDER);
         rider.rotation.set(Vector3.Z, riderLean);
         boardInst.calculateTransforms();
-        if (shown) trails.record(drawPos, drawRot, board.speed, board.turnShed, delta);
+        float edgeShare = tunables.edgeMax > 0f ? drawEdge / (tunables.edgeMax * MathUtils.degRad) : 0f;
+        if (shown) trails.record(drawPos, drawRot, board.speed, board.turnShed, edgeShare, delta);
         else trails.clear();
     }
 
@@ -1196,12 +1198,13 @@ public final class SkySurfGame extends ApplicationAdapter {
         float alpha = shotPath != null ? 1f : accumulator / STEP;
         drawPos.set(prevPos).lerp(board.pos, alpha);
         drawRot.set(prevRot).slerp(board.rot, alpha);
+        drawEdge = prevEdge + (board.edge - prevEdge) * alpha;
 
         Planet planet = board.planet;
         planet.upAt(drawPos, lu);
         boostFx = Math.max(0f, boostFx - delta / BOOST_FX);
         chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * menu.shake();
-        chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
+        chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();

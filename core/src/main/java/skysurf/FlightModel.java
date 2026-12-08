@@ -28,6 +28,10 @@ public final class FlightModel {
     public float rollVel, pitchVel; // rad/s about the nose axis and the rail axis
     public float mouseYawVel;       // rad/s of flat turn from mouse X, + = nose right
     public float tailSpin;          // rad/s about the deck normal from the tail push, + = nose right
+    /** A/D carve: radians the board is tipped onto its rail on top of the mouse roll, + = right rail down (D). */
+    public float edge;
+    /** Share of the carve the rail could not hold this step, 0..1: that share of A/D became the tail skid. */
+    public float washout;
 
     // Read-outs for the HUD
     public float speed, pitchDeg, rollDeg, climbRate, slipDeg, altitude;
@@ -45,6 +49,8 @@ public final class FlightModel {
     public final Planet planet = new Planet();
     private final Vector3 newUp = new Vector3(), hr = new Vector3();
     private final Vector3 tmp = new Vector3(), nose = new Vector3(), dir0 = new Vector3(), cross = new Vector3();
+    /** The deck normal without the carve's edge: what the carve, the skid and mouse yaw turn about. */
+    private final Vector3 baseUp = new Vector3(), baseRight = new Vector3();
     private float turnAccum;        // radians the path turned this step (gravity excluded), for turn drag
     private final Quaternion q = new Quaternion();
 
@@ -55,6 +61,7 @@ public final class FlightModel {
         vel.set(0, 0, -t.spawnSpeed);
         rollVel = pitchVel = mouseYawVel = 0;
         tailSpin = 0;
+        edge = washout = 0;
         boostLeft = 0;
         boostRing = Integer.MIN_VALUE;
         crashed = onGround = false;
@@ -153,7 +160,7 @@ public final class FlightModel {
         slipDeg = speed > 1f ? (float) Math.toDegrees(Math.atan2(tmp.set(fwd).crs(vel).len(), fwd.dot(vel))) : 0f;
     }
 
-    /** Player input: mouse roll/pitch momentum, A/D swinging the board around its nose. */
+    /** Player input: mouse roll/pitch momentum, mouse yaw, the A/D carve and its skid. */
     private void rotate(BoardInput in, Tunables t, float dt) {
         // Mouse adds angular momentum. The impulse is scaled so one pixel always ends up as
         // exactly `sens` degrees of rotation; damping only sets how long the motion smears.
@@ -171,25 +178,80 @@ public final class FlightModel {
         rot.mulLeft(q.setFromAxisRad(right, pitchVel * dt));
         rot.nor();
         updateAxes();
+        unEdgedUp();
 
         // Mouse X also swings the nose toward the mouse: a flat turn about local up, scaled by
         // how upright the board is so it goes the way the mouse went on screen upright or
         // inverted, and fades out at knife edge instead of dragging the nose up or down.
         if (mouseYawVel != 0f) {
-            float upright = up.dot(localUp);
+            float upright = baseUp.dot(localUp);   // the mouse's own roll: the carve's lean doesn't weaken it
             q.setFromAxisRad(localUp, -mouseYawVel * upright * dt);   // negative = nose right
             rot.mulLeft(q);
             rot.nor();
             countRotation(localUp, mouseYawVel * upright * dt);
             vel.mul(q);   // a coordinated turn: the path turns with the nose, so it creates no slip
             updateAxes();
+            unEdgedUp();
         }
 
+        carve(in, t, dt);
         tailPush(in, t, dt);
     }
 
+    /** baseUp, baseRight = the deck normal and right rail with the edge rolled back out. */
+    private void unEdgedUp() {
+        baseUp.set(up);
+        baseRight.set(right);
+        if (edge != 0f) {
+            q.setFromAxisRad(fwd, -edge);
+            baseUp.mul(q);
+            baseRight.mul(q);
+        }
+    }
+
     /**
-     * A/D: a sideways push at the tail. It spins the board up rather than setting a turn rate, so
+     * A/D carve, like a snowboard or a surfboard on its rail. The board tips onto its rail (`edge`,
+     * a roll about the nose on top of the mouse roll, at edgeRate up to edgeMax, back off on
+     * release), and the gripping rail turns nose and path together about the un-edged deck normal:
+     * no slip, no nose drop, the turn builds as the edge goes in and unwinds as it comes out.
+     * Faster = wider arc (carveRate x (100/speed)^carveWiden). The rail holds carveGrip x
+     * (speed/100)^2 m/s^2 sideways; a carve asking more (a slow board) washes out, and the share it
+     * could not hold goes to the tail push: the skid. A clean carve is charged carveDrag of its turn.
+     */
+    private void carve(BoardInput in, Tunables t, float dt) {
+        float target = in.tail * t.edgeMax * MathUtils.degRad;
+        float stepMax = t.edgeRate * MathUtils.degRad * dt;
+        float next = edge + MathUtils.clamp(target - edge, -stepMax, stepMax);
+        if (next != edge) {
+            rot.mulLeft(q.setFromAxisRad(fwd, next - edge));   // + about the nose = right rail down
+            rot.nor();
+            edge = next;
+            updateAxes();
+        }
+        float s = vel.len();
+        if (t.carveRate <= 0f || t.edgeMax <= 0f || s <= 1f) { washout = 1f; return; }   // no carve: A/D is all skid
+        washout = 0f;
+        if (edge == 0f) return;
+        float lean = MathUtils.sin(edge) / MathUtils.sin(t.edgeMax * MathUtils.degRad);
+        float want = t.carveRate * MathUtils.degRad * (float) Math.pow(100f / Math.max(s, 20f), t.carveWiden) * Math.abs(lean);
+        float hold = t.carveGrip * (s / 100f) * (s / 100f) / s;   // rad/s the rail's grip can turn the path at
+        float rate = Math.min(want, hold);
+        if (in.tail != 0) washout = 1f - rate / want;
+        float angle = Math.signum(edge) * rate * dt;              // + = right
+        q.setFromAxisRad(baseUp, -angle);                          // negative about the deck normal = nose right
+        rot.mulLeft(q);
+        rot.nor();
+        float before = turnAccum;
+        countRotation(baseUp, angle);
+        turnAccum = before + (turnAccum - before) * t.carveDrag;
+        vel.mul(q);                                                // the rail grips: the path turns with the nose
+        updateAxes();
+        unEdgedUp();
+    }
+
+    /**
+     * The A/D skid: what a carve's rail could not hold (washout; all of A/D with carveRate 0 or no
+     * airflow) becomes a sideways push at the tail. It spins the board up rather than setting a turn rate, so
      * the spin builds, carries on after release and dies at tailSpinDamping; the board pivots
      * near the nose (yawPivot), so the tail is what swings out. Spin is about the deck normal, in
      * the board's own frame.
@@ -198,7 +260,7 @@ public final class FlightModel {
         // spin' = push - airAlign * (speed/100)^2 * sin(slip) - damping * spin. The airflow term
         // holds the tail at a slip angle instead of letting the push spin the board out; it is
         // weak when slow, so a slow board can still spin out. Stepped exactly for the damping part.
-        float push = in.tail * t.tailPush * MathUtils.degRad;
+        float push = in.tail * washout * t.tailPush * MathUtils.degRad;   // only what the carve's rail could not hold
         float s = vel.len();
         if (s > 1f && t.airAlign > 0) {
             float q2 = (s / 100f) * (s / 100f);
@@ -215,7 +277,7 @@ public final class FlightModel {
         float arm = t.boardLength * 0.5f * t.yawPivot;   // pivot ahead of the centre
         nose.set(fwd).scl(arm).add(pos);
         // +angle about the deck normal turns the nose left, so nose-right is negative.
-        rot.mulLeft(q.setFromAxisRad(up, -tailSpin * dt));
+        rot.mulLeft(q.setFromAxisRad(baseUp, -tailSpin * dt));
         rot.nor();
         updateAxes();
         pos.set(fwd).scl(-arm).add(nose);
@@ -239,11 +301,11 @@ public final class FlightModel {
         return (float) Math.atan2(sin, dot);
     }
 
-    /** sin of the slip in the board's yaw plane, + = nose right of the path. */
-    public float sinYawSlip() {
+    /** sin of the slip in the board's yaw plane (without the carve's edge), + = nose right of the path. */
+    private float sinYawSlip() {
         float s = vel.len();
         if (s < 1e-3f) return 0f;
-        float vr = vel.dot(right) / s, vf = vel.dot(fwd) / s;
+        float vr = vel.dot(baseRight) / s, vf = vel.dot(fwd) / s;
         float len = (float) Math.sqrt(vr * vr + vf * vf);
         return len > 1e-4f ? -vr / len : 0f;
     }
@@ -261,7 +323,9 @@ public final class FlightModel {
      * fades with the roll rate (bankRollFade).
      */
     private void bankAndRight(Tunables t, float dt) {
-        float r = rollAngle();
+        // The mouse's roll only: the carve's edge turns by its rail (carve), not by banking.
+        float r = rollAngle() - edge;
+        if (r > MathUtils.PI) r -= MathUtils.PI2; else if (r < -MathUtils.PI) r += MathUtils.PI2;
         float cosP = MathUtils.cos(pitchAngle());
         if (t.bankingStrength > 0) {
             float k = 1.5f * t.bankingStrength * MathUtils.degRad;
@@ -332,14 +396,17 @@ public final class FlightModel {
                 // Slip across the deck (yaw plane) and through it (pitch plane) decay separately:
                 // sideways at sideGrip (scaling with speed, like the side force of a slipping
                 // board), up/down at headingFollow. Speed is kept: the path turns, it is not braked.
+                // In the un-edged frame: decaying the two parts at different rates in the carve's
+                // tilted frame would bend a flat skid up or down (it climbed 67 m in 4 s at 100 m/s).
+                unEdgedUp();
                 tmp.set(vel).scl(1f / s);
                 dir0.set(tmp);
-                float vf = tmp.dot(fwd), vr = tmp.dot(right), vu = tmp.dot(up);
+                float vf = tmp.dot(fwd), vr = tmp.dot(baseRight), vu = tmp.dot(baseUp);
                 if (vf > 0.05f) {
                     vr *= (float) Math.exp(-t.sideGrip * (s / 100f) * grip * dt);
                     vu *= (float) Math.exp(-t.headingFollow * grip * dt);
                     vf = (float) Math.sqrt(Math.max(0f, 1f - vr * vr - vu * vu));
-                    vel.set(fwd).scl(vf).mulAdd(right, vr).mulAdd(up, vu).scl(s);
+                    vel.set(fwd).scl(vf).mulAdd(baseRight, vr).mulAdd(baseUp, vu).scl(s);
                 } else {
                     // Travelling sideways or backwards: just swing toward the nose.
                     float k = 1f - (float) Math.exp(-t.headingFollow * grip * dt);

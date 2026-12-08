@@ -144,7 +144,19 @@ public final class Tunables {
     public float angularDamping = 6f;    // 1/s; how quickly roll/pitch momentum dies
     public float boardLength = 2.4f;     // metres
 
-    // A/D: push the tail out against the airflow. The push holds the tail out at a slip angle where
+    // A/D: carve (2026-12-07, like a snowboard or surfboard on its rail). The board tips onto its rail, on top of the
+    // mouse roll, and the gripping rail turns nose and path together about the un-edged deck normal: no slip, no
+    // nose drop. Holding D at 320 m/s: 45 deg lean in 0.3 s, path turning ~45 deg/s, slip under 2 deg; at 100 m/s
+    // ~70 deg/s. What limits it: the rail's grip. A slow board asks more than it holds and washes out into the skid below.
+    public float edgeMax = 45f;          // deg of lean at full edge (0 = no carve: A/D is the skid alone)
+    public float edgeRate = 150f;        // deg/s the board tips onto and off its rail (full edge in 0.3 s)
+    public float carveRate = 70f;        // deg/s the path turns at full edge at 100 m/s (0 = no carve)
+    public float carveWiden = 0.38f;     // faster = wider arc: the rate x (100/speed)^this (45 deg/s at 320 m/s)
+    public float carveGrip = 150f;       // m/s^2 of sideways grip the rail holds at 100 m/s, x (speed/100)^2;
+                                         // a carve asking more washes out (from ~85 m/s down) and the rest skids
+    public float carveDrag = 0.3f;       // share of a clean carve's turn that turnDrag charges (the skid pays all of it)
+
+    // A/D skid, what the carve's rail can't hold: push the tail out against the airflow. The push holds the tail out at a slip angle where
     // it balances the airflow's pull back into line (which grows with speed^2), and the slipped board
     // is shoved sideways, so the path bends: a slide that turns, held in check by speed.
     // D pushes the tail left: nose right. "At 100 m/s" values scale with speed as noted.
@@ -165,6 +177,7 @@ public final class Tunables {
     public float camDistance = 7f;
     public float camHeight = 0.4f;       // camera this far above the board; near board height so it reads level
                                          // (higher = the board climbs toward the vanishing point on screen)
+    public float camEdgeFollow = 0.5f;   // share of the carve's lean the camera rolls with (1 = all of it, as for the mouse roll)
     public float camTravelBlend = 0.6f;  // 0 = look along the nose; higher leans the view toward the direction of travel,
                                          // so in a slide you see the tail kick out (in normal flight they line up)
     public float camRate = 25f;          // 1/s exponential follow rate; high = locked to the board like the mod

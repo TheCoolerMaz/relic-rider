@@ -12,8 +12,8 @@ import com.badlogic.gdx.utils.Disposable;
 
 /**
  * Motion lines: vapour ribbons off both rails of the tail, faint in straight flight and stronger
- * while a turn bleeds speed (banks, pulls, A/D slides: {@link FlightModel#turnShed}, see
- * {@link #bleed}); carve streaks, lines in the air close round the line of sight that appear while
+ * while a turn bleeds speed (banks, pulls, A/D carves and skids: {@link FlightModel#turnShed}, see
+ * {@link #bleed}), and the carving rail drawing its line while A/D holds the board on edge ({@link #railLine}); carve streaks, lines in the air close round the line of sight that appear while
  * a turn bleeds speed (the rail ribbons alone barely show: at cruise they pass the chase camera,
  * 7 m back on the same path, within two frames); and wind streaks: short lines fixed in the air around the camera, each stretched
  * along the board's motion, which fade in from {@link #STREAK_FROM} m/s. They show speed without
@@ -32,7 +32,8 @@ public final class Trails implements Disposable {
     // Rail tips in the board's frame: the corners of the squash tail.
     private final Vector3[] tips = {new Vector3(-0.17f, 0.03f, Meshes.TAIL_Z), new Vector3(0.17f, 0.03f, Meshes.TAIL_Z)};
     private final float[][] px = new float[2][SAMPLES * 3];
-    private final float[] age = new float[SAMPLES], strength = new float[SAMPLES];
+    private final float[] age = new float[SAMPLES];
+    private final float[][] strength = new float[2][SAMPLES];   // per rail: the carving rail draws its line
     private int head, count;
     private float shed;   // turnShed, smoothed: one step's value is noisy
     private float carveK; // bleed(speed, shed) as last recorded, or the boost burst
@@ -59,7 +60,7 @@ public final class Trails implements Disposable {
     /**
      * How hard a turn is bleeding speed, 0..1, at `speed` m/s while turns cost `shed` m/s^2: the
      * carve streaks' strength. Measured at the 320 m/s cruise (FlightModel, turnDrag 0.25):
-     * straight 0 -> 0; held A/D slide 24 -> ~0.5; 20 deg bank 28 -> ~0.55; 45 deg bank 68 -> ~0.9;
+     * straight 0 -> 0; held A/D carve 19 -> ~0.45 (skid alone 24 -> ~0.5); 20 deg bank 28 -> ~0.55; 45 deg bank 68 -> ~0.9;
      * knife edge 122 and hard pulls -> 1. Needs airflow: none below 40 m/s, full from 160.
      */
     static float bleed(float speed, float shed) {
@@ -73,15 +74,29 @@ public final class Trails implements Disposable {
         return air * VAPOUR_BASE + (1f - VAPOUR_BASE) * bleed(speed, shed);
     }
 
-    /** Record this frame's rail tips. `turnShed` m/s^2: the speed the board's turns are costing. */
-    public void record(Vector3 pos, Quaternion rot, float speed, float turnShed, float dt) {
+    /** The carving rail's line, 0..1 at full edge: a clean carve sheds little speed, so the line comes from the edge. */
+    static final float RAIL_LINE = 0.75f;
+
+    /** Vapour strength of a rail that is `edgeShare` (0..1) of the way onto full edge, at `speed`, over `base`. */
+    static float railLine(float speed, float edgeShare, float base) {
+        float air = MathUtils.clamp((speed - 40f) / 120f, 0f, 1f);
+        return Math.max(base, air * RAIL_LINE * MathUtils.clamp(edgeShare, 0f, 1f));
+    }
+
+    /**
+     * Record this frame's rail tips. `turnShed` m/s^2: the speed the board's turns are costing;
+     * `edgeShare` -1..1: how far onto its left (-) or right (+) rail the carve has tipped it.
+     */
+    public void record(Vector3 pos, Quaternion rot, float speed, float turnShed, float edgeShare, float dt) {
         shed += (turnShed - shed) * (1f - (float) Math.exp(-12f * dt));
         for (int i = 0; i < count; i++) age[(head - i + SAMPLES) % SAMPLES] += dt;
         while (count > 0 && age[(head - count + 1 + SAMPLES) % SAMPLES] > LIFE) count--;
         head = (head + 1) % SAMPLES;
         count = Math.min(SAMPLES, count + 1);
         age[head] = 0f;
-        strength[head] = vapour(speed, shed);
+        float v = vapour(speed, shed);
+        strength[0][head] = railLine(speed, -edgeShare, v);   // tips[0] is the left rail
+        strength[1][head] = railLine(speed, edgeShare, v);
         burst = Math.max(0f, burst - dt / BURST);
         carveK = Math.max(bleed(speed, shed), 0.8f * burst);
         for (int k = 0; k < 2; k++) {
@@ -107,7 +122,7 @@ public final class Trails implements Disposable {
                 b.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]);
                 // The trail runs back along the path the camera follows: it fades out before it
                 // reaches the camera, so it shows where the path bends away, as on a carve.
-                float a0 = alpha(s0) * nearFade(cam, a), a1 = alpha(s1) * nearFade(cam, b);
+                float a0 = alpha(k, s0) * nearFade(cam, a), a1 = alpha(k, s1) * nearFade(cam, b);
                 if (a0 <= 0.003f && a1 <= 0.003f) continue;
                 strip(cam, a, b, width(s0), width(s1), a0, a1, trailColor[0], trailColor[1], trailColor[2]);
             }
@@ -124,9 +139,9 @@ public final class Trails implements Disposable {
         return MathUtils.clamp((p.dst(cam.position) - 5f) / 6f, 0f, 1f);
     }
 
-    private float alpha(int s) {
+    private float alpha(int k, int s) {
         float t = 1f - age[s] / LIFE;
-        return 0.5f * strength[s] * t * t;
+        return 0.5f * strength[k][s] * t * t;
     }
 
     private float width(int s) {

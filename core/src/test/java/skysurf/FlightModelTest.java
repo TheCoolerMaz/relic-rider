@@ -125,8 +125,17 @@ public class FlightModelTest {
                 t.tailPush / t.tailSpinDamping, (float) Math.toDegrees(m.tailSpin), 1f);
     }
 
-    /** Level flight at a held speed (thrust and drag off, gravity off) with D held for `seconds`. */
+    /**
+     * Level flight at a held speed (thrust and drag off, gravity off) with D held for `seconds`, the
+     * carve off: the skid alone, which is what a washed-out carve hands its share to.
+     */
     void holdDAt(float speed, float seconds) {
+        t.carveRate = 0;
+        holdCarveAt(speed, seconds);
+    }
+
+    /** As holdDAt with the carve on (the default A/D). */
+    void holdCarveAt(float speed, float seconds) {
         t.gravity = 0; t.dragH = 0; t.dragV = 0; t.thrustAccel = 0; t.bankingStrength = 0;
         t.turnDrag = 0;   // these measure slip at a held speed
         m.vel.set(0, 0, -speed);
@@ -199,6 +208,111 @@ public class FlightModelTest {
         assertEquals("pivot point stays put", 0f, pivotAfter.dst(pivotBefore), 1e-3f);
         assertTrue("tail swings left (nose right), dx=" + (tailAfter.x - tailBefore.x), tailAfter.x - tailBefore.x < -0.5f);
         assertTrue("nose turns right", headingDeg() > 10f);
+    }
+
+    // --- A/D carve (2026-12-07, predicted to the designer before building) ----------
+
+    /** Path heading's turn rate, deg/s, + = right, over one more step. */
+    float carveRate() { return pathTurnRate(); }
+
+    @Test public void dTipsTheBoardOntoItsRightRailIn0point3s() {
+        holdCarveAt(320, 0.1f);
+        assertEquals("a third of the way at 0.1 s", 15f, m.rollDeg, 1f);
+        run(0.2f);
+        assertEquals("full 45 deg edge at 0.3 s", 45f, m.rollDeg, 0.5f);
+        assertTrue("right rail down", m.right.y < -0.5f);
+        in.tail = 0;
+        run(0.3f);
+        assertEquals("flat again 0.3 s after release", 0f, m.rollDeg, 0.5f);
+        assertEquals(0f, m.edge, 1e-6f);
+    }
+
+    @Test public void at320TheCarveTurnsAbout45WithNoSlip() {
+        holdCarveAt(320, 1);
+        assertEquals("predicted ~45 deg/s", 45f, carveRate(), 3f);
+        assertTrue("the rail grips: slip under 2 deg, got " + m.slipDeg, m.slipDeg < 2f);
+        assertEquals("clean, nothing washes out", 0f, m.washout, 1e-6f);
+    }
+
+    @Test public void slowerCarvesTighter() {
+        holdCarveAt(100, 1);
+        assertEquals("predicted ~70 deg/s at 100 m/s", 70f, carveRate(), 3f);
+        assertTrue(m.slipDeg < 2f);
+        m.reset(t);
+        holdCarveAt(200, 1);
+        float r200 = carveRate();
+        assertTrue("200 m/s sits between, got " + r200, r200 > 47f && r200 < 68f);
+    }
+
+    @Test public void theTurnBuildsAsTheEdgeGoesInAndUnwindsAsItComesOut() {
+        holdCarveAt(320, 0.1f);
+        float early = carveRate();
+        assertTrue("0.1 s in, well under half the full rate, got " + early, early < 22f);
+        run(0.3f);
+        float full = carveRate();
+        assertEquals(45f, full, 3f);
+        in.tail = 0;
+        run(0.15f);
+        float mid = carveRate();
+        assertTrue("half-way out, half the rate, got " + mid, mid > 15f && mid < 30f);
+        run(0.2f);
+        assertEquals("straight once flat", 0f, carveRate(), 1f);
+        assertTrue(m.slipDeg < 1f);
+    }
+
+    @Test public void aCarveHoldsItsHeightAtCruise() {
+        liveCruise();
+        float y0 = m.pos.y;
+        in.tail = 1;
+        run(2);
+        assertEquals("no nose drop from the lean (banking ignores the edge)", y0, m.pos.y, 2f);
+        assertEquals(0f, m.pitchDeg, 1f);
+    }
+
+    @Test public void aNinetyDegreeCarveAtCruiseKeepsMostOfItsSpeed() {
+        liveCruise();
+        in.tail = 1;
+        float h0 = pathHeading();
+        while (pathHeading() - h0 < 90f) run(DT);
+        assertTrue("predicted ~94% of 320 (~300), got " + m.speed, m.speed > 290f && m.speed < 310f);
+        float carved = m.speed;
+        setUp();
+        t.carveRate = 0;                          // the same turn as a skid bleeds more
+        liveCruise();
+        in.tail = 1;
+        h0 = pathHeading();
+        while (pathHeading() - h0 < 90f) run(DT);
+        assertTrue("the skid ends slower (~278 vs ~297): " + m.speed + " vs carve " + carved, m.speed < carved - 15f);
+    }
+
+    float pathHeading() { return (float) Math.toDegrees(Math.atan2(m.vel.x, -m.vel.z)); }
+
+    @Test public void aSlowBoardWashesOutIntoTheSkid() {
+        holdCarveAt(50, 1.5f);
+        assertTrue("at 50 m/s the rail can't hold it, washout " + m.washout, m.washout > 0.4f);
+        assertTrue("so the tail slides out, slip " + m.slipDeg, m.slipDeg > 15f);
+        m.reset(t);
+        holdCarveAt(90, 1.5f);
+        assertEquals("from ~85 m/s up it holds", 0f, m.washout, 1e-6f);
+    }
+
+    @Test public void theEdgeRidesOnTopOfTheMouseRoll() {
+        noForces();                               // no airflow and no skid: nothing turns to tilt the roll readout
+        t.tailPush = 0;
+        in.tail = 1;
+        in.mouseDx = 30f / t.mouseRollSens;      // the player's own 30 deg roll
+        run(1);
+        assertEquals(75f, m.rollDeg, 1f);
+        in.tail = 0;
+        run(0.5f);
+        assertEquals("letting go gives back the mouse's roll, not flat", 30f, m.rollDeg, 1f);
+    }
+
+    @Test public void zeroCarveRateIsTheSkidAlone() {
+        t.carveRate = 0;
+        holdCarveAt(200, 1);
+        assertEquals(1f, m.washout, 1e-6f);
+        assertTrue("the skid's ~4 deg slip, got " + m.slipDeg, m.slipDeg > 2f);
     }
 
     @Test public void rudderWorksInTheBoardsOwnFrame() {
@@ -497,12 +611,18 @@ public class FlightModelTest {
 
     /**
      * turnShed feeds the vapour trails (Trails.vapour). Measured 2026-12-07 at the 320 m/s cruise:
-     * straight 0, held D ~24 m/s^2, 45 deg bank ~68.
+     * straight 0, held D carve ~19 m/s^2 (45 deg/s charged carveDrag 0.3), the skid alone ~24, 45 deg bank ~68.
      */
     @Test public void turnShedReadsTheSpeedTurnsCost() {
         liveCruise();
         run(1);
         assertEquals(0f, m.turnShed, 0.01f);
+        in.tail = 1;
+        run(0.75f);
+        assertEquals(19f, m.turnShed, 3f);
+        setUp();
+        t.carveRate = 0;
+        liveCruise();
         in.tail = 1;
         run(0.75f);
         assertEquals(24f, m.turnShed, 5f);
@@ -534,6 +654,7 @@ public class FlightModelTest {
     }
 
     @Test public void aHeldSlideAtFullThrustSettlesSlower() {
+        t.carveRate = 0;   // the skid alone
         in.thrust = true;
         in.tail = 1;
         run(15);

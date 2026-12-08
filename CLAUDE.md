@@ -17,7 +17,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   find them uncommitted, commit them on their own ("Tuning: <keys and values> (designer)") and push,
   before or alongside your own work. Don't leave them out of commits or revert them. The code
   defaults in `Tunables.java` stay as they are unless the designer asks to change them.
-- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = push the tail left, nose right.
+- Local axes: nose -Z, deck normal +Y, right rail +X. `BoardInput.tail` +1 = D = carve right (right rail down,
+  nose right). A/D is a carve (`FlightModel.carve`, round 20): `edge` is a roll on top of the mouse roll, so
+  anything that reads the player's roll (banking, mouse yaw, slip decay) uses the un-edged frame; the tail push
+  is only the carve's washout (all of A/D with `carveRate` 0).
 - The flight model ports Do a Barrel Roll (vanilla elytra glide + the mod's thrust, banking,
   righting). Its source is cloned, gitignored, in `reference/do-a-barrel-roll`
   (`git clone --depth 1 https://codeberg.org/enjarai/do-a-barrel-roll.git reference/do-a-barrel-roll`);

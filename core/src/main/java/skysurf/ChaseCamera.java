@@ -21,11 +21,22 @@ public final class ChaseCamera {
 
     public void snap() { snapped = false; }
 
-    /** Call once per render frame, after the sim, with the interpolated board pose. */
-    public void update(Vector3 boardPos, Quaternion boardRot, Vector3 vel, float speed, Vector3 localUp,
+    /** Rolls the board's `up` back about its nose `fwd` by the share of the carve's `edge` the view doesn't follow. */
+    static Vector3 unEdge(Vector3 up, Vector3 fwd, float edge, float follow) {
+        if (edge != 0f && follow != 1f) up.rotateRad(fwd, -edge * (1f - follow));
+        return up;
+    }
+
+    /**
+     * Call once per render frame, after the sim, with the interpolated board pose. `edge` radians:
+     * the carve's lean (FlightModel.edge), of which the view rolls only camEdgeFollow, so the board
+     * is seen tipping onto its rail against the horizon.
+     */
+    public void update(Vector3 boardPos, Quaternion boardRot, float edge, Vector3 vel, float speed, Vector3 localUp,
                        Planet planet, Tunables t, float dt) {
         fwd.set(0, 0, -1).mul(boardRot);
         up.set(0, 1, 0).mul(boardRot);
+        unEdge(up, fwd, edge, t.camEdgeFollow);
         // Lean the view toward the direction of travel, so a sliding board shows its tail out.
         if (speed > 5f && t.camTravelBlend > 0) {
             float b = t.camTravelBlend;

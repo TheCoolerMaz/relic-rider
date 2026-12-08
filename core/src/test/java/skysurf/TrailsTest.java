@@ -23,6 +23,13 @@ public class TrailsTest {
         assertEquals(1f, Trails.vapour(320f, 122f), 1e-6f);
     }
 
+    @Test public void theCarvingRailDrawsItsLine() {
+        float base = Trails.vapour(320f, 19f);
+        assertEquals("full edge at cruise", Trails.RAIL_LINE, Trails.railLine(320f, 1f, base), 1e-6f);
+        assertEquals("the other rail keeps the turn's vapour", base, Trails.railLine(320f, -1f, base), 1e-6f);
+        assertEquals("no line from a slow board", 0f, Trails.railLine(30f, 1f, 0f), 1e-6f);
+    }
+
     @Test public void noAirflowNoStreaks() {
         assertEquals(0f, Trails.bleed(40f, 122f), 1e-6f);
         assertTrue(Trails.bleed(100f, 122f) < Trails.bleed(200f, 122f));

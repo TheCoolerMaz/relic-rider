@@ -15,7 +15,7 @@ for two minutes over an empty world with no goal?
 | W (hold) | Thrust along the nose | forward |
 | Mouse X | Roll the board about its nose-to-tail line (rail up, rail down) | roll |
 | Mouse Y | Tip the nose up or down | pitch |
-| A / D | Push the tail out against the airflow: it holds a slip angle (less when faster) and the slip turns the path | yaw (torque) |
+| A / D | Carve: tip the board onto its rail; the gripping rail turns nose and path together (a slow board washes out into a tail skid) | edge + yaw |
 | R | Reset to spawn, F5 reload tunables | |
 
 Lift acts along the board's deck normal, so rolling tilts the lift and bends the flight path
@@ -53,7 +53,15 @@ per-second metres (see `Tunables.java`).
   swings the nose toward the mouse (`mouseYawSens` 0.2 deg/px, same smoothing as roll): a flat
   turn about world up scaled by up.y, so it follows the screen upright or inverted and fades
   out at knife edge instead of pulling the nose up or down.
-- **A/D tail push against the airflow (since round 13; round 12 had no airflow and spun out):**
+- **A/D carve (since round 20):** A/D tips the board onto its rail (`edgeMax` 45 deg at `edgeRate`
+  150 deg/s, on top of the mouse roll, gone on release) and the rail turns nose and path together
+  about the un-edged deck normal: no slip, no nose drop (banking ignores the edge). Rate
+  `carveRate` 70 deg/s at 100 m/s x (100/speed)^`carveWiden` 0.38. Limited by the rail's grip,
+  `carveGrip` 150 m/s^2 x (speed/100)^2: below ~85 m/s the carve washes out and the share it can't
+  hold goes to the tail push below (the skid). Turn drag charges a clean carve `carveDrag` 0.3 of
+  its turn. The view rolls with half the lean (`camEdgeFollow` 0.5) and the carving rail draws a
+  vapour line. `carveRate` 0 gives the round-13 skid alone.
+- **A/D tail push against the airflow (round 13 to 19; the carve's washout since round 20):**
   the push (`tailPush` 300 deg/s^2) is balanced by the airflow turning the nose back into line
   with the travel (`airAlign` 15 at 100 m/s, x (speed/100)^2, per sin(slip)), so the tail holds a
   slip angle instead of spinning; the slipped board's sideways slip decays into a turn of the
@@ -251,7 +259,17 @@ out. Added `bankRollFade` 90: a 1 s roll now loses 15 m and ends 4 deg nose down
 3 m (was 76); a held 45 deg bank still turns 76 deg in 2 s (79 before). Tests:
 `aBarrelRollKeepsItsHeight`, `aHeldBankStillTurnsAsBefore`.
 
-**Round 20:** TODO
+**Round 20 (2026-12-07, the designer):** A/D should feel like carving (snowboarding, surfing),
+not steering. Measured at the 320 m/s cruise, the tail push was a flat rudder: no lean, 3-4 deg
+slip, a constant 33 deg/s from the first frame, straight in 0.17 s, 320 -> 272 m/s in 2 s. Chose
+"lean plus rail grip" over a lean drawn on top or a ramp alone. Predicted vs measured, holding D:
+45 deg lean in 0.3 s (exact); 320 m/s ~45 deg/s with slip under 2 (45-47, 0); 100 m/s ~70 (70);
+a 90 deg carve at cruise keeps ~94% (93%: 298 vs the skid's 262 with tailPush 500); height held
+(0 m in 2 s); turn unwinds over 0.3 s after release; washes out from ~85 m/s down (50 m/s: 53%
+washout, ~30 deg slip). Fixed on the way: slip decayed in the board's tilted frame bent a flat
+skid upward (+67 m in 4 s); it now decays in the un-edged frame.
+
+**Round 21:** TODO
 
 ## Decision
 
