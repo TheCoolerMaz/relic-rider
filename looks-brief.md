@@ -3,7 +3,21 @@
 Three specs for further `Theme`s next to Day and Ember. Each says "ancient technology" through the
 scenery the game already has, recoloured and lit: no new geometry, and every pillar and ring is
 still drawn exactly at its hitbox. Gate state colours (next green, start yellow, ahead white, done
-grey) stay as they are in every look: they are gameplay. Status: spec only, nothing built.
+grey) stay as they are in every look: they are gameplay.
+
+Status 2026-12-07: all three built (`Theme.RELIC`, `BRONZE`, `ECLIPSE`). Changed from the spec after
+captures:
+- **Relic.** Bands every 20 m, 1.4 m thick, runes 0.35, and traces sparser. At 9 m with runes 0.5,
+  the pillars read as office towers at night.
+- **Bronze.** Bands every 14 m, 1.2 m thick, darker stones, verdigris (0.18, 0.55, 0.45) streaking
+  6 m. Sun strength 0.95 and rock highlight 0.3: on a box's flat face the highlight lights the
+  whole face at once, and at 1.2 the faces blew out.
+- **Eclipse.** Seams every 18 m, 0.6 m thick. Water glint 0.25 instead of 1.5: an eclipsed sun
+  shouldn't glint.
+- **All three.** Beyond ~220-600 m, the bands blend to their average glow, or the thin lines break
+  into dots that read as lit windows.
+- **Left out.** Rivets on Bronze's bands: they're under a pixel at flying distance and would
+  shimmer.
 
 The story they share: the pillars are the pylons of a machine older than anyone remembers, the
 rings are its relays, and the board rides the field it still gives off.

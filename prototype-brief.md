@@ -95,7 +95,8 @@ No menus, no score, no tricks system, no waves/terrain, no animation, no audio b
 (Since kept: the visual polish pass of 2026-12-07 replaced the greybox with a shaped board and
 rider, meadows, lakes and stone spires (colour only: the ground is still flat and every pillar is
 drawn at its hitbox), a sky, clouds, particles, trails and a proper HUD; see CLAUDE.md. A second,
-darker visual type, Ember, is on the menu's Look row; Day stays the default.)
+darker visual type, Ember, is on the menu's Look row, with Relic, Bronze and Eclipse for the jam
+theme "ancient technology"; Day stays the default.)
 
 ## Numbers under test
 

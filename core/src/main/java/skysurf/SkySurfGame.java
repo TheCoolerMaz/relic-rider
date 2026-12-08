@@ -397,7 +397,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         targetInsts.clear();
         barrelInsts.clear();
         particles.clear();
-        clouds = new Clouds(23L, planet);
+        clouds = new Clouds(23L, planet, theme.cloudDensity);
         if (dogfight != null) for (Dogfight.Target g : dogfight.targets) {
             ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
             targetInsts.add(inst);
@@ -421,6 +421,27 @@ public final class SkySurfGame extends ApplicationAdapter {
         Gdx.app.log("SkySurf", (planet.isGlobe() ? "globe r=" + (int) builtRadius : "flat") + ": "
                 + world.pillars.size + " pillars, " + world.rings.size + " rings");
     }
+
+    /** The bases of the pillars nearest `at`, for the circuit traces' glow (unused slots far away). */
+    private void nearestPylons(Vector3 at) {
+        float[] out = WorldShader.pylons, best = pylonDist;
+        java.util.Arrays.fill(best, Float.MAX_VALUE);
+        java.util.Arrays.fill(out, 1e6f);
+        for (SkyWorld.Pillar p : world.pillars) {
+            float d = p.base.dst2(at);
+            if (d >= best[best.length - 1]) continue;
+            int i = best.length - 1;
+            while (i > 0 && best[i - 1] > d) {
+                best[i] = best[i - 1];
+                out[i * 3] = out[i * 3 - 3]; out[i * 3 + 1] = out[i * 3 - 2]; out[i * 3 + 2] = out[i * 3 - 1];
+                i--;
+            }
+            best[i] = d;
+            out[i * 3] = p.base.x; out[i * 3 + 1] = p.base.y; out[i * 3 + 2] = p.base.z;
+        }
+    }
+
+    private final float[] pylonDist = new float[WorldShader.PYLONS];
 
     /** Board materials 0 deck, 1 accent (nose, stripe, fin, helmet), 2 suit, 3 skin, in the theme's colours. */
     private void paintBoard(Array<Material> ms) {
@@ -469,6 +490,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             paintBoard(boardInst.materials);
         }
         enemyInsts.clear();   // pursuers copy the board's colours when next drawn
+        if (clouds != null && clouds.density != t.cloudDensity) clouds = new Clouds(23L, board.planet, t.cloudDensity);
         tintScenery();
     }
 
@@ -854,6 +876,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         ScreenUtils.clear(theme.horizon[0], theme.horizon[1], theme.horizon[2], 1f, true);
         planet.upAt(chase.cam.position, WorldShader.viewUp);
         Look.sunDir(theme.sunAtPole, WorldShader.viewUp, WorldShader.sunDir);
+        WorldShader.time = viewTime % 60f;   // wrapped: every pulse period divides 60 s
+        if (theme.circuitBase + theme.circuitNear > 0f) nearestPylons(drawPos);
         sky.render(chase.cam);
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);

@@ -25,7 +25,13 @@ public final class Clouds {
 
     public final Array<Cluster> clusters = new Array<>();
 
-    public Clouds(long seed, Planet planet) {
+    /** Clusters as a multiple of the base count (a theme's cloudDensity). */
+    public final float density;
+
+    public Clouds(long seed, Planet planet) { this(seed, planet, 1f); }
+
+    public Clouds(long seed, Planet planet, float density) {
+        this.density = density;
         RandomXS128 rng = new RandomXS128(seed);
         Vector3 dir = new Vector3(), up = new Vector3(), ax = new Vector3(), az = new Vector3(), p = new Vector3();
         int count;
@@ -33,6 +39,7 @@ public final class Clouds {
             float area = 4f * (float) Math.PI * planet.radius * planet.radius;
             count = Math.min(1200, Math.round(area / 1e6f * 2.2f));
         } else count = 110;
+        count = Math.round(count * density);
         for (int c = 0; c < count; c++) {
             float alt = MIN_ALT + 40f + rng.nextFloat() * (MAX_ALT - MIN_ALT - 80f);
             if (planet.isGlobe()) {

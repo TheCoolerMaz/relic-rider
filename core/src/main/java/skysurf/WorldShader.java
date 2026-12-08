@@ -27,6 +27,12 @@ public final class WorldShader {
     /** Planet centre and radius (radius 0: flat world, up is +Y everywhere). */
     public static final Vector3 planetCentre = new Vector3();
     public static float planetRadius, fogDensity = 1e-6f;
+    /** View time in seconds, wrapped by the game (glyph pulse, trace shimmer). */
+    public static float time;
+    /** Bases of the pillars nearest the camera (x, y, z each), for the circuit traces' glow. */
+    static final int PYLONS = 8;
+    public static final float[] pylons = new float[PYLONS * 3];
+    static { java.util.Arrays.fill(pylons, 1e6f); }
 
     /** Fog reaching ~97% at `end` metres (1 - e^-3.5). */
     public static void setFogEnd(float end) { fogDensity = 3.5f / (end * end); }
@@ -110,12 +116,27 @@ public final class WorldShader {
             + constant("ROCK_GLOW", t.rockGlow) + constant("AMBIENT_DOWN", t.ambientDown) + constant("AMBIENT_UP", t.ambientUp)
             + constant("SUN_STRENGTH", t.sunStrength) + constant("RIM", t.rim) + constant("RIM_AMOUNT", t.rimAmount)
             + constant("RIM_SUN", t.rimSun)
+            + constant("CRACK_COLOR", t.crackColor) + constant("CRACK_GLOW", t.crackGlow)
+            + constant("BAND_GLOW", t.bandGlow) + constant("BAND_SPACING", Math.max(t.bandSpacing, 1f))
+            + constant("BAND_WIDTH", t.bandWidth) + constant("BAND_ALBEDO", t.bandAlbedo) + constant("SEAM", t.seam)
+            + constant("RUNES", t.runes) + constant("PULSE", t.pulse) + constant("PATINA", t.patina)
+            + constant("CIRCUIT", t.circuit) + constant("CIRCUIT_BASE", t.circuitBase) + constant("CIRCUIT_NEAR", t.circuitNear)
+            + constant("BAND_AVG", bandCoverage(t)) + constant("GLINT", t.glint)
+            + constant("SPEC_ROCK", t.specRock) + constant("SPEC_PLAIN", t.specPlain) + constant("SPEC_POW", t.specPow)
             + (t.lava ? "#define themeLava\n" : "")
+            + (t.cracks > 0f ? "#define themeCracks\n" : "")
+            + (t.bandSpacing > 0f ? "#define themeBands\n" : "")
+            + (t.circuitBase + t.circuitNear > 0f ? "#define themeCircuits\n" : "")
+            + (t.specRock + t.specPlain > 0f ? "#define themeSpec\n" : "")
             + "varying vec3 v_pos;\n"
             + "varying vec3 v_normal;\n"
             + "uniform vec4 u_cameraPosition;\n"
             + "uniform vec4 u_planet;\n"
             + "uniform float u_fogDensity;\n"
+            + "uniform float u_time;\n"
+            + "#ifdef themeCircuits\n"
+            + "uniform vec3 u_pylons[" + PYLONS + "];\n"
+            + "#endif\n"
             + "#ifdef diffuseColorFlag\n"
             + "uniform vec4 u_diffuseColor;\n"
             + "#endif\n"
@@ -161,6 +182,7 @@ public final class WorldShader {
             + "    vec3 albedo = base.rgb;\n"
             + "    vec3 glow = vec3(0.0);\n"
             + "    float water = 0.0;\n"
+            + "    float vein = 0.0;\n"
             + "#ifdef kindGround\n"
             + "    N = up;\n"
             + "    float n = fbm(v_pos * 0.0028);\n"
@@ -175,6 +197,14 @@ public final class WorldShader {
             + "    float detail = texture2D(u_diffuseTexture, v_uv).r * texture2D(u_diffuseTexture, v_uv * 0.173).r;\n"
             + "    albedo *= mix(1.3 * detail, 1.0, water);\n"
             + "#endif\n"
+            + "#ifdef themeCracks\n"
+            // Thin cracks through the ground near the pools, fading out with distance (no
+            // derivatives in GLSL ES 1.00 to filter them, so far ones would shimmer): a vein of
+            // CRACK_COLOR in the ground, or glowing over the light (CRACK_GLOW 1).
+            + "    vein = 1.0 - smoothstep(0.0, 0.018, abs(noise3(v_pos * 0.021 + 7.0) - 0.5));\n"
+            + "    vein *= smoothstep(0.36, 0.30, lakes) * smoothstep(0.35, 0.6, noise3(v_pos * 0.008 + 13.0)) * (1.0 - smoothstep(180.0, 650.0, dist)) * CRACKS * (1.0 - water);\n"
+            + "    albedo = mix(albedo, CRACK_COLOR, vein * (1.0 - CRACK_GLOW));\n"
+            + "#endif\n"
             + "#endif\n"
             + "#ifdef kindRock\n"
             + "    float hg = u_planet.w > 0.0 ? length(v_pos - u_planet.xyz) - u_planet.w : v_pos.y;\n"
@@ -183,35 +213,83 @@ public final class WorldShader {
             + "    albedo *= (0.7 + 0.45 * band) * (0.94 + 0.12 * fine) * mix(0.68, 1.0, smoothstep(0.0, 35.0, hg));\n"
             + "    albedo = mix(albedo, MOSS * (0.85 + 0.3 * band), smoothstep(0.7, 0.9, dot(N, up)));\n"
             + "    glow += ROCK_GLOW * (1.0 - smoothstep(0.0, 7.0, hg)) * (0.6 + 0.8 * fine);\n"
+            + "#ifdef themeBands\n"
+            // Bands every BAND_SPACING m of height on the sides: glowing edge lines with blocky
+            // runes between them (a cell hash along the face and up it), a plate tone inside,
+            // darkened seams, and patina streaking down from each band (noise squashed along up).
+            + "    float side = step(0.5, 1.0 - abs(dot(N, up)));\n"
+            + "    vec3 tg = cross(N, up);\n"
+            + "    float along = dot(v_pos, tg / max(length(tg), 0.001));\n"
+            + "    float dB = abs(fract(hg / BAND_SPACING + 0.5) - 0.5) * BAND_SPACING;\n"
+            + "    float hw = BAND_WIDTH * 0.5;\n"
+            + "    float inBand = (1.0 - smoothstep(hw - 0.04, hw, dB)) * side;\n"
+            + "    float edgeLine = smoothstep(hw - 0.14, hw - 0.05, dB) * inBand;\n"
+            + "    float cu = along * 1.6;\n"
+            + "    float rune = step(1.0 - RUNES, hash3(vec3(floor(cu), floor((hg + hw) / max(hw * 0.67, 0.01)), 3.0)))\n"
+            + "        * step(0.18, fract(cu)) * step(fract(cu), 0.82) * (1.0 - smoothstep(hw - 0.22, hw - 0.14, dB)) * inBand;\n"
+            + "    float beat = PULSE > 0.0 ? 0.75 + 0.25 * sin(u_time * 6.2831853 / max(PULSE, 0.001) - hg * 0.08) : 1.0;\n"
+            + "    albedo *= mix(1.0, BAND_ALBEDO, inBand) * (1.0 - SEAM * edgeLine);\n"
+            + "    float under = max(BAND_SPACING * (1.0 - fract(hg / BAND_SPACING)) - hw, 0.0);\n"
+            + "    vec3 sp = v_pos * 0.9;\n"
+            + "    sp -= up * dot(sp, up) * 0.96;\n"
+            + "    float streak = smoothstep(0.4, 0.7, noise3(sp));\n"
+            + "    albedo = mix(albedo, MOSS, PATINA * streak * exp(-under / 6.0) * side * (1.0 - inBand));\n"
+            // Far away the thin lines would break into sparkling dots: blend to their average glow.
+            + "    glow += BAND_GLOW * beat * mix(edgeLine + rune, BAND_AVG * side, smoothstep(220.0, 600.0, dist));\n"
+            + "#endif\n"
             + "#endif\n"
             + "    float sun = max(dot(N, u_sunDir), 0.0);\n"
             + "    vec3 ambient = mix(AMBIENT_DOWN, AMBIENT_UP, dot(N, up) * 0.5 + 0.5);\n"
             + "    vec3 c = albedo * (SUNCOL * SUN_STRENGTH * sun + ambient) + glow;\n"
             + "#ifdef kindGround\n"
+            + "    c = mix(c, CRACK_COLOR, vein * CRACK_GLOW);\n"
+            + "#ifdef themeCircuits\n"
+            // Circuit traces: a Manhattan grid of 14 m cells on the plane facing local up (the
+            // dominant axis, so the lines stay straight on the globe), each cell edge a trace or
+            // not, nodes at some corners, glowing brighter near the nearest pillars' bases.
+            + "    vec3 au = abs(up);\n"
+            + "    vec2 q = (au.y >= au.x && au.y >= au.z ? v_pos.xz : (au.x >= au.z ? v_pos.yz : v_pos.xy)) / 14.0;\n"
+            + "    vec2 cell = floor(q);\n"
+            + "    vec2 f = fract(q);\n"
+            + "    float tr = max(step(0.6, hash3(vec3(cell, 5.0))) * (1.0 - smoothstep(0.02, 0.035, f.y)),\n"
+            + "                   step(0.6, hash3(vec3(cell, 9.0))) * (1.0 - smoothstep(0.02, 0.035, f.x)));\n"
+            + "    tr = max(tr, step(0.6, hash3(vec3(cell, 13.0))) * (1.0 - step(0.06, max(f.x, f.y))));\n"
+            + "    float pyl = 0.0;\n"
+            + "    for (int i = 0; i < " + PYLONS + "; i++) {\n"
+            + "        vec3 dp = v_pos - u_pylons[i];\n"
+            + "        pyl = max(pyl, exp(-dot(dp, dp) / 900.0));\n"
+            + "    }\n"
+            + "    float shimmer = 0.8 + 0.2 * sin(u_time * 2.0 + (cell.x + cell.y) * 1.7);\n"
+            + "    c += CIRCUIT * tr * (CIRCUIT_BASE + CIRCUIT_NEAR * pyl) * shimmer * (1.0 - smoothstep(120.0, 450.0, dist)) * (1.0 - water);\n"
+            + "#endif\n"
             // Water: the sky reflected (more at grazing angles), a sun glint, a little depth colour.
             + "#ifdef themeLava\n"
-            // Lava: a glowing crust broken by brighter flow lines, hottest away from the shore;
-            // thin glowing cracks run through the ash near it, fading out with distance (no
-            // derivatives in GLSL ES 1.00 to filter them, so far ones would shimmer).
+            // Lava: a glowing crust broken by brighter flow lines, hottest away from the shore.
             + "    float flow = noise3(v_pos * 0.05 + vec3(0.0, 3.0, 0.0));\n"
             + "    float heat = smoothstep(0.279, 0.262, lakes);\n"
             + "    vec3 lc = WATER_DEEP * (0.25 + 0.75 * heat) * (0.55 + 0.9 * flow) + vec3(0.25, 0.12, 0.0) * smoothstep(0.65, 0.85, flow) * heat;\n"
             + "    float crust = smoothstep(0.5, 0.68, noise3(v_pos * 0.035 + 29.0));\n"
             + "    lc = mix(lc, vec3(0.06, 0.035, 0.03), crust * 0.85);\n"
-            + "    float vein = 1.0 - smoothstep(0.0, 0.018, abs(noise3(v_pos * 0.021 + 7.0) - 0.5));\n"
-            + "    vein *= smoothstep(0.36, 0.30, lakes) * smoothstep(0.35, 0.6, noise3(v_pos * 0.008 + 13.0)) * (1.0 - smoothstep(180.0, 650.0, dist)) * CRACKS;\n"
-            + "    c = mix(c, WATER_DEEP * 0.8, vein * (1.0 - water));\n"
             + "    c = mix(c, lc, water);\n"
             + "#else\n"
             + "    vec3 R = reflect(-V, up);\n"
             + "    float fres = 0.25 + 0.75 * pow(1.0 - max(dot(V, up), 0.0), 4.0);\n"
-            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + SUNCOL * pow(max(dot(R, u_sunDir), 0.0), 120.0) * 1.5;\n"
+            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + SUNCOL * pow(max(dot(R, u_sunDir), 0.0), 120.0) * GLINT;\n"
             + "    c = mix(c, wc, water);\n"
             + "#endif\n"
             + "#else\n"
             // Rim: a cool edge of sky light, and in a backlit theme the sun's colour round the silhouette.
             + "    float edge = pow(1.0 - max(dot(N, V), 0.0), 4.0);\n"
             + "    c += RIM * edge * RIM_AMOUNT + SUNCOL * edge * RIM_SUN * pow(max(dot(-V, u_sunDir), 0.0), 2.0);\n"
+            + "#ifdef themeSpec\n"
+            // A sharp sun highlight for metal and glass.
+            + "    float spec = pow(max(dot(N, normalize(V + u_sunDir)), 0.0), SPEC_POW) * step(0.0, dot(N, u_sunDir));\n"
+            + "#ifdef kindRock\n"
+            + "    c += SUNCOL * SUN_STRENGTH * spec * SPEC_ROCK;\n"
+            + "#else\n"
+            + "    c += SUNCOL * SUN_STRENGTH * spec * SPEC_PLAIN;\n"
+            + "#endif\n"
+            + "#endif\n"
             + "#endif\n"
             + "#ifdef emissiveColorFlag\n"
             + "    c += u_emissiveColor.rgb;\n"
@@ -226,6 +304,15 @@ public final class WorldShader {
             + "}\n";
     }
 
+    /**
+     * The share of a pillar side the band lines and runes light, for the far blend: two edge lines
+     * ~0.09 m each, and runes (64% of a cell wide) over the band's core, per band spacing.
+     */
+    static float bandCoverage(Theme t) {
+        if (t.bandSpacing <= 0f) return 0f;
+        return (0.18f + t.runes * 0.64f * Math.max(0f, t.bandWidth - 0.44f)) / t.bandSpacing;
+    }
+
     static final int PLAIN = 0, GROUND = 1, ROCK = 2;
     private static final String[] DEFINES = {"", "#define kindGround\n", "#define kindRock\n"};
 
@@ -236,7 +323,7 @@ public final class WorldShader {
 
     /** DefaultShader with this file's GLSL and the per-frame uniforms above. */
     static final class WorldVariant extends DefaultShader {
-        private final int kind, uSun, uUp, uPlanet, uFog;
+        private final int kind, uSun, uUp, uPlanet, uFog, uTime, uPylons;
 
         WorldVariant(Renderable r, Config c, int kind) {
             super(r, c, createPrefix(r, c) + DEFINES[kind]);
@@ -245,6 +332,8 @@ public final class WorldShader {
             uUp = register(new Uniform("u_viewUp"));
             uPlanet = register(new Uniform("u_planet"));
             uFog = register(new Uniform("u_fogDensity"));
+            uTime = register(new Uniform("u_time"));
+            uPylons = register(new Uniform("u_pylons"));
         }
 
         @Override public boolean canRender(Renderable r) { return kindOf(r) == kind && super.canRender(r); }
@@ -255,6 +344,8 @@ public final class WorldShader {
             set(uUp, viewUp);
             set(uPlanet, planetCentre.x, planetCentre.y, planetCentre.z, planetRadius);
             set(uFog, fogDensity);
+            set(uTime, time);
+            if (has(uPylons)) program.setUniform3fv(loc(uPylons), pylons, 0, pylons.length);
         }
     }
 

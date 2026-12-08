@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Capture every visual type (Theme.ALL) in the same scenes and tile them into one montage per look.
+# Usage: scripts/capture_looks.sh <out-dir> [look ...]   (default: every look)
+# Scenes: globe free flight with the designer's tunables (cruise), race start, flat free flight,
+# pursuers, menu. Out: <out-dir>/<look>_<scene>.png and <out-dir>/<look>.png (2x3 montage, 640x360 tiles).
+# Wind streaks are placed randomly per run; everything else is deterministic, so two captures of the
+# same look can be diffed (the check that Day stays unchanged).
+set -euo pipefail
+out=${1:?out dir}; shift || true
+mkdir -p "$out"
+looks=("$@"); [ ${#looks[@]} -gt 0 ] || looks=(day ember relic bronze eclipse)
+cd "$(dirname "$0")/.."
+run() { ./gradlew -q lwjgl3:run "$@" 2>&1 | grep -iE "exception|error|at skysurf" | head -12 || true; }
+for L in "${looks[@]}"; do
+    run -Plook="$L" -Pshot="$out/${L}_cruise.png" -PshotAt=4 -Pmoves="0-20:W;2-2.6:mx=12"
+    run -Plook="$L" -Pshot="$out/${L}_race.png" -PshotAt=1.2 -Prace=true -Pmoves="0-30:W"
+    run -Plook="$L" -Pplanet=0 -Pdogfight=false -Prace=false -Ppursuit=false -Pshot="$out/${L}_flat.png" -PshotAt=3 -Pmoves="0-20:W"
+    run -Plook="$L" -Ppursuit=true -Pshot="$out/${L}_pursuit.png" -PshotAt=6 -Pmoves="0-20:W;2-2.5:mx=-10"
+    run -Plook="$L" -Pshot="$out/${L}_menu.png" -PshotAt=1 -Pmenu=true
+    python3 - "$out" "$L" <<'EOF'
+import sys
+from PIL import Image
+out, look = sys.argv[1], sys.argv[2]
+scenes = ['cruise', 'race', 'flat', 'pursuit', 'menu']
+m = Image.new('RGB', (1280, 1080))
+for i, s in enumerate(scenes):
+    m.paste(Image.open(f'{out}/{look}_{s}.png').convert('RGB').resize((640, 360)), ((i % 2) * 640, (i // 2) * 360))
+m.save(f'{out}/{look}.png')
+EOF
+done

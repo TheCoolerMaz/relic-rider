@@ -86,7 +86,11 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
   player's own); `-Plook=ember` in captures. Day must stay unchanged: diff a Day capture against an
   earlier one after touching the shaders (wind streaks differ run to run, nothing else should).
-  Specced, not built: Relic, Bronze, Eclipse for the jam theme "ancient technology" (`looks-brief.md`).
+  Relic, Bronze and Eclipse (jam theme "ancient technology", specs and what changed in `looks-brief.md`)
+  add features a theme switches on by its numbers (0 = off, so Day and Ember are untouched): glyph
+  bands, circuit traces (`u_pylons`, the 8 pillars nearest the board), metal highlight, patina, stars,
+  eclipse corona, cloud density. `scripts/capture_looks.sh <dir> [look ...]` captures every look in
+  five scenes and tiles a montage per look.
 
 ## Skill routing
 
