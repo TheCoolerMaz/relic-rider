@@ -209,6 +209,17 @@ public class PursuerTest {
         assertFalse("pillar in the way", g.body.sees);
     }
 
+    /** A pursuer back on patrol that spots the player again alerts the rest without throwing. */
+    @Test public void regainingSightAlertsWithoutThrowing() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, -1200), new Vector3(0, 0, 1), 275f);
+        g.body.aware = false;
+        g.body.state = Pursuer.PATROL;
+        step(false);   // sees the player ahead in its cone: alert() runs inside the pursuer loop
+        assertTrue(g.body.aware);
+    }
+
     @Test public void itReadsThePlayerLate() {
         arena();
         board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
@@ -377,6 +388,51 @@ public class PursuerTest {
         assertEquals("same wave", 2, df.wave);
         assertEquals("fresh pursuers", 2, df.pursuersAlive());
         assertEquals(t.playerHp, df.hp, 1e-4f);
+    }
+
+    // ---- Ramming -------------------------------------------------------------------------------
+
+    /**
+     * A pursuer that flies into the player kills them, and goes down itself. Head-on at cruise the
+     * two close at ~595 m/s, 10 m a step, as wide as the contact (hunter 4 m round + board 1 m), so
+     * the check is swept: here they start 8 m apart and are past each other after one step.
+     */
+    @Test public void aPursuerFlyingIntoThePlayerKillsThem() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, -8), new Vector3(0, 0, 1), 275f);
+        step(false);
+        assertTrue("passed through each other", b.pos.z < g.body.body.pos.z);
+        assertTrue("player down", df.dead);
+        assertEquals(Dogfight.DOWN_RAM, df.downCause);
+        assertFalse("pursuer down too", g.alive);
+        assertEquals(1, df.pursuerCrashes);
+        assertEquals("not a kill", 0, df.pursuerKills);
+    }
+
+    /** The same pass 8 m to the side misses (the drawn hunter is 5 m half-wide at its waist). */
+    @Test public void aCloseMissIsNotARam() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(8, 300, -8), new Vector3(0, 0, 1), 275f);
+        step(false);
+        step(false);
+        assertFalse(df.dead);
+        assertTrue(g.alive);
+    }
+
+    /** The capsule reaches the drawn nose and tail tips (9 m ahead, 5 m behind its centre) and no further. */
+    @Test public void ramReachesTheDrawnBody() {
+        Vector3 c = new Vector3(), fwd = new Vector3(0, 0, -1);
+        Vector3 nose = new Vector3(0, 0, -Pursuer.NOSE - Dogfight.RAM_BOARD + 0.05f), past = new Vector3(0, 0, -Pursuer.NOSE - Dogfight.RAM_BOARD - 0.2f);
+        assertTrue("nose", Dogfight.rams(nose, nose, c, c, fwd));
+        assertFalse("past the nose", Dogfight.rams(past, past, c, c, fwd));
+        assertTrue("tail", Dogfight.rams(new Vector3(0, 0, 5.5f), new Vector3(0, 0, 5.5f), c, c, fwd));
+        assertFalse("beside, 6 m", Dogfight.rams(new Vector3(6, 0, 0), new Vector3(6, 0, 0), c, c, fwd));
+        // Swept: both move 10 m along x in the same step, side by side 3 m apart: no closing, a hit.
+        assertTrue("flying alongside, overlapping", Dogfight.rams(new Vector3(0, 3, 0), new Vector3(10, 3, 0), c, new Vector3(10, 0, 0), fwd));
+        // Crossing: the board sweeps through the hunter's path within one step.
+        assertTrue("crossing", Dogfight.rams(new Vector3(-6, 0, 0), new Vector3(6, 0, 0), c, c, fwd));
     }
 
     // ---- Avoid -----------------------------------------------------------------------------------

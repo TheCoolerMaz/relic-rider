@@ -1253,7 +1253,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             board.step(input, tunables, STEP);
             boolean crash = board.crashed, pillar = !crash && world.hitsPillarAlong(prevPos, board.pos, 0.6f);
             if (dogfight != null) {
-                if (crash || pillar) dogfight.die(board.pos);
+                if (crash || pillar) dogfight.die(board.pos, Dogfight.DOWN_CRASH);
                 else dogfight.step(board, input.fire, tunables, STEP);
             } else if (crash || pillar) startCrash(crash ? "Crashed into the ground" : "Hit a pillar", crash);
             else if (race != null) {
@@ -1528,8 +1528,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
                     feel.add(1f);
                     if (wind != null) wind.boom(1f);
-                    flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
-                            ? "Shot down - the level restarts" : "Shot down - the wave restarts");
+                    flash((dogfight.downCause == Dogfight.DOWN_RAM ? "Rammed by a pursuer"
+                            : dogfight.downCause == Dogfight.DOWN_CRASH ? "Crashed" : "Shot down")
+                            + (level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
+                            ? " - the level restarts" : " - the wave restarts"));
                     break;
                 case Dogfight.EV_STOP:
                     if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, lu), 1.5f), 2.5f);

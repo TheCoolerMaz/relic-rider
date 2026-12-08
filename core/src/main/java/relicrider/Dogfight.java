@@ -308,10 +308,18 @@ public final class Dogfight {
         return r;
     }
 
-    /** Shot down, or crashed: a pause, then the wave restarts. */
-    public void die(Vector3 where) {
+    /** Why the player went down last: DOWN_SHOT, DOWN_CRASH (ground or pillar) or DOWN_RAM (a pursuer). */
+    public static final int DOWN_SHOT = 0, DOWN_CRASH = 1, DOWN_RAM = 2;
+    public int downCause;
+
+    /** Shot down: a pause, then the wave restarts. */
+    public void die(Vector3 where) { die(where, DOWN_SHOT); }
+
+    /** Shot down, crashed or rammed: a pause, then the wave restarts. */
+    public void die(Vector3 where, int cause) {
         if (dead) return;
         dead = true;
+        downCause = cause;
         deadTimer = 2f;
         hp = 0;
         event(EV_PLAYER_DOWN, where, Vector3.Zero);
@@ -565,7 +573,7 @@ public final class Dogfight {
 
     // ---- Pursuers ------------------------------------------------------------------------------
 
-    private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), before = new Vector3();
+    private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), before = new Vector3(), ramFrom = new Vector3();
 
     /**
      * Where the pursuers believe the player is: position and velocity `delay` seconds ago,
@@ -580,6 +588,9 @@ public final class Dogfight {
 
     private void updatePursuers(FlightModel board, Tunables t, float dt) {
         percept(t.pursuerReaction, seenPos, seenVel);
+        // Where the board swept from this step; a jump of over 50 m is a teleport (a respawn or a
+        // test placing it), not flight, and sweeps nothing.
+        ramFrom.set(boardPrev.dst2(board.pos) > 50f * 50f ? board.pos : boardPrev);
         for (Target g : targets) {
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
@@ -595,6 +606,13 @@ public final class Dogfight {
                 event(EV_DOWN, g.pos, g.up);
                 continue;
             }
+            if (!dead && rams(ramFrom, board.pos, before, p.body.pos, p.body.fwd)) {   // flew into the player: both go down
+                g.alive = false;
+                pursuerCrashes++;
+                event(EV_DOWN, g.pos, g.up);
+                die(board.pos, DOWN_RAM);
+                continue;
+            }
             int ring = world.ringAlong(before, p.body.pos);   // rings boost pursuers by the player's rule
             if (ring >= 0) p.body.boostThrough(ring, t);
             if (p.aware && !wasAware) alert(g, t);
@@ -603,10 +621,58 @@ public final class Dogfight {
         }
     }
 
-    /** One pursuer noticed the player: every pursuer within pursuerSight does too. */
+    /**
+     * The player's board touches a pursuer: its drawn hunter (Meshes.hunter, nose NOSE ahead of its
+     * centre, tail 5 m behind) as a capsule BODY round, the board and rider RAM_BOARD round. Swept
+     * over the step in the pursuer's frame (closing head-on at ~600 m/s is 10 m a step, as wide as
+     * the contact), with the pursuer's axis as it is at the end of the step.
+     */
+    static boolean rams(Vector3 board0, Vector3 board1, Vector3 hunter0, Vector3 hunter1, Vector3 fwd) {
+        float r = Pursuer.BODY + RAM_BOARD;
+        return segmentDist2(
+                board0.x - hunter0.x, board0.y - hunter0.y, board0.z - hunter0.z,
+                board1.x - hunter1.x, board1.y - hunter1.y, board1.z - hunter1.z,
+                fwd.x * RAM_FRONT, fwd.y * RAM_FRONT, fwd.z * RAM_FRONT,
+                -fwd.x * RAM_BACK, -fwd.y * RAM_BACK, -fwd.z * RAM_BACK) <= r * r;
+    }
+
+    /** The board and rider, as a ball for ramming (2.4 m board, crouched rider). */
+    static final float RAM_BOARD = 1f;
+    /** The hunter's capsule axis: nose and tail ends pulled in by BODY so the caps reach the drawn tips. */
+    static final float RAM_FRONT = Pursuer.NOSE - Pursuer.BODY, RAM_BACK = 5f - Pursuer.BODY;
+
+    /** Squared distance between segments p0-p1 and q0-q1. */
+    static float segmentDist2(float p0x, float p0y, float p0z, float p1x, float p1y, float p1z,
+                              float q0x, float q0y, float q0z, float q1x, float q1y, float q1z) {
+        float ux = p1x - p0x, uy = p1y - p0y, uz = p1z - p0z;
+        float vx = q1x - q0x, vy = q1y - q0y, vz = q1z - q0z;
+        float wx = p0x - q0x, wy = p0y - q0y, wz = p0z - q0z;
+        float a = ux * ux + uy * uy + uz * uz, b = ux * vx + uy * vy + uz * vz, c = vx * vx + vy * vy + vz * vz;
+        float d = ux * wx + uy * wy + uz * wz, e = vx * wx + vy * wy + vz * wz;
+        float den = a * c - b * b, s, tt;
+        if (a < 1e-9f && c < 1e-9f) { s = 0f; tt = 0f; }
+        else if (a < 1e-9f) { s = 0f; tt = MathUtils.clamp(e / c, 0f, 1f); }
+        else if (c < 1e-9f) { tt = 0f; s = MathUtils.clamp(-d / a, 0f, 1f); }
+        else {
+            s = den > 1e-9f ? MathUtils.clamp((b * e - c * d) / den, 0f, 1f) : 0f;
+            tt = (b * s + e) / c;
+            if (tt < 0f) { tt = 0f; s = MathUtils.clamp(-d / a, 0f, 1f); }
+            else if (tt > 1f) { tt = 1f; s = MathUtils.clamp((b - d) / a, 0f, 1f); }
+        }
+        float x = wx + ux * s - vx * tt, y = wy + uy * s - vy * tt, z = wz + uz * s - vz * tt;
+        return x * x + y * y + z * z;
+    }
+
+    /**
+     * One pursuer noticed the player: every pursuer within pursuerSight does too. Indexed: it runs
+     * inside updatePursuers' own loop over targets, and a nested for-each over a libGDX Array
+     * throws ("#iterator() cannot be used nested").
+     */
     private void alert(Target from, Tunables t) {
-        for (Target g : targets)
+        for (int i = 0; i < targets.size; i++) {
+            Target g = targets.get(i);
             if (g.kind == PURSUER && g.alive && g.pos.dst2(from.pos) < t.pursuerSight * t.pursuerSight) g.body.aware = true;
+        }
     }
 
     private void firePursuerRound(Pursuer p, Tunables t) {
