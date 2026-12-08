@@ -73,6 +73,7 @@ Capture flags (for checking changes without playing):
   (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
 - `-Prace=true` race mode for that run; `-Pdebug=true` shows the F3 debug HUD (flight readout,
   mouse readout, every tunable) in the capture.
+- `-Plook=ember` captures in another visual type (`Theme.ALL`: `day`, `ember`).
 - A shot due within a second after a crash is taken 0.3 s into the crash hold, to show the wreck.
 
 Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),

@@ -14,7 +14,7 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
  * The sky behind everything: one full-screen quad whose pixels each look up their view ray's
  * colour (the gradient from horizon to zenith about local up, the sun's glow and disc). Drawn
  * first, without depth, so the world covers it. Shares its colours with the world's fog
- * ({@link WorldShader#SKY}), so distant pillars fade into exactly the sky behind them.
+ * ({@link WorldShader#sky}), so distant pillars fade into exactly the sky behind them.
  */
 public final class SkyDome implements Disposable {
     private static final String VERTEX = WorldShader.HEADER
@@ -28,21 +28,24 @@ public final class SkyDome implements Disposable {
             + "    gl_Position = vec4(a_position, 0.999, 1.0);\n"
             + "}\n";
 
-    private static final String FRAGMENT = WorldShader.HEADER + WorldShader.SKY
-            + "varying vec3 v_dir;\n"
-            + "void main() {\n"
-            + "    vec3 d = normalize(v_dir);\n"
-            + "    vec3 c = skyColor(d);\n"
-            + "    float s = dot(d, u_sunDir);\n"
-            + "    c = mix(c, vec3(1.0, 0.98, 0.92), smoothstep(0.99955, 0.99975, s));\n"
-            + "    gl_FragColor = vec4(grade(c), 1.0);\n"
-            + "}\n";
+    private static String fragment(Theme t) {
+        return WorldShader.HEADER + WorldShader.sky(t)
+                + "varying vec3 v_dir;\n"
+                + "void main() {\n"
+                + "    vec3 d = normalize(v_dir);\n"
+                + "    vec3 c = skyColor(d);\n"
+                + "    float s = dot(d, u_sunDir);\n"
+                + "    c = mix(c, vec3(" + t.sunDisc[0] + ", " + t.sunDisc[1] + ", " + t.sunDisc[2] + "), smoothstep("
+                + t.discFrom + ", " + t.discTo + ", s));\n"
+                + "    gl_FragColor = vec4(grade(c), 1.0);\n"
+                + "}\n";
+    }
 
     private final ShaderProgram shader;
     private final Mesh quad;
 
-    public SkyDome() {
-        shader = compile(VERTEX, FRAGMENT, "sky");
+    public SkyDome(Theme theme) {
+        shader = compile(VERTEX, fragment(theme), "sky " + theme.label);
         quad = new Mesh(true, 4, 6, new VertexAttribute(Usage.Position, 2, "a_position"));
         quad.setVertices(new float[]{-1, -1, 1, -1, 1, 1, -1, 1});
         quad.setIndices(new short[]{0, 1, 2, 2, 3, 0});

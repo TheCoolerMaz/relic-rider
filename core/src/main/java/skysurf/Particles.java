@@ -138,10 +138,13 @@ public final class Particles {
         p.vel.set(carry);
     }
 
+    /** Ground dust colour (the theme sets it). */
+    public float[] dust = Theme.DAY.dust;
+
     /** Dust kicked up where something hit the ground. */
     public void dust(Vector3 at, float size) {
         for (int i = 0; i < 4; i++) {
-            P p = add(at, PUFF, false, 0.62f, 0.57f, 0.47f, 0.7f, size * 0.5f, size * rnd(1f, 1.6f), rnd(0.5f, 0.9f));
+            P p = add(at, PUFF, false, dust[0], dust[1], dust[2], 0.7f, size * 0.5f, size * rnd(1f, 1.6f), rnd(0.5f, 0.9f));
             p.vel.set(randomDir()).scl(rnd(1f, 4f));
             p.drag = 2f; p.rise = 2f;
         }

@@ -66,10 +66,10 @@ public final class Billboards implements Disposable {
         facing.set(cam.direction).scl(-1f);
     }
 
-    /** Clouds within `range`, fading into the horizon colour toward `fogEnd`. */
-    public void clouds(Clouds clouds, float range, float fogEnd) {
+    /** Clouds within `range`, coloured by the theme, fading into its horizon colour toward `fogEnd`. */
+    public void clouds(Clouds clouds, float range, float fogEnd, Theme theme) {
         float deepest = 0f;
-        float[] hz = Look.HORIZON;
+        float[] hz = theme.horizon, lo = theme.cloudLo, hi = theme.cloudHi;
         for (Clouds.Cluster c : clouds.clusters) {
             float dc = c.centre.dst(cam.position);
             if (dc - c.reach > range) continue;
@@ -83,8 +83,11 @@ public final class Billboards implements Disposable {
                 float a = 0.92f * near * (1f - fog * 0.85f);
                 if (a <= 0.01f) continue;
                 Decal dl = next(Particles.PUFF, false);
-                float s = p.shade, sb = Math.min(1f, s * 1.03f);
-                color(dl, s + (hz[0] - s) * fog, s + (hz[1] - s) * fog, sb + (hz[2] - sb) * fog, a);
+                // Shade 0.8 (flat base) to 1 (lit top) runs from the theme's low to high cloud colour.
+                float t = (p.shade - 0.8f) / 0.2f;
+                float r = Math.min(1f, lo[0] + (hi[0] - lo[0]) * t), g = Math.min(1f, lo[1] + (hi[1] - lo[1]) * t),
+                        bl = Math.min(1f, lo[2] + (hi[2] - lo[2]) * t);
+                color(dl, r + (hz[0] - r) * fog, g + (hz[1] - g) * fog, bl + (hz[2] - bl) * fog, a);
                 place(dl, p.pos, p.radius * 2.6f, (p.radius * 37f) % 360f);
             }
         }

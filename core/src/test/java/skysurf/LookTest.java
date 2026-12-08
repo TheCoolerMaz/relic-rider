@@ -99,4 +99,45 @@ public class LookTest {
         for (int i = 0; i < 60 * 5; i++) ps.update(1f / 60f, flat);
         assertEquals("all gone after 5 s", 0, ps.live.size);
     }
+
+    private static double lum(com.badlogic.gdx.graphics.Color c) {
+        double[] v = {c.r, c.g, c.b};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.04045 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    private static double contrast(com.badlogic.gdx.graphics.Color a, com.badlogic.gdx.graphics.Color b) {
+        double x = lum(a), y = lum(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    /** ui-design's floor: menu text and muted text 4.5:1 on the panel, the accent 3:1 (large text, bars). */
+    @Test public void everyThemesMenuTextReadsOnItsPanel() {
+        for (Theme t : Theme.ALL) {
+            assertTrue(t.label + " text", contrast(t.menuText, t.menuPanel) >= 4.5);
+            assertTrue(t.label + " muted", contrast(t.menuMuted, t.menuPanel) >= 4.5);
+            assertTrue(t.label + " accent", contrast(t.hudAccent, t.menuPanel) >= 3.0);
+            assertTrue(t.label + " accent on the selected row", contrast(t.hudAccent, t.menuRow) >= 3.0);
+        }
+    }
+
+    /** Every theme's sun stands above the horizon all round the globe (a sun below it would light the ground from beneath). */
+    @Test public void everyThemesSunIsUpEverywhere() {
+        Planet planet = new Planet().set(5000f);
+        Vector3 p = new Vector3(), up = new Vector3(), sun = new Vector3();
+        for (Theme t : Theme.ALL) {
+            assertEquals(1f, t.sunAtPole.len(), 1e-5f);
+            for (float d = 0f; d < 15000f; d += 700f)
+                for (float az = 0f; az < 6.28f; az += 0.785f) {
+                    Look.sunDir(t.sunAtPole, planet.upAt(planet.pointAtPolar(d, az, 80f, p), up), sun);
+                    assertTrue(t.label, sun.dot(up) > 0.1f);
+                }
+        }
+    }
+
+    @Test public void themesAreFoundByNameAndDayIsTheDefault() {
+        assertSame(Theme.EMBER, Theme.named("ember"));
+        assertSame(Theme.DAY, Theme.named("nonsense"));
+        for (int i = 0; i < Theme.ALL.length; i++) assertEquals(i, Theme.ALL[i].index());
+    }
 }

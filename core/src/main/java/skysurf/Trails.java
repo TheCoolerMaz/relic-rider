@@ -52,11 +52,15 @@ public final class Trails implements Disposable {
         }
     }
 
+    /** Trail and streak colours, and whether they add light (glowing) or blend (vapour). */
+    public float[] trailColor = Theme.DAY.trail, streakColor = Theme.DAY.streak;
+    public boolean additive;
+
     public void render(Camera cam, Vector3 vel, float speed) {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthMask(false);
         Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, additive ? GL20.GL_ONE : GL20.GL_ONE_MINUS_SRC_ALPHA);
         imm.begin(cam.combined, GL20.GL_TRIANGLES);
         for (int k = 0; k < 2; k++) {
             for (int i = 0; i < count - 1; i++) {
@@ -67,12 +71,13 @@ public final class Trails implements Disposable {
                 // reaches the camera, so it shows where the path bends away, as on a carve.
                 float a0 = alpha(s0) * nearFade(cam, a), a1 = alpha(s1) * nearFade(cam, b);
                 if (a0 <= 0.003f && a1 <= 0.003f) continue;
-                strip(cam, a, b, 0.05f + 0.12f * age[s0] / LIFE, 0.05f + 0.12f * age[s1] / LIFE, a0, a1, 1f, 1f, 1f);
+                strip(cam, a, b, 0.05f + 0.12f * age[s0] / LIFE, 0.05f + 0.12f * age[s1] / LIFE, a0, a1, trailColor[0], trailColor[1], trailColor[2]);
             }
         }
         streaks(cam, vel, speed);
         imm.end();
         Gdx.gl.glDepthMask(true);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
@@ -103,7 +108,7 @@ public final class Trails implements Disposable {
             float edge = MathUtils.clamp((100f - ahead) / 30f, 0f, 1f);   // fade in from the far end
             float al = 0.15f * k * edge * MathUtils.clamp((ahead - 4f) / 14f, 0f, 1f);
             b.set(vel).scl(-len / speed).add(s);
-            strip(cam, s, b, 0.05f, 0.02f, al, 0f, 0.95f, 0.97f, 1f);
+            strip(cam, s, b, 0.05f, 0.02f, al, 0f, streakColor[0], streakColor[1], streakColor[2]);
         }
     }
 

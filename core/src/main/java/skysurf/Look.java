@@ -5,16 +5,13 @@ import com.badlogic.gdx.math.Vector3;
 
 /**
  * The art direction in numbers: where the sun is and the colours the shaders and overlays share.
- * Plain maths, no Gdx.* calls. The GLSL palette in {@link WorldShader} mirrors the colours here.
+ * Plain maths, no Gdx.* calls. The colours themselves are per visual type, in {@link Theme}.
  */
 public final class Look {
     private Look() { }
 
-    /** Toward the sun as seen from the north pole / the flat world: high behind-right of the spawn heading. */
-    public static final Vector3 SUN_AT_POLE = new Vector3(0.55f, 0.7f, 0.45f).nor();
-
-    /** Sky colours (linear 0..1), also the fog colour at the horizon. */
-    public static final float[] HORIZON = {0.72f, 0.84f, 0.95f}, ZENITH = {0.22f, 0.45f, 0.84f};
+    /** Day's sun from the north pole / the flat world: high behind-right of the spawn heading. */
+    public static final Vector3 SUN_AT_POLE = Theme.DAY.sunAtPole;
 
     // The globe's north pole, where the flat world's up and the globe's spawn up agree. Not a
     // model axis: kept as a literal so it reads as a place, not as Vector3.Y.
@@ -28,15 +25,18 @@ public final class Look {
      * only its compass bearing drifts as the board travels. The arc is undefined only at the
      * south pole itself, where any 180 degree turn will do.
      */
-    public static Vector3 sunDir(Vector3 up, Vector3 out) {
+    public static Vector3 sunDir(Vector3 up, Vector3 out) { return sunDir(SUN_AT_POLE, up, out); }
+
+    /** As {@link #sunDir(Vector3, Vector3)} for a theme's sun (`atPole`, a unit vector). */
+    public static Vector3 sunDir(Vector3 atPole, Vector3 up, Vector3 out) {
         axis.set(POLE).crs(up);
         float s = axis.len(), c = POLE.dot(up);
         if (s < 1e-6f) {
-            if (c > 0f) return out.set(SUN_AT_POLE);
+            if (c > 0f) return out.set(atPole);
             axis.set(1f, 0f, 0f);
             s = 0f;
         } else axis.scl(1f / s);
         turn.setFromAxisRad(axis, (float) Math.atan2(s, c));
-        return out.set(SUN_AT_POLE).mul(turn).nor();
+        return out.set(atPole).mul(turn).nor();
     }
 }

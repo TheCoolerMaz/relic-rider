@@ -47,9 +47,9 @@ public final class SkySurfGame extends ApplicationAdapter {
     private static final float STEP = 1f / 60f;
     private static final float TILE = 20f;   // metres per checker texture repeat
     private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
-    /** Pillar stone: sandstone, ochre, red rock, pale granite. */
-    private static final Color[] STONES = {new Color(0.78f, 0.70f, 0.60f, 1f), new Color(0.74f, 0.64f, 0.52f, 1f),
-            new Color(0.70f, 0.54f, 0.46f, 1f), new Color(0.68f, 0.68f, 0.66f, 1f)};
+    /** The visual type (colours and light), picked in the menu; -Plook=<name> in captures. View only. */
+    private Theme theme = Theme.named(System.getProperty("skysurf.look", "day"));
+    private float fogBase = 1550f;
 
     private Tunables tunables = new Tunables();
     /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
@@ -167,8 +167,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         spawnBoard();
         snapshot();
 
-        modelBatch = new ModelBatch(new WorldShader.Provider(), new DistanceSorter());   // the default sorter's int maths breaks in the browser
-        sky = new SkyDome();
         env = new Environment();
         env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.55f, 0.58f, 0.65f, 1f));
         env.set(new ColorAttribute(ColorAttribute.Fog, SKY));
@@ -176,7 +174,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         billboards = new Billboards(chase.cam);
         trails = new Trails();
-        vignette = Textures.vignette();
         white = Textures.softDot();   // any texture: the veil and flashes draw a solid colour from its middle
         buildModels();
         buildWorld();
@@ -195,7 +192,10 @@ public final class SkySurfGame extends ApplicationAdapter {
             prefs = Gdx.app.getPreferences("sky-surf");
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
             menu.setShakeStep(prefs.getInteger("screenShakeStep", MainMenu.SHAKE_STEPS));
+            theme = Theme.named(prefs.getString("look", theme.label));
         }
+        menu.look = theme.index();
+        applyTheme(theme);
 
         if (shotPath == null) {
             // The wind streams samples from a thread through an AudioDevice: neither exists in the browser.
@@ -291,11 +291,11 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         // Ground detail (the shader colours the land), re-centred under the board in whole tiles so it never ends.
         checker = Textures.groundDetail();
-        // Board: a shaped surfboard (white deck, coral nose, stripe and fin) and a crouched rider.
-        boardModel = Meshes.board(mb, pn, new Material(ColorAttribute.createDiffuse(0.96f, 0.95f, 0.91f, 1f)),
-                new Material(ColorAttribute.createDiffuse(0.95f, 0.33f, 0.2f, 1f)),
-                new Material(ColorAttribute.createDiffuse(0.14f, 0.22f, 0.45f, 1f)),
-                new Material(ColorAttribute.createDiffuse(0.86f, 0.66f, 0.52f, 1f)));
+        // Board: a shaped surfboard (deck, accent nose, stripe and fin) and a crouched rider, in the theme's colours.
+        boardModel = Meshes.board(mb, pn, new Material(ColorAttribute.createDiffuse(Color.WHITE)),
+                new Material(ColorAttribute.createDiffuse(Color.WHITE)), new Material(ColorAttribute.createDiffuse(Color.WHITE)),
+                new Material(ColorAttribute.createDiffuse(Color.WHITE)));
+        paintBoard(boardModel.materials);
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
         // Ghost of the best lap: the same board, translucent cyan.
@@ -363,13 +363,9 @@ public final class SkySurfGame extends ApplicationAdapter {
         // banded and mossy-topped by the world shader, each a slightly different stone.
         Model box = mb.createBox(1, 1, 1, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)), pn);
         worldModels.add(box);
-        int i = 0;
         for (SkyWorld.Pillar p : world.pillars) {
             ModelInstance inst = new ModelInstance(box);
             p.transform(inst.transform);
-            Color stone = STONES[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * STONES.length * 0.999f)];
-            float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
-            inst.materials.get(0).set(ColorAttribute.createDiffuse(stone.r * v, stone.g * v, stone.b * v, 1f));
             scenery.add(inst);
             sceneryCentres.add(new Vector3(p.base));
         }
@@ -377,7 +373,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         // Rings: tori with the same inner and outer edge as the old flat annuli, glowing a little.
         mb.begin();
         MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
-                new Material(ColorAttribute.createDiffuse(1f, 0.55f, 0.18f, 1f), ColorAttribute.createEmissive(0.35f, 0.14f, 0.02f, 1f)));
+                new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
         Meshes.torus(rp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
         Model ring = mb.end();
         worldModels.add(ring);
@@ -417,11 +413,63 @@ public final class SkySurfGame extends ApplicationAdapter {
         // The globe's horizon hides the far side, so the view can reach much further than the
         // flat world's fogged 1.6 km.
         chase.cam.far = planet.isGlobe() ? 30000f : 1600f;
-        WorldShader.setFogEnd(planet.isGlobe() ? 3800f : 1550f);   // scenery is culled at 4 km on the globe
+        fogBase = planet.isGlobe() ? 3800f : 1550f;   // scenery is culled at 4 km on the globe
+        WorldShader.setFogEnd(fogBase * theme.fogScale);
+        tintScenery();
         WorldShader.planetCentre.set(planet.centre);
         WorldShader.planetRadius = planet.radius;
         Gdx.app.log("SkySurf", (planet.isGlobe() ? "globe r=" + (int) builtRadius : "flat") + ": "
                 + world.pillars.size + " pillars, " + world.rings.size + " rings");
+    }
+
+    /** Board materials 0 deck, 1 accent (nose, stripe, fin, helmet), 2 suit, 3 skin, in the theme's colours. */
+    private void paintBoard(Array<Material> ms) {
+        float[][] cs = {theme.deck, theme.accent, theme.suit, theme.skin};
+        for (int i = 0; i < 4; i++) ((ColorAttribute) ms.get(i).get(ColorAttribute.Diffuse)).color.set(cs[i][0], cs[i][1], cs[i][2], 1f);
+    }
+
+    /** Pillars get a stone from the theme's palette each (a fixed pick per pillar), rings its ring colour. */
+    private void tintScenery() {
+        int i = 0;
+        for (ModelInstance inst : scenery) {
+            Material m = inst.materials.get(0);
+            if ("rock".equals(m.id)) {
+                float[] stone = theme.stones[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * theme.stones.length * 0.999f)];
+                float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
+                m.set(ColorAttribute.createDiffuse(stone[0] * v, stone[1] * v, stone[2] * v, 1f));
+            } else if ("ring".equals(m.id)) {
+                m.set(ColorAttribute.createDiffuse(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f));
+                m.set(ColorAttribute.createEmissive(theme.ringGlow[0], theme.ringGlow[1], theme.ringGlow[2], 1f));
+            }
+        }
+    }
+
+    /**
+     * Switch the visual type: recompile the world and sky shaders with its numbers, recolour the
+     * board, scenery, trails, dust, vignette and HUD. View only; the flight carries on.
+     */
+    private void applyTheme(Theme t) {
+        theme = t;
+        if (modelBatch != null) modelBatch.dispose();
+        modelBatch = new ModelBatch(new WorldShader.Provider(t), new DistanceSorter());   // the default sorter's int maths breaks in the browser
+        if (sky != null) sky.dispose();
+        sky = new SkyDome(t);
+        if (vignette != null) vignette.dispose();
+        vignette = Textures.vignette(t);
+        trails.trailColor = t.trail;
+        trails.streakColor = t.streak;
+        trails.additive = t.trailAdditive;
+        particles.dust = t.dust;
+        WorldShader.setFogEnd(fogBase * t.fogScale);
+        HUD_TEXT.set(t.hudText); HUD_MUTED.set(t.hudMuted); HUD_GOOD.set(t.hudGood); HUD_BAD.set(t.hudBad);
+        HUD_TRACK.set(t.hudTrack); MENU_ACCENT.set(t.hudAccent); MENU_DIM.set(t.menuDim); MENU_PANEL.set(t.menuPanel);
+        MENU_ROW.set(t.menuRow); MENU_TEXT.set(t.menuText); MENU_MUTED.set(t.menuMuted);
+        if (boardModel != null) {
+            paintBoard(boardModel.materials);
+            paintBoard(boardInst.materials);
+        }
+        enemyInsts.clear();   // pursuers copy the board's colours when next drawn
+        tintScenery();
     }
 
     // A grid, not one quad: DefaultShader fogs per vertex, so a 4-corner plane would be fully
@@ -506,6 +554,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
                 if (MainMenu.isSlider(menu.current()))
                     setSlider(menu.current(), menu.stepOf(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
                 break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: {
                 int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
@@ -520,7 +569,17 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void activate(MainMenu.Item item) {
         if (item == MainMenu.Item.RESUME) closeMenu();
         else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
+        else if (MainMenu.isChoice(item)) setLook(1);
         else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
+    }
+
+    /** Step the visual type and save it (the menu shows the world behind it, so the change is seen at once). */
+    private void setLook(int d) {
+        if (!menu.cycleLook(d)) return;
+        applyTheme(Theme.ALL[menu.look]);
+        if (prefs == null) return;
+        prefs.putString("look", theme.label);
+        prefs.flush();
     }
 
     /** Set a slider row's step and save it straight away (a browser tab can close without warning). */
@@ -621,9 +680,12 @@ public final class SkySurfGame extends ApplicationAdapter {
             flash = Math.max(flash, fadeIn / 0.45f * 0.85f);
             fadeIn = Math.max(0f, fadeIn - delta);
         }
-        float a = 1f - (1f - veil) * (1f - flash);
-        if (a > 0.003f) {
-            batch.setColor(0.94f, 0.96f, 1f, a);
+        if (veil > 0.003f) {   // inside a cloud: the theme's cloud veil
+            batch.setColor(theme.veil[0], theme.veil[1], theme.veil[2], veil);
+            batch.draw(white, 0, 0, w, h, 0.5f, 0.5f, 0.5f, 0.5f);
+        }
+        if (flash > 0.003f) {
+            batch.setColor(theme.flash[0], theme.flash[1], theme.flash[2], flash);
             batch.draw(white, 0, 0, w, h, 0.5f, 0.5f, 0.5f, 0.5f);
         }
         batch.setColor(Color.WHITE);
@@ -789,9 +851,9 @@ public final class SkySurfGame extends ApplicationAdapter {
         for (int k = 0; k < scenery.size; k++)
             if (sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
 
-        ScreenUtils.clear(SKY, true);
+        ScreenUtils.clear(theme.horizon[0], theme.horizon[1], theme.horizon[2], 1f, true);
         planet.upAt(chase.cam.position, WorldShader.viewUp);
-        Look.sunDir(WorldShader.viewUp, WorldShader.sunDir);
+        Look.sunDir(theme.sunAtPole, WorldShader.viewUp, WorldShader.sunDir);
         sky.render(chase.cam);
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);
@@ -818,7 +880,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.end();
 
         billboards.begin();
-        billboards.clouds(clouds, planet.isGlobe() ? 3800f : 1550f, planet.isGlobe() ? 3800f : 1550f);
+        billboards.clouds(clouds, fogBase, fogBase * theme.fogScale, theme);
         billboards.particles(particles);
         if (dogfight != null) for (Rounds.Round r : dogfight.rounds.live) {   // halos on rounds and shells
             Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;
@@ -1208,7 +1270,8 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     /** A filled rectangle with round corners (between shapes.begin(Filled) and end). */
     private void roundRect(float x, float y, float w, float h, float r, Color c) {
-        r = Math.min(r, Math.min(w, h) / 2f);
+        r = Math.min(r * theme.corner, Math.min(w, h) / 2f);
+        if (r < 0.5f) { shapes.setColor(c); shapes.rect(x, y, w, h); return; }
         shapes.setColor(c);
         shapes.rect(x + r, y, w - 2 * r, h);
         shapes.rect(x, y + r, r, h - 2 * r);
@@ -1258,7 +1321,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         float hintA = MathUtils.clamp(hintTime / 1.5f, 0f, 1f);
         if (hintA > 0f) keyChips(w, k, hintA, true);
         if (debugHud) roundRect(w - m - DEBUG_W * k - 8f * k, h - m - debugHeight(k) - 8f * k, DEBUG_W * k + 16f * k,
-                debugHeight(k) + 16f * k, 8f * k, tmpC.set(0f, 0.02f, 0.05f, 0.6f));
+                debugHeight(k) + 16f * k, 8f * k, theme.hudDebug);
         shapes.end();
 
         batch.begin();
@@ -1346,7 +1409,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         float x = 24f * k, ch = 24f * k, gap = 18f * k;
         for (String[] kv : keys) {
             float kw = fonts.width(fonts.ui, kv[0], 15f * k) + 16f * k;
-            if (caps) roundRect(x, y, kw, ch, 5f * k, tmpC.set(0.06f, 0.09f, 0.14f, 0.6f * alpha));
+            if (caps) roundRect(x, y, kw, ch, 5f * k, tmpC.set(theme.hudChip).mul(1f, 1f, 1f, alpha));
             else {
                 fonts.draw(batch, fonts.ui, kv[0], x + kw / 2f, y + ch - 4f * k, 15f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, alpha), Align.center);
             }
@@ -1439,18 +1502,23 @@ public final class SkySurfGame extends ApplicationAdapter {
             float ry = menu.rowY(i) + menu.rowH;
             boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
             String name = md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
-                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake" : "Quit";
+                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake"
+                    : item == MainMenu.Item.LOOK ? "Look" : "Quit";
             String blurb = md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
                     : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
-                    : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view" : "Close the game";
+                    : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view"
+                    : item == MainMenu.Item.LOOK ? "The colours and light of the world and HUD" : "Close the game";
             fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
             if (slider) fonts.draw(batch, fonts.ui, menu.valueLabel(item), menu.trackX1 + 16f * k,
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+            if (MainMenu.isChoice(item)) fonts.draw(batch, fonts.ui, "<   " + menu.valueLabel(item) + "   >", menu.panelX + menu.panelW - pad,
+                    menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
             String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1) : "";
             if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k, MENU_MUTED, Align.right);
         }
         String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
+                : MainMenu.isChoice(menu.current()) ? "Left/Right, Enter or click to change     Up/Down to move"
                 : "Up/Down or 1-4 to choose     Enter or click to fly";
         fonts.draw(batch, fonts.ui, keys + (inGame ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);

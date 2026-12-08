@@ -8,7 +8,7 @@ import com.badlogic.gdx.utils.Array;
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, QUIT }
+    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, LOOK, QUIT }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -36,6 +36,20 @@ public final class MainMenu {
         return true;
     }
 
+    /** The visual type, an index into {@link Theme#ALL}: the player's own, like the sliders. */
+    public int look;
+
+    /** Step the look by d, wrapping; true if it changed. */
+    public boolean cycleLook(int d) {
+        int n = Theme.ALL.length, l = ((look + d) % n + n) % n;
+        if (l == look) return false;
+        look = l;
+        return true;
+    }
+
+    /** True for rows that pick one of a few values (Left/Right, Enter or a click steps through them). */
+    public static boolean isChoice(Item item) { return item == Item.LOOK; }
+
     /** True for the rows that are sliders. */
     public static boolean isSlider(Item item) { return item == Item.SENSITIVITY || item == Item.SHAKE; }
 
@@ -48,7 +62,10 @@ public final class MainMenu {
     public int stepOf(Item item) { return item == Item.SHAKE ? shakeStep : sensStep; }
 
     /** A slider row's value as the menu shows it. */
-    public String valueLabel(Item item) { return item == Item.SHAKE ? Math.round(shake() * 100f) + "%" : label(sensStep); }
+    public String valueLabel(Item item) {
+        if (item == Item.LOOK) return Theme.ALL[look].label;
+        return item == Item.SHAKE ? Math.round(shake() * 100f) + "%" : label(sensStep);
+    }
 
     public final Array<Item> items = new Array<>();
     public int selected;
@@ -65,7 +82,7 @@ public final class MainMenu {
     public void open(boolean inGame, GameMode current, boolean canQuit) {
         items.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE);
+        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE, Item.LOOK);
         if (canQuit) items.add(Item.QUIT);
         playing = inGame ? current : null;
         selected = inGame ? 0 : Math.max(0, items.indexOf(itemOf(current), true));

@@ -75,15 +75,15 @@ final class Textures {
         return linear(pm);
     }
 
-    /** Screen-edge darkening, alpha only: black, clear in the middle, ~35% in the corners. */
-    static Texture vignette() {
+    /** Screen-edge darkening in the theme's colour: clear in the middle, its vignetteAlpha at the corners' edge. */
+    static Texture vignette(Theme t) {
         int n = 128;
         Pixmap pm = blank(n);
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
             float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1;
             float r = (float) Math.sqrt(dx * dx + dy * dy) / 1.414f;
             float a = MathUtils.clamp((r - 0.45f) / 0.55f, 0f, 1f);
-            pm.drawPixel(x, y, rgba(0f, 0.02f, 0.06f, 0.42f * a * a));
+            pm.drawPixel(x, y, rgba(t.vignette[0], t.vignette[1], t.vignette[2], t.vignetteAlpha * a * a));
         }
         return linear(pm);
     }

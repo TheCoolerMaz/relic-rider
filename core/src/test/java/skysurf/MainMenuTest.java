@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity, shake
+        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity, shake, look
         m.move(-1);
-        assertEquals(MainMenu.Item.SHAKE, m.current());
+        assertEquals(MainMenu.Item.LOOK, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.FREE, m.current());
-        m.move(7);
+        m.move(8);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -117,5 +117,20 @@ public class MainMenuTest {
         for (int step = 0; step <= MainMenu.SHAKE_STEPS; step++)
             assertEquals(step, m.stepAt(MainMenu.Item.SHAKE, m.stepX(MainMenu.Item.SHAKE, step)));
         assertEquals(MainMenu.SHAKE_STEPS, m.stepAt(MainMenu.Item.SHAKE, m.trackX1 + 40));
+    }
+
+    @Test public void lookCyclesThroughEveryThemeAndWraps() {
+        MainMenu m = new MainMenu();
+        m.open(false, GameMode.FREE, true);
+        assertTrue(m.items.contains(MainMenu.Item.LOOK, true));
+        assertTrue(MainMenu.isChoice(MainMenu.Item.LOOK));
+        assertFalse(MainMenu.isSlider(MainMenu.Item.LOOK));
+        assertEquals("Day", m.valueLabel(MainMenu.Item.LOOK));
+        for (int i = 1; i <= Theme.ALL.length; i++) {
+            assertTrue(m.cycleLook(1));
+            assertEquals(Theme.ALL[i % Theme.ALL.length].label, m.valueLabel(MainMenu.Item.LOOK));
+        }
+        assertTrue(m.cycleLook(-1));
+        assertEquals(Theme.ALL[Theme.ALL.length - 1].label, m.valueLabel(MainMenu.Item.LOOK));
     }
 }

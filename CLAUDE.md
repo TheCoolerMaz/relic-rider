@@ -79,6 +79,13 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (SDF, Inter under OFL in `assets/fonts`, rebake with `scripts/bake_fonts.py`). The tunables list
   and flight readout moved to the F3 debug HUD (`-Pdebug=true` in captures). Shake budget:
   `scripts/feel-plan.json` (game-feel `juice_budget.py`).
+- Visual types (`Theme`): every colour and light number of the look lives in one `Theme`; `Day` is the
+  polish pass above, `Ember` the darker prototype (low red sun ahead of the spawn heading, basalt and
+  ash, lava pools and cracks via `#define themeLava`, sun-coloured rims, cyan rings, square HUD).
+  `WorldShader.sky/fragment(theme)` bake its numbers in as GLSL constants, so switching recompiles the
+  world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
+  player's own); `-Plook=ember` in captures. Day must stay unchanged: diff a Day capture against an
+  earlier one after touching the shaders (wind streaks differ run to run, nothing else should).
 
 ## Skill routing
 

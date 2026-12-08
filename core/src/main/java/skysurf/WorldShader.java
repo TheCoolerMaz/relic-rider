@@ -21,7 +21,7 @@ public final class WorldShader {
 
     // Per-frame state the game sets before modelBatch.begin.
     /** Unit vector toward the sun. */
-    public static final Vector3 sunDir = new Vector3(Look.SUN_AT_POLE);
+    public static final Vector3 sunDir = new Vector3(Theme.DAY.sunAtPole);
     /** Local up at the camera: the sky gradient's up. */
     public static final Vector3 viewUp = new Vector3(0, 1, 0);
     /** Planet centre and radius (radius 0: flat world, up is +Y everywhere). */
@@ -40,27 +40,44 @@ public final class WorldShader {
             + "#endif\n"
             + "#endif\n";
 
-    /** The sky gradient, sun glow and colour grade, shared by the sky dome and the world's fog. */
-    static final String SKY =
-            "uniform vec3 u_sunDir;\n"
-            + "uniform vec3 u_viewUp;\n"
-            + "const vec3 HORIZON = vec3(0.72, 0.84, 0.95);\n"
-            + "const vec3 ZENITH = vec3(0.22, 0.45, 0.84);\n"
-            + "const vec3 HAZE = vec3(0.62, 0.72, 0.80);\n"
-            + "const vec3 SUNCOL = vec3(1.0, 0.92, 0.76);\n"
-            + "vec3 skyColor(vec3 dir) {\n"
-            + "    float e = dot(dir, u_viewUp);\n"
-            + "    vec3 c = mix(HORIZON, ZENITH, pow(clamp(e, 0.0, 1.0), 0.55));\n"
-            + "    c = mix(c, HAZE, clamp(-e * 3.0, 0.0, 1.0));\n"
-            + "    float s = max(dot(dir, u_sunDir), 0.0);\n"
-            + "    return c + SUNCOL * (0.20 * pow(s, 5.0) + 0.35 * pow(s, 40.0));\n"
-            + "}\n"
-            + "vec3 grade(vec3 c) {\n"
-            + "    c = clamp(c, 0.0, 1.0);\n"
-            + "    float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
-            + "    c = clamp(mix(vec3(l), c, 1.12), 0.0, 1.0);\n"
-            + "    return mix(c, c * c * (3.0 - 2.0 * c), 0.3);\n"
-            + "}\n";
+    private static String f(float v) { return Float.toString(v); }
+
+    private static String v3(float[] c) { return "vec3(" + f(c[0]) + ", " + f(c[1]) + ", " + f(c[2]) + ")"; }
+
+    private static String constant(String name, float[] c) { return "const vec3 " + name + " = " + v3(c) + ";\n"; }
+
+    private static String constant(String name, float v) { return "const float " + name + " = " + f(v) + ";\n"; }
+
+    /**
+     * The sky gradient, sun glow and colour grade, shared by the sky dome and the world's fog, with
+     * the theme's numbers baked in as constants. The horizon warms toward the sun by HOT_AMOUNT
+     * (0 in Day); the grade tints the shadows by SHADOW_TINT.
+     */
+    static String sky(Theme t) {
+        return "uniform vec3 u_sunDir;\n"
+                + "uniform vec3 u_viewUp;\n"
+                + constant("HORIZON", t.horizon) + constant("ZENITH", t.zenith) + constant("HAZE", t.haze)
+                + constant("HOT", t.hot) + constant("SUNCOL", t.sunCol) + constant("SHADOW_TINT", t.shadowTint)
+                + constant("ZENITH_POW", t.zenithPow) + constant("HOT_POW", t.hotPow) + constant("HOT_FALL", t.hotFall)
+                + constant("HOT_AMOUNT", t.hotAmount) + constant("GLOW_WIDE", t.glowWide) + constant("GLOW_WIDE_POW", t.glowWidePow)
+                + constant("GLOW_TIGHT", t.glowTight) + constant("GLOW_TIGHT_POW", t.glowTightPow)
+                + constant("SATURATION", t.saturation) + constant("CURVE", t.curve)
+                + "vec3 skyColor(vec3 dir) {\n"
+                + "    float e = dot(dir, u_viewUp);\n"
+                + "    vec3 c = mix(HORIZON, ZENITH, pow(clamp(e, 0.0, 1.0), ZENITH_POW));\n"
+                + "    float s = max(dot(dir, u_sunDir), 0.0);\n"
+                + "    c = mix(c, HOT, HOT_AMOUNT * pow(s, HOT_POW) * (1.0 - clamp(e * HOT_FALL, 0.0, 1.0)));\n"
+                + "    c = mix(c, HAZE, clamp(-e * 3.0, 0.0, 1.0));\n"
+                + "    return c + SUNCOL * (GLOW_WIDE * pow(s, GLOW_WIDE_POW) + GLOW_TIGHT * pow(s, GLOW_TIGHT_POW));\n"
+                + "}\n"
+                + "vec3 grade(vec3 c) {\n"
+                + "    c = clamp(c, 0.0, 1.0);\n"
+                + "    float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
+                + "    c = clamp(mix(vec3(l), c, SATURATION), 0.0, 1.0);\n"
+                + "    c = mix(c, c * c * (3.0 - 2.0 * c), CURVE);\n"
+                + "    return clamp(c + SHADOW_TINT * (1.0 - smoothstep(0.0, 0.5, l)), 0.0, 1.0);\n"
+                + "}\n";
+    }
 
     static final String VERTEX = HEADER
             + "attribute vec3 a_position;\n"
@@ -85,7 +102,15 @@ public final class WorldShader {
             + "    gl_Position = u_projViewTrans * p;\n"
             + "}\n";
 
-    static final String FRAGMENT = HEADER + SKY
+    static String fragment(Theme t) {
+        return HEADER + sky(t)
+            + constant("GRASS", t.grass) + constant("GRASS2", t.grass2) + constant("WOODS", t.woods)
+            + constant("DRY", t.dry) + constant("DRY_AMOUNT", t.dryAmount) + constant("SHORE", t.shore)
+            + constant("WATER_DEEP", t.waterDeep) + constant("CRACKS", t.cracks) + constant("MOSS", t.moss)
+            + constant("ROCK_GLOW", t.rockGlow) + constant("AMBIENT_DOWN", t.ambientDown) + constant("AMBIENT_UP", t.ambientUp)
+            + constant("SUN_STRENGTH", t.sunStrength) + constant("RIM", t.rim) + constant("RIM_AMOUNT", t.rimAmount)
+            + constant("RIM_SUN", t.rimSun)
+            + (t.lava ? "#define themeLava\n" : "")
             + "varying vec3 v_pos;\n"
             + "varying vec3 v_normal;\n"
             + "uniform vec4 u_cameraPosition;\n"
@@ -134,16 +159,17 @@ public final class WorldShader {
             + "    base = u_diffuseColor;\n"
             + "#endif\n"
             + "    vec3 albedo = base.rgb;\n"
+            + "    vec3 glow = vec3(0.0);\n"
             + "    float water = 0.0;\n"
             + "#ifdef kindGround\n"
             + "    N = up;\n"
             + "    float n = fbm(v_pos * 0.0028);\n"
             + "    float m = noise3(v_pos * 0.013 + 5.0);\n"
             + "    float lakes = fbm(v_pos * 0.0015 + 91.0);\n"
-            + "    albedo = mix(vec3(0.30, 0.45, 0.21), vec3(0.42, 0.52, 0.25), m);\n"
-            + "    albedo = mix(albedo, vec3(0.17, 0.30, 0.15), smoothstep(0.55, 0.66, n));\n"
-            + "    albedo = mix(albedo, vec3(0.60, 0.57, 0.36), smoothstep(0.40, 0.30, n) * 0.7);\n"
-            + "    albedo = mix(albedo, vec3(0.80, 0.74, 0.55), smoothstep(0.2835, 0.2795, lakes));\n"
+            + "    albedo = mix(GRASS, GRASS2, m);\n"
+            + "    albedo = mix(albedo, WOODS, smoothstep(0.55, 0.66, n));\n"
+            + "    albedo = mix(albedo, DRY, smoothstep(0.40, 0.30, n) * DRY_AMOUNT);\n"
+            + "    albedo = mix(albedo, SHORE, smoothstep(0.2835, 0.2795, lakes));\n"
             + "    water = smoothstep(0.279, 0.2765, lakes);\n"
             + "#ifdef diffuseTextureFlag\n"
             + "    float detail = texture2D(u_diffuseTexture, v_uv).r * texture2D(u_diffuseTexture, v_uv * 0.173).r;\n"
@@ -155,19 +181,37 @@ public final class WorldShader {
             + "    float band = noise3(vec3(hg * 0.07, 0.0, 0.0) + v_pos * 0.003);\n"
             + "    float fine = noise3(v_pos * 0.25);\n"
             + "    albedo *= (0.7 + 0.45 * band) * (0.94 + 0.12 * fine) * mix(0.68, 1.0, smoothstep(0.0, 35.0, hg));\n"
-            + "    albedo = mix(albedo, vec3(0.30, 0.46, 0.20) * (0.85 + 0.3 * band), smoothstep(0.7, 0.9, dot(N, up)));\n"
+            + "    albedo = mix(albedo, MOSS * (0.85 + 0.3 * band), smoothstep(0.7, 0.9, dot(N, up)));\n"
+            + "    glow += ROCK_GLOW * (1.0 - smoothstep(0.0, 7.0, hg)) * (0.6 + 0.8 * fine);\n"
             + "#endif\n"
             + "    float sun = max(dot(N, u_sunDir), 0.0);\n"
-            + "    vec3 ambient = mix(vec3(0.36, 0.37, 0.30), vec3(0.54, 0.64, 0.80), dot(N, up) * 0.5 + 0.5);\n"
-            + "    vec3 c = albedo * (SUNCOL * 0.95 * sun + ambient);\n"
+            + "    vec3 ambient = mix(AMBIENT_DOWN, AMBIENT_UP, dot(N, up) * 0.5 + 0.5);\n"
+            + "    vec3 c = albedo * (SUNCOL * SUN_STRENGTH * sun + ambient) + glow;\n"
             + "#ifdef kindGround\n"
             // Water: the sky reflected (more at grazing angles), a sun glint, a little depth colour.
+            + "#ifdef themeLava\n"
+            // Lava: a glowing crust broken by brighter flow lines, hottest away from the shore;
+            // thin glowing cracks run through the ash near it, fading out with distance (no
+            // derivatives in GLSL ES 1.00 to filter them, so far ones would shimmer).
+            + "    float flow = noise3(v_pos * 0.05 + vec3(0.0, 3.0, 0.0));\n"
+            + "    float heat = smoothstep(0.279, 0.262, lakes);\n"
+            + "    vec3 lc = WATER_DEEP * (0.25 + 0.75 * heat) * (0.55 + 0.9 * flow) + vec3(0.25, 0.12, 0.0) * smoothstep(0.65, 0.85, flow) * heat;\n"
+            + "    float crust = smoothstep(0.5, 0.68, noise3(v_pos * 0.035 + 29.0));\n"
+            + "    lc = mix(lc, vec3(0.06, 0.035, 0.03), crust * 0.85);\n"
+            + "    float vein = 1.0 - smoothstep(0.0, 0.018, abs(noise3(v_pos * 0.021 + 7.0) - 0.5));\n"
+            + "    vein *= smoothstep(0.36, 0.30, lakes) * smoothstep(0.35, 0.6, noise3(v_pos * 0.008 + 13.0)) * (1.0 - smoothstep(180.0, 650.0, dist)) * CRACKS;\n"
+            + "    c = mix(c, WATER_DEEP * 0.8, vein * (1.0 - water));\n"
+            + "    c = mix(c, lc, water);\n"
+            + "#else\n"
             + "    vec3 R = reflect(-V, up);\n"
             + "    float fres = 0.25 + 0.75 * pow(1.0 - max(dot(V, up), 0.0), 4.0);\n"
-            + "    vec3 wc = mix(vec3(0.10, 0.25, 0.35), skyColor(R), fres) + SUNCOL * pow(max(dot(R, u_sunDir), 0.0), 120.0) * 1.5;\n"
+            + "    vec3 wc = mix(WATER_DEEP, skyColor(R), fres) + SUNCOL * pow(max(dot(R, u_sunDir), 0.0), 120.0) * 1.5;\n"
             + "    c = mix(c, wc, water);\n"
+            + "#endif\n"
             + "#else\n"
-            + "    c += vec3(0.55, 0.70, 0.95) * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.28;\n"
+            // Rim: a cool edge of sky light, and in a backlit theme the sun's colour round the silhouette.
+            + "    float edge = pow(1.0 - max(dot(N, V), 0.0), 4.0);\n"
+            + "    c += RIM * edge * RIM_AMOUNT + SUNCOL * edge * RIM_SUN * pow(max(dot(-V, u_sunDir), 0.0), 2.0);\n"
             + "#endif\n"
             + "#ifdef emissiveColorFlag\n"
             + "    c += u_emissiveColor.rgb;\n"
@@ -180,6 +224,7 @@ public final class WorldShader {
             + "#endif\n"
             + "    gl_FragColor = vec4(grade(c), alpha);\n"
             + "}\n";
+    }
 
     static final int PLAIN = 0, GROUND = 1, ROCK = 2;
     private static final String[] DEFINES = {"", "#define kindGround\n", "#define kindRock\n"};
@@ -214,7 +259,7 @@ public final class WorldShader {
     }
 
     public static final class Provider extends DefaultShaderProvider {
-        public Provider() { super(new DefaultShader.Config(VERTEX, FRAGMENT)); }
+        public Provider(Theme theme) { super(new DefaultShader.Config(VERTEX, fragment(theme))); }
 
         @Override protected Shader createShader(Renderable r) {
             return new WorldVariant(r, config, kindOf(r));

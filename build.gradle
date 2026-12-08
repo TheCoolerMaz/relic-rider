@@ -66,6 +66,8 @@ project(':lwjgl3') {
         // -Prace=true: race mode for capture runs; -Pdebug=true: show the F3 debug HUD (flight readout, tunables)
         if (project.hasProperty('race')) systemProperty 'skysurf.race', project.property('race')
         if (project.hasProperty('debug')) systemProperty 'skysurf.debug', project.property('debug')
+        // -Plook=ember: capture in a visual type other than Day (Theme.ALL)
+        if (project.hasProperty('look')) systemProperty 'skysurf.look', project.property('look')
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
     }
 }
