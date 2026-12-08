@@ -155,6 +155,9 @@ public final class WorldShader {
             + "uniform mat3 u_normalMatrix;\n"
             + "varying vec3 v_pos;\n"
             + "varying vec3 v_normal;\n"
+            + "#ifdef kindRock\n"
+            + "varying float v_hb;\n"
+            + "#endif\n"
             + "#ifdef diffuseTextureFlag\n"
             + "attribute vec2 a_texCoord0;\n"
             + "uniform vec4 u_diffuseUVTransform;\n"
@@ -164,6 +167,11 @@ public final class WorldShader {
             + "    vec4 p = u_worldTrans * vec4(a_position, 1.0);\n"
             + "    v_pos = p.xyz;\n"
             + "    v_normal = normalize(u_normalMatrix * a_normal);\n"
+            // Height above the box's own base (unit box, y -0.5..0.5, scaled by its height): the
+            // foot darkens and glows there wherever the box stands, on a hill or a mesa top.
+            + "#ifdef kindRock\n"
+            + "    v_hb = (a_position.y + 0.5) * length(u_worldTrans[1].xyz);\n"
+            + "#endif\n"
             + "#ifdef diffuseTextureFlag\n"
             + "    v_uv = u_diffuseUVTransform.xy + a_texCoord0 * u_diffuseUVTransform.zw;\n"
             + "#endif\n"
@@ -193,6 +201,9 @@ public final class WorldShader {
             + (t.specRock + t.specPlain > 0f ? "#define themeSpec\n" : "")
             + "varying vec3 v_pos;\n"
             + "varying vec3 v_normal;\n"
+            + "#ifdef kindRock\n"
+            + "varying float v_hb;\n"
+            + "#endif\n"
             + "uniform vec4 u_cameraPosition;\n"
             + "uniform float u_fogDensity;\n"
             + "uniform float u_time;\n"
@@ -246,13 +257,21 @@ public final class WorldShader {
             + "    float water = 0.0;\n"
             + "    float vein = 0.0;\n"
             + "#ifdef kindGround\n"
-            + "    N = up;\n"
+            // The terrain's own normal (local up on the flat world and a smooth globe), so hills
+            // are lit by the sun; lakes from the point at sea level under this one (Terrain dug
+            // their basins from the same noise there), so the water lies flat in them.
+            + "    float hgt = u_planet.w > 0.0 ? length(v_pos - u_planet.xyz) - u_planet.w : 0.0;\n"
+            + "    vec3 sea = v_pos - up * hgt;\n"
             + "    float n = fbm(v_pos * 0.0028);\n"
             + "    float m = noise3(v_pos * 0.013 + 5.0);\n"
-            + "    float lakes = fbm(v_pos * 0.0015 + 91.0);\n"
+            + "    float lakes = fbm(sea * 0.0015 + 91.0);\n"
             + "    albedo = mix(GRASS, GRASS2, m);\n"
             + "    albedo = mix(albedo, WOODS, smoothstep(0.55, 0.66, n));\n"
             + "    albedo = mix(albedo, DRY, smoothstep(0.40, 0.30, n) * DRY_AMOUNT);\n"
+            // Slopes steeper than ~25 deg bare their rock (the dry tone, darker), high ground dries.
+            + "    float slope = 1.0 - dot(N, up);\n"
+            + "    albedo = mix(albedo, DRY, smoothstep(120.0, 260.0, hgt) * 0.5);\n"
+            + "    albedo = mix(albedo, DRY * 0.62 * (0.8 + 0.4 * noise3(v_pos * 0.05)), smoothstep(0.08, 0.2, slope));\n"
             + "    albedo = mix(albedo, SHORE, smoothstep(0.2835, 0.2795, lakes));\n"
             + "    water = smoothstep(0.279, 0.2765, lakes);\n"
             + "#ifdef diffuseTextureFlag\n"
@@ -272,9 +291,9 @@ public final class WorldShader {
             + "    float hg = u_planet.w > 0.0 ? length(v_pos - u_planet.xyz) - u_planet.w : v_pos.y;\n"
             + "    float band = noise3(vec3(hg * 0.07, 0.0, 0.0) + v_pos * 0.003);\n"
             + "    float fine = noise3(v_pos * 0.25);\n"
-            + "    albedo *= (0.7 + 0.45 * band) * (0.94 + 0.12 * fine) * mix(0.68, 1.0, smoothstep(0.0, 35.0, hg));\n"
+            + "    albedo *= (0.7 + 0.45 * band) * (0.94 + 0.12 * fine) * mix(0.68, 1.0, smoothstep(0.0, 35.0, v_hb));\n"
             + "    albedo = mix(albedo, MOSS * (0.85 + 0.3 * band), smoothstep(0.7, 0.9, dot(N, up)));\n"
-            + "    glow += ROCK_GLOW * (1.0 - smoothstep(0.0, 7.0, hg)) * (0.6 + 0.8 * fine);\n"
+            + "    glow += ROCK_GLOW * (1.0 - smoothstep(0.0, 7.0, v_hb)) * (0.6 + 0.8 * fine);\n"
             + "#ifdef themeBands\n"
             // Bands every BAND_SPACING m of height on the sides: glowing edge lines with blocky
             // runes between them (a cell hash along the face and up it), a plate tone inside,

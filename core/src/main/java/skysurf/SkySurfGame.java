@@ -111,7 +111,8 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final Array<Model> worldModels = new Array<>();   // ground and scenery, rebuilt with the planet
     private final Array<ModelInstance> scenery = new Array<>(), visible = new Array<>();
     private final Array<Vector3> sceneryCentres = new Array<>();
-    private float builtRadius = -1f;
+    private final com.badlogic.gdx.utils.FloatArray sceneryReach = new com.badlogic.gdx.utils.FloatArray();
+    private float builtRadius = -1f, builtRelief = -1f;
     private String builtRace = "";
 
     // Race mode (race-brief.md)
@@ -124,7 +125,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final Quaternion ghostRot = new Quaternion();
     private static final Color GATE_NEXT = new Color(0.2f, 0.95f, 0.3f, 1f), GATE_START = new Color(1f, 0.85f, 0.1f, 1f),
             GATE_AHEAD = new Color(0.95f, 0.95f, 0.95f, 1f), GATE_DONE = new Color(0.45f, 0.45f, 0.5f, 1f);
-    private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3();
+    private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3(), gn = new Vector3();
     // Dogfight mode (dogfight-brief.md)
     private Dogfight dogfight;
     private Model sphereModel, tracerModel, turretModel, barrelModel;
@@ -272,8 +273,9 @@ public final class SkySurfGame extends ApplicationAdapter {
             fileMode = fromFile;
             mode.apply(tunables);
             flash("tunables reloaded");
-            if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || !raceSignature().equals(builtRace))) {
-                buildWorld();   // flat <-> globe, a new size, race on/off or a new track
+            if (builtRadius >= 0 && (tunables.planetRadius != builtRadius || tunables.terrainRelief != builtRelief
+                    || !raceSignature().equals(builtRace))) {
+                buildWorld();   // flat <-> globe, a new size or relief, race on/off or a new track
                 spawnBoard();
                 if (race != null) spawnAtStart();
                 snapshot();
@@ -345,8 +347,10 @@ public final class SkySurfGame extends ApplicationAdapter {
         worldModels.clear();
         scenery.clear();
         sceneryCentres.clear();
+        sceneryReach.clear();
         builtRadius = tunables.planetRadius;
-        Planet planet = new Planet().set(builtRadius);
+        builtRelief = tunables.terrainRelief;
+        Planet planet = new Planet().set(builtRadius, builtRelief);
         world = new SkyWorld(7L, planet);
         builtRace = raceSignature();
         dogfight = tunables.dogfight ? new Dogfight(world, tunables) : null;   // clears pillars round its balloons
@@ -373,6 +377,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             p.transform(inst.transform);
             scenery.add(inst);
             sceneryCentres.add(new Vector3(p.base));
+            sceneryReach.add(4000f + 4f * p.height);   // a 450 m monolith shows from 5.8 km
         }
 
         // Rings: tori with the same inner and outer edge as the old flat annuli, glowing a little.
@@ -413,6 +418,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             inst.transform.set(m);
             scenery.add(inst);
             sceneryCentres.add(m.getTranslation(new Vector3()));
+            sceneryReach.add(4000f);
         }
 
         // The globe's horizon hides the far side, so the view can reach much further than the
@@ -433,6 +439,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         java.util.Arrays.fill(best, Float.MAX_VALUE);
         java.util.Arrays.fill(out, 1e6f);
         for (SkyWorld.Pillar p : world.pillars) {
+            if (p.kind == SkyWorld.LINTEL) continue;   // its base is in the air
             float d = p.base.dst2(at);
             if (d >= best[best.length - 1]) continue;
             int i = best.length - 1;
@@ -517,35 +524,38 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     /**
      * A cube-sphere: each cube face is a 128 x 128 grid pushed out onto the sphere (cells ~60 m
-     * on a 5 km planet, so the facets sit within ~0.1 m of the true surface). Each face is split
-     * into 2 x 2 parts to stay under the 16-bit vertex limit. UVs per face, in checker tiles.
+     * on a 5 km planet, so the facets sit within ~0.1 m of the true surface), or onto the terrain's
+     * nodes when the planet has relief (the same nodes the flight model collides with, so the board
+     * skims exactly what is drawn). Each face is split into 2 x 2 parts to stay under the 16-bit
+     * vertex limit. UVs per face, in checker tiles.
      */
     private Model buildPlanetMesh(ModelBuilder mb, Planet planet, Material mat, long attrs) {
-        final int n = 128, tiles = 2, per = n / tiles;
+        final int n = Terrain.N, tiles = 2, per = n / tiles;
         float repeat = planet.radius * MathUtils.PI / 2f / TILE;   // tiles across one face
-        Vector3[][] faces = {
-                {new Vector3(1, 0, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0)},
-                {new Vector3(-1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 1, 0)},
-                {new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1)},
-                {new Vector3(0, -1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, 1)},
-                {new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0)},
-                {new Vector3(0, 0, -1), new Vector3(-1, 0, 0), new Vector3(0, 1, 0)}};
         MeshPartBuilder.VertexInfo[] v = new MeshPartBuilder.VertexInfo[4];
         for (int k = 0; k < 4; k++) v[k] = new MeshPartBuilder.VertexInfo();
-        Vector3 dir = new Vector3(), pos = new Vector3();
+        Vector3 dir = new Vector3(), pos = new Vector3(), nor = new Vector3();
         int[][] corner = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        Terrain terrain = planet.terrain;
         mb.begin();
         for (int f = 0; f < 6; f++) {
-            Vector3 nrm = faces[f][0], a = faces[f][1], b = faces[f][2];
+            float[][] fa = Terrain.FACES[f];
             for (int ty = 0; ty < tiles; ty++) for (int tx = 0; tx < tiles; tx++) {
                 MeshPartBuilder part = mb.part("planet" + f + "_" + tx + "_" + ty, GL20.GL_TRIANGLES, attrs, mat);
                 for (int j = 0; j < per; j++) for (int i = 0; i < per; i++) {
                     for (int k = 0; k < 4; k++) {
                         int gi = tx * per + i + corner[k][0], gj = ty * per + j + corner[k][1];
-                        float u = 2f * gi / n - 1f, w = 2f * gj / n - 1f;
-                        dir.set(nrm).mulAdd(a, u).mulAdd(b, w).nor();
-                        planet.pointAbove(dir, 0, pos);
-                        v[k].setPos(pos).setNor(dir).setUV((float) gi / n * repeat, (float) gj / n * repeat);
+                        if (terrain != null) {
+                            terrain.node(f, gi, gj, pos, nor);
+                            pos.add(planet.centre);
+                        } else {
+                            float u = 2f * gi / n - 1f, w = 2f * gj / n - 1f;
+                            dir.set(fa[0][0] + fa[1][0] * u + fa[2][0] * w, fa[0][1] + fa[1][1] * u + fa[2][1] * w,
+                                    fa[0][2] + fa[1][2] * u + fa[2][2] * w).nor();
+                            planet.pointAbove(dir, 0, pos);
+                            nor.set(dir);
+                        }
+                        v[k].setPos(pos).setNor(nor).setUV((float) gi / n * repeat, (float) gj / n * repeat);
                     }
                     part.rect(v[0], v[1], v[2], v[3]);
                 }
@@ -561,6 +571,14 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void spawnBoard() {
         board.reset(tunables);
         if (spawnAtSunHeight()) return;
+        String at = System.getProperty("skysurf.spawnAt");   // capture runs: -PspawnAt=<metres>,<bearing deg>
+        if (at != null) {
+            String[] da = at.split(",");
+            float d = Float.parseFloat(da[0]), az = (da.length > 1 ? Float.parseFloat(da[1]) : 0f) * MathUtils.degRad;
+            Vector3 p = board.planet.pointAtPolar(d, az, tunables.spawnAltitude, new Vector3());
+            Vector3 ahead = board.planet.pointAtPolar(d + 50f, az, tunables.spawnAltitude, new Vector3()).sub(p).nor();
+            board.resetTo(tunables, p, ahead, tunables.spawnSpeed);
+        }
         String heading = System.getProperty("skysurf.spawnHeading");
         if (heading == null) return;
         Quaternion q = new Quaternion(board.localUp, -Float.parseFloat(heading));   // negative about up = nose right
@@ -903,14 +921,17 @@ public final class SkySurfGame extends ApplicationAdapter {
         boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
         if (!menuOpen) animateRider(delta, boardShown);
         // Shadow on the ground straight below, along local up, facing the board's heading.
+        // On a hillside it lies along the slope (the ground's normal), lifted 0.15 m off it.
         float alt = planet.altitude(drawPos);
-        sp.set(drawPos).mulAdd(lu, 0.15f - alt);
+        sp.set(drawPos).mulAdd(lu, -alt);
+        planet.groundNormal(sp, gn);
+        sp.mulAdd(gn, 0.15f);
         hf.set(0, 0, -1).mul(drawRot);
-        hf.mulAdd(lu, -hf.dot(lu));
-        if (hf.len2() < 1e-6f) hf.set(1, 0, 0).mul(drawRot).crs(lu);
+        hf.mulAdd(gn, -hf.dot(gn));
+        if (hf.len2() < 1e-6f) hf.set(1, 0, 0).mul(drawRot).crs(gn);
         sz.set(hf).nor().scl(-1f);
-        sx.set(lu).crs(sz);
-        Basis.set(shadow.transform, sx, lu, sz, sp);
+        sx.set(gn).crs(sz);
+        Basis.set(shadow.transform, sx, gn, sz, sp);
         ((BlendingAttribute) shadow.materials.get(0).get(BlendingAttribute.Type)).opacity =
                 0.45f * MathUtils.clamp(1f - alt / 150f, 0f, 1f);
         if (!planet.isGlobe()) ground.transform.setToTranslation(MathUtils.floor(drawPos.x / TILE) * TILE, 0,
@@ -918,9 +939,10 @@ public final class SkySurfGame extends ApplicationAdapter {
 
         // Only draw scenery near the board (the globe has thousands of pillars).
         visible.clear();
-        float cull = planet.isGlobe() ? 4000f : Float.MAX_VALUE;
-        for (int k = 0; k < scenery.size; k++)
-            if (sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
+        for (int k = 0; k < scenery.size; k++) {
+            float cull = sceneryReach.get(k);
+            if (!planet.isGlobe() || sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
+        }
 
         planet.upAt(chase.cam.position, WorldShader.viewUp);
         WorldShader.sunDir.set(theme.sunAtPole);   // fixed in the world: the far side of the globe is night

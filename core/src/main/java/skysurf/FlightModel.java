@@ -49,7 +49,7 @@ public final class FlightModel {
     private final Quaternion q = new Quaternion();
 
     public void reset(Tunables t) {
-        planet.set(t.planetRadius);
+        planet.set(t.planetRadius, t.terrainRelief);
         pos.set(0, t.spawnAltitude, 0);   // the flat origin, or the globe's north pole
         rot.idt();
         vel.set(0, 0, -t.spawnSpeed);
@@ -99,7 +99,7 @@ public final class FlightModel {
     }
 
     public void step(BoardInput in, Tunables t, float dt) {
-        planet.set(t.planetRadius);
+        planet.set(t.planetRadius, t.terrainRelief);
         planet.upAt(pos, localUp);
         updateAxes();
         turnAccum = 0;
@@ -118,7 +118,7 @@ public final class FlightModel {
         vel.mulAdd(localUp, -vy).scl(h).mulAdd(localUp, vy * v);
         thrust(in, t, dt);   // after drag, as the mod adds it to vanilla's already-dragged velocity
         surge(t, dt);
-        float altBefore = planet.altitude(pos), climbBefore = vel.dot(localUp);
+        float altBefore = planet.seaHeight(pos), climbBefore = vel.dot(localUp);
         pos.mulAdd(vel, dt);
 
         // Follow the curve: turn the board and its path with local up as it moves over the globe,
@@ -136,9 +136,9 @@ public final class FlightModel {
                     rot.nor();
                     vel.mul(q);
                 }
-                // Step along the surface: altitude changes only by the vertical speed, not by the
-                // straight step drifting off the curve.
-                planet.pointAbove(newUp, altBefore + climbBefore * dt, pos);
+                // Step along the surface: height changes only by the vertical speed, not by the
+                // straight step drifting off the curve (above sea level: hills don't lift you).
+                planet.pointAboveSea(newUp, altBefore + climbBefore * dt, pos);
             }
             localUp.set(newUp);
             updateAxes();
@@ -389,7 +389,7 @@ public final class FlightModel {
     private void ceiling(Tunables t) {
         if (t.ceiling <= 0f || !t.dogfight) return;
         float band = Math.max(1f, t.ceilingBand);
-        float s = (planet.altitude(pos) - (t.ceiling - band)) / band;
+        float s = (planet.seaHeight(pos) - (t.ceiling - band)) / band;   // above sea level, not the hills
         float sp = vel.len();
         if (s <= 0f || sp < 1e-3f) return;
         float vy = vel.dot(localUp);
@@ -439,19 +439,28 @@ public final class FlightModel {
         vel.mulAdd(fwd, t.thrustAccel * increase * dt);
     }
 
+    /**
+     * The ground, flat or a hillside: speed into its face (along the drawn triangle's normal) over
+     * crashSpeed crashes, anything less slides along it with friction. So a slope stops you like the
+     * floor does: level at 100 m/s, a rise steeper than asin(15/100) = 8.6 deg is a crash, a
+     * gentler one lifts you over it; at 320 m/s cruise the limit is 2.7 deg.
+     */
     private void ground(Tunables t, float dt) {
         onGround = false;
         float alt = planet.altitude(pos);
         if (alt < GROUND_CLEARANCE) {
-            float vy = vel.dot(localUp);
-            if (-vy > t.crashSpeed) {
+            planet.groundNormal(pos, groundN);
+            float vn = vel.dot(groundN);
+            if (-vn > t.crashSpeed) {
                 crashed = true;
             } else {
                 onGround = true;
                 pos.mulAdd(localUp, GROUND_CLEARANCE - alt);
-                if (vy < 0) vel.mulAdd(localUp, -vy);
+                if (vn < 0) vel.mulAdd(groundN, -vn);
                 vel.scl((float) Math.exp(-t.groundFriction * dt));
             }
         }
     }
+
+    private final Vector3 groundN = new Vector3();
 }

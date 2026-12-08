@@ -77,6 +77,8 @@ Capture flags (for checking changes without playing):
   `eclipse`); `scripts/capture_looks.sh <dir> [look ...]` captures each look in seven scenes plus a montage.
 - `-PspawnSun=<deg>` spawns on the globe where the sun stands that many degrees high, facing it
   (`-2` sunset, `-20` night); the sun is fixed in the world, so the far side of the planet is night.
+- `-PspawnAt=<m>,<deg>` spawns that far from the spawn point along that compass bearing (0 = down the spawn
+  run, + = right), heading on outward; `-PspawnHeading` still turns it (landmarks, mountains).
 - `-PspawnAlt=<m>` spawns that high (the globe's atmosphere seen from altitude);
   `scripts/capture_altitude.sh <dir> [look ...]` captures 80 m, 800 m, 2.5 km, 8 km, dusk and night plus a montage.
 - A shot due within a second after a crash is taken 0.3 s into the crash hold, to show the wreck.

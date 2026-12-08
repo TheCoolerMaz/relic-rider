@@ -121,7 +121,7 @@ public final class Dogfight {
             SkyWorld.Pillar bestP = null;
             float bestD = Float.MAX_VALUE;
             for (SkyWorld.Pillar p : world.pillars) {
-                if (p.height < 35f || p.height > 140f || taken.contains(p, true)) continue;
+                if (!p.perch || p.height < 35f || p.height > 140f || taken.contains(p, true)) continue;
                 float dd = p.base.dst2(centre);
                 if (dd < bestD) { bestD = dd; bestP = p; }
             }
@@ -571,6 +571,10 @@ public final class Dogfight {
             float len2 = d.len2();
             float f = len2 > 1e-9f ? MathUtils.clamp(e.set(planet.centre).sub(from).dot(d) / len2, 0f, 1f) : 0f;
             if (e.set(from).mulAdd(d, f).dst(planet.centre) < planet.radius) return false;
+            if (planet.terrain != null) {   // hills and ridges in the way, sampled every 25 m
+                int n = (int) Math.ceil(Math.sqrt(len2) / 25f);
+                for (int i = 1; i < n; i++) if (planet.altitude(e.set(from).mulAdd(d, (float) i / n)) < 0f) return false;
+            }
         }
         return world.segmentHitsPillar(from, to, 0f) < 0f;
     }

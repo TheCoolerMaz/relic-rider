@@ -46,6 +46,18 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   (player and pursuers) `ringBoost` 50 m/s over 0.3 s, capped at `ringBoostCap` x `maxThrust`
   (`FlightModel.boostThrough`, the same ring once per pass). The view answers with a FOV kick, a
   halo, a whoosh and a rush of carve streaks (`SkySurfGame.ringBoost`), no shake.
+- Terrain (2026-12-07, globe only): `Terrain` (relief `terrainRelief` 380 m, 0 = smooth sphere) is a
+  height grid on the planet mesh's own cube-sphere nodes; `groundRadius` intersects the drawn
+  triangle, so collision is exactly what is drawn. `Planet.altitude` is above the hills (crashes,
+  shadow, pursuers' deck, rounds), `seaHeight` above the sphere (curve following, ceiling,
+  atmosphere); `pointAbove` vs `pointAboveSea` likewise. Lakes are dug at sea level from the world
+  shader's own lake noise (ported exactly to Java: change both together); flat within 250 m of
+  spawn, full relief ~2.2 km out. Crashes use the ground's face normal. `RaceTrack` lifts legs
+  that dip within gate radius + 10 m of the hills. Tested in `TerrainTest`; `-PspawnAt=<m>,<deg>`
+  spawns anywhere for captures (highest peak: ~4.8 km, bearing -123).
+- Scenery kinds (`SkyWorld`): all oriented boxes (hitbox = drawn): spires, needles, stumps,
+  leaning spires, groves, arches (legs + `LINTEL`), stepped towers, mesas, monoliths; `group`
+  ties a structure's boxes (`clearAround` removes whole groups), `perch` marks tops a turret may use.
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,

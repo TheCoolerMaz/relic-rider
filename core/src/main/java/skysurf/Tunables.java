@@ -13,6 +13,8 @@ public final class Tunables {
     // World shape. planetRadius 0 = the infinite flat plane; > 0 = a globe of that radius (metres),
     // spawn at its north pole, gravity toward its centre.
     public float planetRadius = 5000f;
+    public float terrainRelief = 380f;   // globe: the tallest hills and ridges, metres above sea level (0 = a smooth sphere).
+                                         // Flat round the spawn, full height ~2.2 km out; lakes stay at sea level (Terrain)
     public boolean followCurve = true;   // globe: level flight follows the curve (off: straight flight climbs away)
 
     // Flight mode. Default "point and thrust": no lift, the velocity turns toward wherever the
@@ -152,7 +154,7 @@ public final class Tunables {
     public float yawPivot = 0.8f;        // where it pivots: 1 = the nose, 0 = the centre
 
     // Ground and spawn
-    public float crashSpeed = 15f;       // vertical m/s into the ground that resets you
+    public float crashSpeed = 15f;       // m/s into the ground's face (flat or a hillside) that resets you
     public float groundFriction = 0.6f;  // 1/s while sliding on the ground
     public float spawnAltitude = 80f;
     public float spawnSpeed = 50f;

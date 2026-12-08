@@ -7,16 +7,36 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 
 /**
- * Greybox scenery: pillars to dodge and rings for depth and speed reference (no scoring), on the
- * flat plane or spread over the globe, each standing along local up. Plain maths, no Gdx.* calls.
+ * Greybox scenery on the flat plane or spread over the globe: rock to dodge and rings for depth
+ * and speed reference (no scoring). Every solid is an oriented box, drawn exactly at its hitbox,
+ * so collisions, sight lines and pursuer avoidance work the same for all of them; the kinds differ
+ * in size and in how boxes combine:
+ * <ul>
+ * <li>singles: spires (the original 8-33 m columns), needles (5-10 m wide, 140-340 m tall),
+ *     stumps (30-60 m wide, 12-42 m tall) and leaning spires (tilted 8-20 deg);</li>
+ * <li>landmarks: groves (8-18 thin spires 20 m+ apart, a slalom), arches (two legs and a lintel
+ *     30-70 m apart to fly through), stepped towers (3-5 tiers), mesas (60-220 m flat tops, some
+ *     with a spire on top) and monoliths (300-500 m slabs seen from km away).</li>
+ * </ul>
+ * Each stands along the local up of its site; on hills a footing sinks to the lowest ground under
+ * it, and grows by the slope, so no edge floats. Plain maths, no Gdx.* calls.
  */
 public final class SkyWorld {
     public static final float RING_OUTER = 12f, RING_INNER = 9f;
 
-    /** A box standing on the ground: base point, its own axes (up = local up), half sizes, height. */
+    public static final int SPIRE = 0, NEEDLE = 1, STUMP = 2, LEANING = 3, GROVE = 4, ARCH = 5, LINTEL = 6,
+            TIER = 7, MESA = 8, MONOLITH = 9;
+
+    /** A box: base point (bottom face centre), its own axes, half sizes, height along `up`. */
     public static final class Pillar {
         public final Vector3 base = new Vector3(), up = new Vector3(), ax = new Vector3(), az = new Vector3();
         public float halfW, halfD, height;
+        /** What it is part of (SPIRE ... MONOLITH; an arch's lintel is LINTEL). */
+        public int kind;
+        /** The structure it belongs to: boxes of one arch, grove or tower share it. */
+        public int group;
+        /** Its top is open, level and standing on the ground (a turret could sit there). */
+        public boolean perch;
 
         /** Unit-box transform: centred halfway up, scaled to size. */
         public Matrix4 transform(Matrix4 out) {
@@ -29,49 +49,285 @@ public final class SkyWorld {
     public final Array<Matrix4> rings = new Array<>();
     public final Planet planet;
 
+    /** Landmark footprints (ground point x, y, z, radius), kept apart and clear of single spires. */
+    private final Array<float[]> footprints = new Array<>();
     private final RandomXS128 rng;
+    private int groups;
     private final Vector3 tmpDir = new Vector3(), tmpA = new Vector3(), tmpB = new Vector3();
+    // A site being built: its ground point and frame.
+    private final Vector3 sg = new Vector3(), su = new Vector3(), sx = new Vector3(), sz = new Vector3();
 
     public SkyWorld(long seed, Planet planet) {
         this.planet = planet;
         rng = new RandomXS128(seed);
-        if (planet.isGlobe()) buildGlobe(); else buildFlat();
-    }
+        // The ground the world spreads over, and how many of each kind per square km.
+        float km2 = planet.isGlobe() ? 4f * (float) Math.PI * planet.radius * planet.radius / 1e6f : 3.6f * 3.6f;
+        float scale = planet.isGlobe() ? 1f : 1.9f;   // the flat world was always twice as dense
+        float area = km2 * scale;
 
-    private void buildFlat() {
-        while (pillars.size < 220) {
-            float x = (rng.nextFloat() * 2 - 1) * 1800, z = (rng.nextFloat() * 2 - 1) * 1800;
-            if (inSpawnRun(x, z)) continue;
-            addPillar(tmpDir.set(0, 1, 0), tmpA.set(x, 0, z), 0f);
+        heroes();
+        place(MONOLITH, count(area, 0.035f));
+        place(MESA, count(area, 0.10f));
+        place(TIER, count(area, 0.08f));
+        place(ARCH, count(area, 0.12f));
+        place(GROVE, count(area, 0.08f));
+        int spires = Math.min(4000, count(area, 7.2f));
+        for (int i = 0, tries = 0; i < spires && tries < spires * 20; tries++) {
+            float r = rng.nextFloat();
+            int kind = r < 0.64f ? SPIRE : r < 0.80f ? NEEDLE : r < 0.94f ? STUMP : LEANING;
+            if (randomSite(singleRadius(kind), false)) { single(kind); i++; }
         }
         addSpawnRunRings();
-        while (rings.size < 50) {
-            float x = (rng.nextFloat() * 2 - 1) * 1500, z = (rng.nextFloat() * 2 - 1) * 1500;
-            addRing(tmpDir.set(0, 1, 0), tmpA.set(x, 20 + rng.nextFloat() * 120, z));
-        }
-    }
-
-    private void buildGlobe() {
-        // Spread over the whole sphere, at about half the flat world's density.
-        float area = 4f * (float) Math.PI * planet.radius * planet.radius;
-        int count = Math.min(4000, Math.round(area / 1e6f * 9f));
-        while (pillars.size < count) {
-            randomDir(tmpDir);
-            Vector3 p = planet.pointAbove(tmpDir, 0, tmpA);
-            if (tmpDir.y > 0.9f && inSpawnRun(p.x, p.z)) continue;   // near the north pole spawn
-            addPillar(tmpDir, p, rng.nextFloat() * 360f);
-        }
-        addSpawnRunRings();
-        int ringCount = Math.max(50, count / 8);
+        int ringCount = planet.isGlobe() ? Math.max(50, pillars.size / 8) : 50;
         while (rings.size < ringCount) {
-            randomDir(tmpDir);
-            addRing(tmpDir, planet.pointAbove(tmpDir, 20 + rng.nextFloat() * 120, tmpA));
+            if (planet.isGlobe()) {
+                randomDir(tmpDir);
+                addRing(tmpDir, planet.pointAbove(tmpDir, 20 + rng.nextFloat() * 120, tmpA));
+            } else {
+                float x = (rng.nextFloat() * 2 - 1) * 1500, z = (rng.nextFloat() * 2 - 1) * 1500;
+                addRing(tmpDir.set(0, 1, 0), tmpA.set(x, 20 + rng.nextFloat() * 120, z));
+            }
         }
     }
 
-    private static boolean inSpawnRun(float x, float z) {
-        return Math.abs(x) < 60 && z > -500 && z < 60;
+    private static int count(float area, float perKm2) { return Math.round(area * perKm2); }
+
+    // ---- Sites ---------------------------------------------------------------------------------
+
+    /**
+     * Pick a random site whose footprint (radius r) clears the spawn run and, for a landmark, every
+     * other landmark by 80 m; a single only has to stay out of landmark footprints. Sets sg/su/sx/sz.
+     */
+    private boolean randomSite(float r, boolean landmark) {
+        if (planet.isGlobe()) {
+            randomDir(tmpDir);
+            planet.pointAbove(tmpDir, 0, sg);
+            su.set(tmpDir);
+        } else {
+            sg.set((rng.nextFloat() * 2 - 1) * 1800, 0, (rng.nextFloat() * 2 - 1) * 1800);
+            su.set(0, 1, 0);
+        }
+        if (nearSpawnRun(sg, r + (landmark ? 60f : 0f))) return false;
+        if (landmark && sg.len2() < 400f * 400f) return false;   // the spawn's own sky stays open
+        for (float[] f : footprints) {
+            float gap = landmark ? f[3] + r + 80f : f[3] + r + 12f;
+            float dx = sg.x - f[0], dy = sg.y - f[1], dz = sg.z - f[2];
+            if (dx * dx + dy * dy + dz * dz < gap * gap) return false;
+        }
+        tangentFrame(su, rng.nextFloat() * 360f, sx, sz);
+        return true;
     }
+
+    /** A site `distance` along the ground from the spawn, bearing `azimuth`, facing yaw (deg) from the meridian. */
+    private void fixedSite(float distance, float azimuth, float yawDeg) {
+        planet.pointAtPolar(distance, azimuth, 0f, sg);
+        planet.upAt(sg, su);
+        tangentFrame(su, yawDeg, sx, sz);
+    }
+
+    /** Near the spawn run (from the origin / north pole along -Z), padded by r. */
+    private boolean nearSpawnRun(Vector3 p, float r) {
+        if (planet.isGlobe() && p.y < -0.2f * planet.radius) return false;   // the other side of the globe
+        return Math.abs(p.x) < 60 + r && p.z > -500 - r && p.z < 60 + r;
+    }
+
+    private void footprint(float r) { footprints.add(new float[]{sg.x, sg.y, sg.z, r}); }
+
+    /** Height of the ground at offset (dx, dz) in the site's frame, above the site's ground point along su. */
+    private float groundRel(float dx, float dz) {
+        if (!planet.isGlobe()) return 0f;
+        tmpB.set(sg).mulAdd(sx, dx).mulAdd(sz, dz).sub(planet.centre).nor();
+        planet.pointAbove(tmpB, 0f, tmpB);
+        return tmpB.sub(sg).dot(su);
+    }
+
+    /** Lowest (min true) or highest ground under a footprint centred at (dx, dz), 3 x 3 samples. */
+    private float groundUnder(float dx, float dz, float hw, float hd, boolean min) {
+        float best = min ? Float.MAX_VALUE : -Float.MAX_VALUE;
+        for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+            float g = groundRel(dx + a * hw, dz + b * hd);
+            best = min ? Math.min(best, g) : Math.max(best, g);
+        }
+        return best;
+    }
+
+    // ---- Boxes ---------------------------------------------------------------------------------
+
+    /** A box in the current site's frame, offset (dx, dz), its bottom `bottom` above the site's ground. */
+    private Pillar box(int kind, float dx, float dz, float hw, float hd, float bottom, float height) {
+        Pillar p = new Pillar();
+        p.kind = kind;
+        p.group = groups;
+        p.up.set(su);
+        p.ax.set(sx);
+        p.az.set(sz);
+        p.base.set(sg).mulAdd(sx, dx).mulAdd(sz, dz).mulAdd(su, bottom);
+        p.halfW = hw;
+        p.halfD = hd;
+        p.height = height;
+        pillars.add(p);
+        return p;
+    }
+
+    /**
+     * A box standing on the ground at (dx, dz): its foot at the lowest ground under it (sunk into
+     * a slope), grown by the slope so it stands `height` over the highest ground it touches.
+     */
+    private Pillar footed(int kind, float dx, float dz, float hw, float hd, float height) {
+        float lo = groundUnder(dx, dz, hw, hd, true), hi = groundUnder(dx, dz, hw, hd, false);
+        // Sunk 1 m, more on a slope and far from the site's middle (its up leans off the local up there).
+        float sink = hi - lo > 0.01f ? 1f + 0.2f * (hi - lo) + 0.01f * (Math.abs(dx) + Math.abs(dz)) : 0f;
+        return box(kind, dx, dz, hw, hd, lo - sink, height + (hi - lo) + sink);
+    }
+
+    private static float singleRadius(int kind) {
+        return kind == STUMP ? 43f : kind == LEANING ? 30f : 24f;
+    }
+
+    private void single(int kind) {
+        float r = rng.nextFloat(), r2 = rng.nextFloat(), r3 = rng.nextFloat();
+        switch (kind) {
+            case NEEDLE: footed(NEEDLE, 0, 0, 2.5f + r * 2.5f, 2.5f + r2 * 2.5f, 140f + r3 * 200f).perch = true; break;
+            case STUMP: footed(STUMP, 0, 0, 14f + r * 16f, 14f + r2 * 16f, 12f + r3 * 30f).perch = true; break;
+            case LEANING: leaning(5f + r * 7f, 5f + r2 * 7f, 70f + r3 * 150f, 8f + rng.nextFloat() * 12f); break;
+            default: footed(SPIRE, 0, 0, (8 + r * 25) / 2, (8 + r2 * 25) / 2, 30 + r3 * rng.nextFloat() * 260).perch = true;
+        }
+        groups++;
+    }
+
+    /** A spire tipped over by `tiltDeg` about the site's z axis, its low edge sunk into the ground. */
+    private void leaning(float hw, float hd, float height, float tiltDeg) {
+        float t = tiltDeg * com.badlogic.gdx.math.MathUtils.degRad;
+        float lo = groundUnder(0, 0, hw, hd, true);
+        float rise = hw * (float) Math.sin(t);
+        Pillar p = box(LEANING, 0, 0, hw, hd, lo - rise - 2f, height + rise + 2f);
+        p.up.rotateRad(sz, t);
+        p.ax.rotateRad(sz, t);
+    }
+
+    // ---- Landmarks -----------------------------------------------------------------------------
+
+    /** Two landmarks seen from the spawn: an arch over the run ahead, and a monolith on the horizon. */
+    private void heroes() {
+        fixedSite(1150f, 0f, 0f);
+        arch(45f, 9f, 9f, 55f, 12f);
+        fixedSite(2500f, 0.32f, 25f);
+        monolith(30f, 12f, 420f);
+    }
+
+    private void place(int kind, int n) {
+        for (int i = 0, tries = 0; i < n && tries < n * 40; tries++) {
+            float r = rng.nextFloat(), r2 = rng.nextFloat(), r3 = rng.nextFloat(), r4 = rng.nextFloat();
+            switch (kind) {
+                case MONOLITH: {
+                    float hw = 14f + r * 12f, hd = 6f + r2 * 6f;
+                    if (!randomSite(hw + 10f, true)) continue;
+                    monolith(hw, hd, 300f + r3 * 200f);
+                    break;
+                }
+                case MESA: {
+                    float hw = 30f + r * 80f, hd = 25f + r2 * 60f;
+                    if (!randomSite((float) Math.sqrt(hw * hw + hd * hd), true)) continue;
+                    mesa(hw, hd, 35f + r3 * 75f, r4);
+                    break;
+                }
+                case TIER: {
+                    float half = 24f + r * 24f;
+                    if (!randomSite(half * 1.42f, true)) continue;
+                    tower(half, 3 + (int) (r2 * 3f), r3);
+                    break;
+                }
+                case ARCH: {
+                    float gap = 30f + r * 40f, leg = 6f + r2 * 6f;
+                    if (!randomSite(gap / 2 + 2 * leg + 5f, true)) continue;
+                    arch(gap, leg, 6f + r3 * 8f, 35f + r4 * 80f, 8f + rng.nextFloat() * 8f);
+                    break;
+                }
+                default: {
+                    float radius = 70f + r * 80f;
+                    if (!randomSite(radius + 6f, true)) continue;
+                    grove(radius, 8 + (int) (r2 * 11f));
+                }
+            }
+            i++;
+        }
+    }
+
+    private void monolith(float hw, float hd, float height) {
+        footed(MONOLITH, 0, 0, hw, hd, height);
+        footprint(hw + 10f);
+        groups++;
+    }
+
+    /** A flat-topped butte; `r` < 0.35 puts a spire on its top. */
+    private void mesa(float hw, float hd, float height, float r) {
+        Pillar m = footed(MESA, 0, 0, hw, hd, height);
+        m.perch = true;
+        if (r < 0.35f) {
+            float top = bottomOf(m) + m.height, sh = 4f + r * 18f;
+            box(MESA, (r - 0.17f) * hw, (0.17f - r) * hd, sh, sh, top - 0.5f, 40f + r * 200f);
+            m.perch = false;
+        }
+        footprint((float) Math.sqrt(hw * hw + hd * hd));
+        groups++;
+    }
+
+    /** A stepped tower: `tiers` boxes, each ~0.7 the width of the one below; r > 0.6 tops it with an obelisk. */
+    private void tower(float half, int tiers, float r) {
+        Pillar below = footed(TIER, 0, 0, half, half, 14f + r * 16f);
+        float top = bottomOf(below) + below.height;
+        float h = half;
+        for (int k = 1; k < tiers; k++) {
+            h *= 0.68f + 0.1f * rng.nextFloat();
+            float th = 14f + rng.nextFloat() * 16f;
+            below = box(TIER, 0, 0, h, h, top - 0.5f, th + 0.5f);
+            top += th;
+        }
+        if (r > 0.6f) box(TIER, 0, 0, h * 0.3f, h * 0.3f, top - 0.5f, 40f + r * 60f);
+        else below.perch = true;
+        footprint(half * 1.42f);
+        groups++;
+    }
+
+    /** A box's bottom above the current site's ground point, along su. */
+    private float bottomOf(Pillar p) { return tmpA.set(p.base).sub(sg).dot(su); }
+
+    /**
+     * Two legs `gap` apart (clear span) and a lintel across them, its underside `clearance` above
+     * the highest ground under the span: fly through along the site's z.
+     */
+    private void arch(float gap, float legHalf, float depthHalf, float clearance, float thick) {
+        float span = gap / 2 + 2 * legHalf;
+        float bottom = groundUnder(0, 0, span, depthHalf, false) + clearance;
+        float lintelTop = bottom + thick;
+        for (int s = -1; s <= 1; s += 2) {
+            float dx = s * (gap / 2 + legHalf);
+            float lo = groundUnder(dx, 0, legHalf, depthHalf, true) - 1f;
+            box(ARCH, dx, 0, legHalf, depthHalf, lo, lintelTop - lo);
+        }
+        box(LINTEL, 0, 0, span, depthHalf, bottom, thick);
+        footprint(span + 5f);
+        groups++;
+    }
+
+    /** A cluster of thin spires at least 20 m apart within `radius`: a slalom. */
+    private void grove(float radius, int n) {
+        Array<float[]> at = new Array<>();
+        for (int tries = 0; at.size < n && tries < n * 30; tries++) {
+            float a = rng.nextFloat() * 2 * (float) Math.PI, d = radius * (float) Math.sqrt(rng.nextFloat());
+            float dx = d * (float) Math.cos(a), dz = d * (float) Math.sin(a);
+            boolean ok = true;
+            for (float[] o : at) if ((o[0] - dx) * (o[0] - dx) + (o[1] - dz) * (o[1] - dz) < 20f * 20f) { ok = false; break; }
+            if (!ok) continue;
+            at.add(new float[]{dx, dz});
+            float hw = 2f + rng.nextFloat() * 3f, centre = 1f - d / radius;   // taller toward the middle
+            footed(GROVE, dx, dz, hw, hw, 40f + (60f + rng.nextFloat() * 70f) * (0.4f + 0.6f * centre));
+        }
+        footprint(radius + 6f);
+        groups++;
+    }
+
+    // ---- Rings ---------------------------------------------------------------------------------
 
     /** A loose line of rings down the spawn run (from the origin / north pole along -Z). */
     private void addSpawnRunRings() {
@@ -85,17 +341,6 @@ public final class SkyWorld {
                 rings.add(new Matrix4().setToTranslation(x, h, z));
             }
         }
-    }
-
-    private void addPillar(Vector3 up, Vector3 base, float yawDeg) {
-        Pillar p = new Pillar();
-        p.up.set(up);
-        p.base.set(base);
-        tangentFrame(up, yawDeg, p.ax, p.az);
-        p.halfW = (8 + rng.nextFloat() * 25) / 2;
-        p.halfD = (8 + rng.nextFloat() * 25) / 2;
-        p.height = 30 + rng.nextFloat() * rng.nextFloat() * 260;
-        pillars.add(p);
     }
 
     private void addRing(Vector3 up, Vector3 centre) {
@@ -125,6 +370,8 @@ public final class SkyWorld {
         out.set(r * (float) Math.cos(a), z, r * (float) Math.sin(a));
     }
 
+    // ---- Queries -------------------------------------------------------------------------------
+
     private final Vector3 sample = new Vector3(), ringC = new Vector3(), seg = new Vector3();
 
     /**
@@ -144,14 +391,16 @@ public final class SkyWorld {
         return -1;
     }
 
-    /** Remove pillars standing within `r` of point `c` (measured across the ground). */
+    /** Remove every structure with a box standing within `r` of point `c` (across the ground), whole. */
     public void clearAround(Vector3 c, float r) {
-        for (int i = pillars.size - 1; i >= 0; i--) {
-            Pillar p = pillars.get(i);
+        com.badlogic.gdx.utils.IntSet doomed = new com.badlogic.gdx.utils.IntSet();
+        for (Pillar p : pillars) {
             sample.set(c).sub(p.base);
             sample.mulAdd(p.up, -sample.dot(p.up));
-            if (sample.len() < r + Math.max(p.halfW, p.halfD) * 1.42f) pillars.removeIndex(i);
+            if (sample.len() < r + Math.max(p.halfW, p.halfD) * 1.42f) doomed.add(p.group);
         }
+        if (doomed.size == 0) return;
+        for (int i = pillars.size - 1; i >= 0; i--) if (doomed.contains(pillars.get(i).group)) pillars.removeIndex(i);
     }
 
     /**
@@ -210,7 +459,10 @@ public final class SkyWorld {
     public boolean hitsPillar(Vector3 p, float margin) {
         for (Pillar pl : pillars) {
             float dx = p.x - pl.base.x, dy = p.y - pl.base.y, dz = p.z - pl.base.z;
-            if (dx * dx + dy * dy + dz * dz > 600f * 600f) continue;   // far away: skip quickly
+            // Far away: skip quickly. Measured from the box's middle, so a 500 m monolith's top counts.
+            float h2 = pl.height / 2, reach = h2 + pl.halfW + pl.halfD + margin;
+            float cx = dx - pl.up.x * h2, cy = dy - pl.up.y * h2, cz = dz - pl.up.z * h2;
+            if (cx * cx + cy * cy + cz * cz > reach * reach) continue;
             float h = dx * pl.up.x + dy * pl.up.y + dz * pl.up.z;
             if (h < -margin || h > pl.height + margin) continue;
             float a = dx * pl.ax.x + dy * pl.ax.y + dz * pl.ax.z;

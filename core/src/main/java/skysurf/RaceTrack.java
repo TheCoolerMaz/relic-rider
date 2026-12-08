@@ -34,12 +34,41 @@ public final class RaceTrack {
             planet.upAt(g.centre, g.up);
             gates.add(g);
         }
+        if (planet.terrain != null) clearHills(planet, t.raceGateRadius + 10f);
         // Each gate faces from the previous gate toward the next, levelled onto its horizon.
         for (int i = 0; i < n; i++) {
             Gate g = gates.get(i), prev = gates.get((i + n - 1) % n), next = gates.get((i + 1) % n);
             g.forward.set(next.centre).sub(prev.centre);
             g.forward.mulAdd(g.up, -g.forward.dot(g.up)).nor();
         }
+    }
+
+    /**
+     * Hills between gates: raise both ends of any leg whose straight line dips within `clear` of
+     * the ground, until every leg clears it (a few passes, as raising one leg moves its neighbours).
+     */
+    private void clearHills(Planet planet, float clear) {
+        for (int pass = 0; pass < 8; pass++) {
+            boolean moved = false;
+            for (int i = 0; i < gates.size; i++) {
+                Gate a = gates.get(i), b = gates.get((i + 1) % gates.size);
+                float lift = clear - lowestAlong(planet, a.centre, b.centre);
+                if (lift <= 0f) continue;
+                a.centre.mulAdd(a.up, lift + 1f);
+                b.centre.mulAdd(b.up, lift + 1f);
+                moved = true;
+            }
+            if (!moved) return;
+        }
+    }
+
+    /** The least height above the ground along the straight line a-b, sampled every ~10 m. */
+    static float lowestAlong(Planet planet, Vector3 a, Vector3 b) {
+        int n = Math.max(2, (int) (a.dst(b) / 10f));
+        float low = Float.MAX_VALUE;
+        Vector3 p = new Vector3();
+        for (int k = 0; k <= n; k++) low = Math.min(low, planet.altitude(p.set(a).lerp(b, (float) k / n)));
+        return low;
     }
 
     /**

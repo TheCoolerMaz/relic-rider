@@ -1,5 +1,6 @@
 {
   "planetRadius": 5000.0,
+  "terrainRelief": 380.0,
   "followCurve": true,
   "liftScale": 0.0,
   "follow3d": true,

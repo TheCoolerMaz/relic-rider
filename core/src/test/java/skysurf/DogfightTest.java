@@ -33,6 +33,7 @@ public class DogfightTest {
         p.az.set(0, 0, 1);
         p.halfW = p.halfD = 5f;
         p.height = height;
+        p.perch = true;
         return p;
     }
 
@@ -443,7 +444,7 @@ public class DogfightTest {
 
     @Test public void theGameWorldGetsSixTurretsOnPillarTopsInTwoClusters() {
         t.planetRadius = 5000;
-        world = new SkyWorld(7L, new Planet().set(t.planetRadius));   // the game's seed
+        world = new SkyWorld(7L, new Planet().set(t.planetRadius, t.terrainRelief));   // the game's seed and hills
         df = new Dogfight(world, t);
         assertEquals(6, df.turretCount());
         Vector3 up = new Vector3();

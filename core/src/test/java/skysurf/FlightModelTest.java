@@ -622,7 +622,7 @@ public class FlightModelTest {
 
     // --- Globe -------------------------------------------------------------------
 
-    void globe() { t.planetRadius = 5000; m.reset(t); }
+    void globe() { t.planetRadius = 5000; t.terrainRelief = 0; m.reset(t); }   // the smooth sphere; TerrainTest flies the hills
 
     @Test public void globeGravityPointsAtTheCentre() {
         globe();

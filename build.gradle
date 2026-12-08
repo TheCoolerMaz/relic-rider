@@ -73,5 +73,7 @@ project(':lwjgl3') {
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
         // -PspawnAlt=<m>: spawn this high (the atmosphere seen from altitude), for captures
         if (project.hasProperty('spawnAlt')) systemProperty 'skysurf.spawnAlt', project.property('spawnAlt')
+        // -PspawnAt=<metres>,<bearing deg>: spawn that far from the spawn point along that bearing (0 = the spawn run), facing on along it
+        if (project.hasProperty('spawnAt')) systemProperty 'skysurf.spawnAt', project.property('spawnAt')
     }
 }
