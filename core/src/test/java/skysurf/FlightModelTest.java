@@ -495,6 +495,26 @@ public class FlightModelTest {
         assertEquals(expected, m.speed, 0.3f);
     }
 
+    /**
+     * turnShed feeds the vapour trails (Trails.vapour). Measured 2026-12-07 at the 320 m/s cruise:
+     * straight 0, held D ~24 m/s^2, 45 deg bank ~68.
+     */
+    @Test public void turnShedReadsTheSpeedTurnsCost() {
+        liveCruise();
+        run(1);
+        assertEquals(0f, m.turnShed, 0.01f);
+        in.tail = 1;
+        run(0.75f);
+        assertEquals(24f, m.turnShed, 5f);
+        setUp();
+        liveCruise();
+        m.rot.setFromAxis(Vector3.Z, -45);
+        m.updateAxes();
+        m.vel.set(m.fwd).scl(320);
+        run(0.3f);
+        assertEquals(68f, m.turnShed, 10f);
+    }
+
     @Test public void aThirtyDegreePullUpAt200CostsAbout25() {
         noSpeedSources();
         m.vel.set(0, 0, -200);

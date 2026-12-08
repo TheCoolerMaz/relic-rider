@@ -75,7 +75,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   with its own GLSL ES 1.00: per-pixel sun from `WorldShader.sunDir`, sky light by local up, procedural ground picked by material id "ground", banded stone by
   "rock", fog into the sky colour, colour grade), `SkyDome`, `Billboards` (one DecalBatch: `Clouds`,
   `Particles`, glow halos; no bloom pass, so the window keeps its MSAA), `Trails` (rail vapour, wind
-  streaks), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
+  streaks, carve streaks while a turn bleeds speed: `FlightModel.turnShed`), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
   tori: ModelBuilder writes to the part begun last, so finish each part before starting the next).
   Pillars and rings are drawn exactly at their hitboxes. Crashes in free flight and races hold 0.75 s
   on the wreck (sim paused, so the lap clock costs nothing extra) before the reset. HUD text: `Fonts`

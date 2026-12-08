@@ -32,6 +32,8 @@ public final class FlightModel {
     // Read-outs for the HUD
     public float speed, pitchDeg, rollDeg, climbRate, slipDeg, altitude;
     public boolean onGround, crashed;
+    /** m/s^2 of speed the last step's turns cost (turn drag): banks, pulls and A/D slides; read by the view's vapour trails. */
+    public float turnShed;
 
     public final Vector3 fwd = new Vector3(), up = new Vector3(), right = new Vector3();
     /** Away from the ground here: +Y when flat, from the planet's centre on a globe. */
@@ -100,7 +102,9 @@ public final class FlightModel {
         glide(t, dt);
         ceiling(t);
         // Turn drag: speed lost for how far the path turned this step (like a wing's induced drag).
+        float before = vel.len();
         if (t.turnDrag > 0 && turnAccum > 0) vel.scl((float) Math.exp(-t.turnDrag * turnAccum));
+        turnShed = dt > 0 ? (before - vel.len()) / dt : 0f;
 
         // Drag, horizontal and vertical relative to local up.
         float vy = vel.dot(localUp);

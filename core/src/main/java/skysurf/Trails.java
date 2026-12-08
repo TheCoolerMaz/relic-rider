@@ -11,41 +11,73 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
 /**
- * Motion lines: vapour ribbons off both rails of the tail (stronger the faster and harder the
- * board turns), and wind streaks: short lines fixed in the air around the camera, each stretched
+ * Motion lines: vapour ribbons off both rails of the tail, faint in straight flight and stronger
+ * while a turn bleeds speed (banks, pulls, A/D slides: {@link FlightModel#turnShed}, see
+ * {@link #bleed}); carve streaks, lines in the air close round the line of sight that appear while
+ * a turn bleeds speed (the rail ribbons alone barely show: at cruise they pass the chase camera,
+ * 7 m back on the same path, within two frames); and wind streaks: short lines fixed in the air around the camera, each stretched
  * along the board's motion, which fade in from {@link #STREAK_FROM} m/s. They show speed without
  * the camera shaking or the FOV moving any further. Camera-facing strips, blended, depth-tested
  * against the world, writing no depth.
  */
 public final class Trails implements Disposable {
-    static final int SAMPLES = 64;
+    static final int SAMPLES = 128;   // one per frame: LIFE s of trail up to ~150 fps
     static final float LIFE = 0.85f;
+    /** Vapour: a faint base in straight flight; the shed's share fills in from SHED_FROM to SHED_FULL m/s^2. */
+    static final float VAPOUR_BASE = 0.15f, SHED_FROM = 4f, SHED_FULL = 80f;
     static final float STREAK_FROM = 110f, STREAK_FULL = 280f;
-    private static final int STREAKS = 70;
+    private static final int STREAKS = 70, CARVE = 50;
 
-    private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20(4 * (2 * SAMPLES * 3) + STREAKS * 6 + 64, false, true, 0);
+    private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20(4 * (2 * SAMPLES * 3) + (STREAKS + CARVE) * 6 + 64, false, true, 0);
     // Rail tips in the board's frame: the corners of the squash tail.
     private final Vector3[] tips = {new Vector3(-0.17f, 0.03f, Meshes.TAIL_Z), new Vector3(0.17f, 0.03f, Meshes.TAIL_Z)};
     private final float[][] px = new float[2][SAMPLES * 3];
     private final float[] age = new float[SAMPLES], strength = new float[SAMPLES];
     private int head, count;
-    private final Vector3[] streak = new Vector3[STREAKS];
+    private float shed;   // turnShed, smoothed: one step's value is noisy
+    private float carveK; // bleed(speed, shed) as last recorded
+    private final Vector3[] streak = new Vector3[STREAKS], carve = new Vector3[CARVE];
     private final RandomXS128 rng = new RandomXS128(17);
     private final Vector3 a = new Vector3(), b = new Vector3(), side = new Vector3(), view = new Vector3(), tmp = new Vector3();
 
-    public Trails() { for (int i = 0; i < STREAKS; i++) streak[i] = new Vector3(Float.NaN, 0, 0); }
+    public Trails() {
+        for (int i = 0; i < STREAKS; i++) streak[i] = new Vector3(Float.NaN, 0, 0);
+        for (int i = 0; i < CARVE; i++) carve[i] = new Vector3(Float.NaN, 0, 0);
+    }
 
-    public void clear() { count = 0; for (Vector3 s : streak) s.x = Float.NaN; }
+    public void clear() {
+        count = 0; shed = 0;
+        for (Vector3 s : streak) s.x = Float.NaN;
+        for (Vector3 s : carve) s.x = Float.NaN;
+    }
 
-    /** Record this frame's rail tips. `turn` 0..1: how hard the path is bending. */
-    public void record(Vector3 pos, Quaternion rot, float speed, float turn, float dt) {
+    /**
+     * How hard a turn is bleeding speed, 0..1, at `speed` m/s while turns cost `shed` m/s^2: the
+     * carve streaks' strength. Measured at the 320 m/s cruise (FlightModel, turnDrag 0.25):
+     * straight 0 -> 0; held A/D slide 24 -> ~0.5; 20 deg bank 28 -> ~0.55; 45 deg bank 68 -> ~0.9;
+     * knife edge 122 and hard pulls -> 1. Needs airflow: none below 40 m/s, full from 160.
+     */
+    static float bleed(float speed, float shed) {
+        float air = MathUtils.clamp((speed - 40f) / 120f, 0f, 1f);
+        return air * (float) Math.sqrt(MathUtils.clamp((shed - SHED_FROM) / (SHED_FULL - SHED_FROM), 0f, 1f));
+    }
+
+    /** Rail vapour strength 0..1: a faint base in straight flight at speed, the rest from {@link #bleed}. */
+    static float vapour(float speed, float shed) {
+        float air = MathUtils.clamp((speed - 40f) / 120f, 0f, 1f);
+        return air * VAPOUR_BASE + (1f - VAPOUR_BASE) * bleed(speed, shed);
+    }
+
+    /** Record this frame's rail tips. `turnShed` m/s^2: the speed the board's turns are costing. */
+    public void record(Vector3 pos, Quaternion rot, float speed, float turnShed, float dt) {
+        shed += (turnShed - shed) * (1f - (float) Math.exp(-12f * dt));
         for (int i = 0; i < count; i++) age[(head - i + SAMPLES) % SAMPLES] += dt;
         while (count > 0 && age[(head - count + 1 + SAMPLES) % SAMPLES] > LIFE) count--;
         head = (head + 1) % SAMPLES;
         count = Math.min(SAMPLES, count + 1);
         age[head] = 0f;
-        float fast = MathUtils.clamp((speed - 60f) / 160f, 0f, 1f);
-        strength[head] = fast * (0.3f + 0.7f * MathUtils.clamp(turn, 0f, 1f));
+        strength[head] = vapour(speed, shed);
+        carveK = bleed(speed, shed);
         for (int k = 0; k < 2; k++) {
             a.set(tips[k]).mul(rot).add(pos);
             px[k][head * 3] = a.x; px[k][head * 3 + 1] = a.y; px[k][head * 3 + 2] = a.z;
@@ -71,10 +103,11 @@ public final class Trails implements Disposable {
                 // reaches the camera, so it shows where the path bends away, as on a carve.
                 float a0 = alpha(s0) * nearFade(cam, a), a1 = alpha(s1) * nearFade(cam, b);
                 if (a0 <= 0.003f && a1 <= 0.003f) continue;
-                strip(cam, a, b, 0.05f + 0.12f * age[s0] / LIFE, 0.05f + 0.12f * age[s1] / LIFE, a0, a1, trailColor[0], trailColor[1], trailColor[2]);
+                strip(cam, a, b, width(s0), width(s1), a0, a1, trailColor[0], trailColor[1], trailColor[2]);
             }
         }
         streaks(cam, vel, speed);
+        carveStreaks(cam, vel, speed);
         imm.end();
         Gdx.gl.glDepthMask(true);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -88,6 +121,10 @@ public final class Trails implements Disposable {
     private float alpha(int s) {
         float t = 1f - age[s] / LIFE;
         return 0.5f * strength[s] * t * t;
+    }
+
+    private float width(int s) {
+        return 0.05f + 0.12f * age[s] / LIFE;
     }
 
     private void streaks(Camera cam, Vector3 vel, float speed) {
@@ -109,6 +146,34 @@ public final class Trails implements Disposable {
             float al = 0.15f * k * edge * MathUtils.clamp((ahead - 4f) / 14f, 0f, 1f);
             b.set(vel).scl(-len / speed).add(s);
             strip(cam, s, b, 0.05f, 0.02f, al, 0f, streakColor[0], streakColor[1], streakColor[2]);
+        }
+    }
+
+    /**
+     * Lines in the air close round the line of sight (so round the board, 7 m ahead of the camera),
+     * longer and brighter than the wind streaks, spawned only while a turn bleeds speed; fixed in
+     * the air, so a carve sweeps them across the view. At 250 m/s each lives ~0.2 s.
+     */
+    private void carveStreaks(Camera cam, Vector3 vel, float speed) {
+        boolean spawn = carveK > 0.02f && speed > 1f;
+        if (speed < 1f) { for (Vector3 s : carve) s.x = Float.NaN; return; }
+        float len = speed * 0.045f;
+        side.set(cam.direction).crs(cam.up).nor();
+        for (Vector3 s : carve) {
+            float ahead = Float.isNaN(s.x) ? -1f : tmp.set(s).sub(cam.position).dot(cam.direction);
+            if (ahead < 1f || s.dst2(cam.position) > 70f * 70f) {
+                if (!spawn) { s.x = Float.NaN; continue; }
+                float d = Float.isNaN(s.x) ? 10f + rng.nextFloat() * 50f : 40f + rng.nextFloat() * 25f;
+                float ang = rng.nextFloat() * MathUtils.PI2, rad = 2.5f + rng.nextFloat() * 9f;
+                s.set(cam.position).mulAdd(cam.direction, d)
+                        .mulAdd(side, MathUtils.cos(ang) * rad * 1.5f).mulAdd(cam.up, MathUtils.sin(ang) * rad);
+                ahead = d;
+            }
+            float edge = MathUtils.clamp((65f - ahead) / 20f, 0f, 1f);
+            float al = 0.45f * carveK * edge * MathUtils.clamp((ahead - 3f) / 8f, 0f, 1f);
+            if (al <= 0.003f) continue;
+            b.set(vel).scl(-len / speed).add(s);
+            strip(cam, s, b, 0.07f, 0.02f, al, 0f, streakColor[0], streakColor[1], streakColor[2]);
         }
     }
 

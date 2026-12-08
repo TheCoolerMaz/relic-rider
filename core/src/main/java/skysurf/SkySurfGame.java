@@ -97,7 +97,6 @@ public final class SkySurfGame extends ApplicationAdapter {
     private final Feel feel = new Feel();
     private Texture vignette, white;
     private float riderLean, lastRoll, lastHeading;
-    private final Vector3 lastVelDir = new Vector3();
     /** A crash in free flight or a race: the world holds this long on the wreck before the reset. */
     private static final float CRASH_HOLD = 0.75f;
     private float crashHold, fadeIn;
@@ -687,7 +686,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     /**
-     * The rider leans toward the turn (A/D and the roll rate), and the rails leave vapour trails;
+     * The rider leans toward the turn (A/D and the roll rate), and the rails leave vapour trails (thick while a turn bleeds speed);
      * view only, from the drawn pose.
      */
     private void animateRider(float delta, boolean shown) {
@@ -700,15 +699,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         com.badlogic.gdx.graphics.g3d.model.Node rider = boardInst.getNode(Meshes.RIDER);
         rider.rotation.set(Vector3.Z, riderLean);
         boardInst.calculateTransforms();
-        // How hard the path is turning, for the trails: 90 deg/s and more is full.
-        float turn = 0f;
-        if (board.speed > 1f) {
-            tmpV.set(board.vel).scl(1f / board.speed);
-            float c = MathUtils.clamp(tmpV.dot(lastVelDir), -1f, 1f), sn = tmpV.crs(lastVelDir).len();
-            turn = (float) Math.atan2(sn, c) * MathUtils.radDeg / Math.max(delta, 1e-3f) / 90f;
-            lastVelDir.set(board.vel).scl(1f / board.speed);
-        }
-        if (shown) trails.record(drawPos, drawRot, board.speed, turn + Math.abs(board.slipDeg) / 15f, delta);
+        if (shown) trails.record(drawPos, drawRot, board.speed, board.turnShed, delta);
         else trails.clear();
     }
 
