@@ -98,6 +98,7 @@ public final class FlightModel {
         rotate(in, t, dt);
         bankAndRight(t, dt);
         glide(t, dt);
+        ceiling(t);
         // Turn drag: speed lost for how far the path turned this step (like a wing's induced drag).
         if (t.turnDrag > 0 && turnAccum > 0) vel.scl((float) Math.exp(-t.turnDrag * turnAccum));
 
@@ -364,6 +365,35 @@ public final class FlightModel {
             vel.mulAdd(hr, horizSpeed * k).mulAdd(tmp, -k);
             if (sv > 1e-3f) turnAccum += angleTo(dir0);
         }
+    }
+
+    /**
+     * The ceiling (thin air), in the dogfight modes only (free flight and races keep the open sky,
+     * the globe's atmosphere seen from altitude): from ceilingBand below `ceiling` the steepest climb the air holds
+     * tapers from 90 deg to level at the ceiling, and past it to an 18 deg descent. A board
+     * climbing steeper than that has its nose and path turned down together (no slip), so it is a
+     * turn like any other and turn drag charges it: a vertical climb into the band levels off by
+     * the ceiling, losing about a third of its speed. Level flight and dives are untouched.
+     */
+    private void ceiling(Tunables t) {
+        if (t.ceiling <= 0f || !t.dogfight) return;
+        float band = Math.max(1f, t.ceilingBand);
+        float s = (planet.altitude(pos) - (t.ceiling - band)) / band;
+        float sp = vel.len();
+        if (s <= 0f || sp < 1e-3f) return;
+        float vy = vel.dot(localUp);
+        float climb = MathUtils.atan2(vy, tmp.set(vel).mulAdd(localUp, -vy).len());
+        float excess = climb - MathUtils.HALF_PI * (1f - Math.min(s, 1.2f));
+        if (excess <= 0f) return;
+        hr.set(vel).crs(localUp);                                // right of the path, horizontal
+        if (hr.len2() < 1e-6f * sp * sp) hr.set(right);
+        hr.nor();
+        q.setFromAxisRad(hr, -excess);                           // a positive angle about it raises the path
+        rot.mulLeft(q);
+        rot.nor();
+        vel.mul(q);
+        turnAccum += excess;
+        updateAxes();
     }
 
     /** Do a Barrel Roll's thrust: full acceleration from rest, fading to nothing at maxThrust. */

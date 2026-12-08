@@ -32,6 +32,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   ~13 deg, path turns ~40 deg/s, straight within ~0.5 s of release") and name the force that
   limits it (airflow alignment, grip, drag). Show the designer for a new mechanic, then make the
   numbers tests. Round 12 built a tail push with nothing limiting it and it spun out at 100 m/s.
+- Ceiling (`FlightModel.ceiling`, `ceiling` 700 / `ceilingBand` 200): in the dogfight modes only
+  (`dogfight` true), climbs taper to level at the ceiling for every board, player and pursuer; free
+  flight and races stay open for the atmosphere seen from altitude. `FlightModelTest` turns it off in setUp (its tests fly
+  at 1000 m); tests that place boards above 500 m must expect it.
 - World shape: `planetRadius` 0 = flat plane, > 0 = globe (centre (0, -R, 0), spawn at the north
   pole). Up comes from `Planet.upAt` / `FlightModel.localUp`; small rotations use
   atan2(|cross|, dot); transforms from axes use `Basis.set(out, x, y, z, pos)`. `BannedCallsTest`

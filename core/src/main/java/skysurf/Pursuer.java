@@ -19,7 +19,9 @@ public final class Pursuer {
     public static final int PATROL = 0, ENGAGE = 1, EXTEND = 2, BREAK = 3, AVOID = 4, RETURN = 5;
     public static final String[] STATE_NAMES = {"patrol", "engage", "extend", "break", "avoid", "return"};
 
-    static final float EXTEND_TIME = 2f, BREAK_TIME = 2f, TAIL_TIME = 0.5f, TAIL_CONE = 30f, TAIL_RANGE = 600f;
+    static final float EXTEND_TIME = 2f, BREAK_TIME = 2f, TAIL_TIME = 1f, TAIL_CONE = 30f, TAIL_RANGE = 600f;
+    /** s after a break before it can break again: the window to track it through its turn and shoot. */
+    static final float BREAK_COOLDOWN = 4f;
     static final float MERGE_RANGE = 150f, LOOK_AHEAD = 1.5f, FLOOR = 40f, HARD_DECK = 100f, AVOID_TURN = 1.5f;
 
     public final FlightModel body = new FlightModel();
@@ -30,8 +32,9 @@ public final class Pursuer {
     public final Vector3 omega = new Vector3();
     public int state = ENGAGE;
     public boolean aware = true, sees;
-    public float stateTimer, tailTimer, unseen;
+    public float stateTimer, tailTimer, unseen, breakCooldown;
     public int breakSide = 1;
+    private float holdAlt;   // the height a break or extend holds
     private int resume = ENGAGE;   // the state AVOID hands back to
     private float breakTime = BREAK_TIME;
 
@@ -55,7 +58,7 @@ public final class Pursuer {
         state = resume = ENGAGE;
         aware = true;
         sees = false;
-        stateTimer = tailTimer = unseen = 0;
+        stateTimer = tailTimer = unseen = breakCooldown = 0;
         havePrev = false;
         turnSmooth = 0;
         pullCap = t.pursuerMaxTurn * MathUtils.degRad;
@@ -104,7 +107,8 @@ public final class Pursuer {
 
         // On its tail: the player within TAIL_RANGE and TAIL_CONE of its six, seen.
         boolean onTail = sees && range < TAIL_RANGE && angle(b.set(m.fwd).scl(-1f), a) < TAIL_CONE * MathUtils.degRad;
-        tailTimer = onTail ? tailTimer + dt : 0f;
+        if (state != BREAK) breakCooldown = Math.max(0f, breakCooldown - dt);
+        tailTimer = onTail && breakCooldown <= 0f ? tailTimer + dt : 0f;
 
         float maxTurn = t.pursuerMaxTurn;
         stateTimer += dt;
@@ -119,12 +123,12 @@ public final class Pursuer {
                     orbit(t);
                     break;
                 case EXTEND:
-                    horizontal(m.vel).nor().mulAdd(m.localUp, 0.35f).nor();
+                    extendWant(t);
                     if (stateTimer >= EXTEND_TIME) enter(ENGAGE);
                     break;
                 case BREAK:
-                    want.set(m.fwd).rotate(m.localUp, -90f * breakSide);   // a hard turn to one side, right = negative
-                    if (stateTimer >= breakTime) enter(ENGAGE);
+                    breakWant();
+                    if (stateTimer >= breakTime) { enter(ENGAGE); breakCooldown = BREAK_COOLDOWN; }
                     break;
                 case RETURN:
                     want.set(post).sub(m.pos);
@@ -150,27 +154,59 @@ public final class Pursuer {
             steer(want.set(post).sub(m.pos).nor(), t.pursuerMaxTurn, t);
             return false;
         }
+        a.set(pp).sub(m.pos);
         if (tailTimer >= TAIL_TIME) {
+            // A level break toward the side the player is on (into the attack), so it reads the
+            // same every time; only its length jitters.
             enter(BREAK);
-            breakSide = rng.nextBoolean() ? 1 : -1;
+            breakSide = a.dot(m.right) >= 0f ? 1 : -1;
             breakTime = BREAK_TIME * (0.8f + 0.4f * rng.nextFloat());
+            holdAlt = m.altitude;
             tailTimer = 0;
-        } else if (range < MERGE_RANGE && b.set(pp).sub(m.pos).dot(a.set(m.vel).sub(pv)) > 0f) {
-            enter(EXTEND);   // about to pass through the player (an overshoot or a head-on pass): fly out and come back
+        } else if (range < MERGE_RANGE && a.dot(m.fwd) > 0f && a.dot(b.set(m.vel).sub(pv)) > 0f) {
+            // About to pass through a player ahead of it (its overshoot or a head-on pass): fly out
+            // level and come back. A player overshooting it from behind is not its cue to run.
+            enter(EXTEND);
+            holdAlt = m.altitude;
         }
         if (state != ENGAGE) {   // re-run the new state's steering on this step
-            if (state == BREAK) want.set(m.fwd).rotate(m.localUp, -90f * breakSide);
-            else horizontal(m.vel).nor().mulAdd(m.localUp, 0.35f).nor();
+            if (state == BREAK) breakWant(); else extendWant(t);
             steer(want, t.pursuerMaxTurn, t);
             return false;
         }
-        if (haveLead) want.set(lead); else want.set(pp).sub(m.pos).nor();
+        if (haveLead) want.set(lead); else want.set(a).nor();
+        // A target in its rear half is reached with a level turn toward its side (and toward its
+        // height), not a loop: pulling toward a point near its six from whatever roll it had sent
+        // it climbing vertically or flipping as the player crossed a few metres either way.
+        if (want.dot(m.fwd) < 0f) {
+            float side = want.dot(m.right) >= 0f ? -90f : 90f;   // right = negative
+            horizontal(m.fwd).nor().rotate(m.localUp, side);
+            hold(m.planet.altitude(pp));
+        }
         // A hard deck: near the ground it won't point down, however low the player flies.
         float down = -want.dot(m.localUp);
         if (down > 0f && m.altitude < HARD_DECK)
             want.mulAdd(m.localUp, down * MathUtils.clamp((HARD_DECK - m.altitude) / (HARD_DECK - FLOOR), 0f, 1f)).nor();
         steer(want, t.pursuerMaxTurn, t);
         return sees && leadOffDeg >= 0f && leadOffDeg <= t.pursuerFireCone && range <= t.pursuerFireRange;
+    }
+
+    /** A level hard turn to breakSide at the height it broke at. */
+    private void breakWant() {
+        FlightModel m = body;
+        horizontal(m.fwd).nor().rotate(m.localUp, -90f * breakSide);   // right = negative
+        hold(holdAlt);
+    }
+
+    /** Straight out, level, drifting back toward its patrol height. */
+    private void extendWant(Tunables t) {
+        horizontal(body.vel).nor();
+        hold(MathUtils.lerp(holdAlt, t.pursuerAltitude, MathUtils.clamp(stateTimer / EXTEND_TIME, 0f, 1f)));
+    }
+
+    /** Tilt the unit, level `want` toward height `alt`: up to ~17 deg, full at 150 m off. */
+    private void hold(float alt) {
+        want.mulAdd(body.localUp, MathUtils.clamp((alt - body.altitude) / 500f, -0.3f, 0.3f)).nor();
     }
 
     private void enter(int s) {

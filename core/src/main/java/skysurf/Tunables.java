@@ -99,6 +99,11 @@ public final class Tunables {
     public float pursuerSpawnDistance = 2000f;
     public float pursuerAltitude = 150f; // m; spawn and patrol height
 
+    // Ceiling (thin air, FlightModel.ceiling), dogfight modes only: from ceilingBand below it the steepest
+    // climb tapers to level, so no board (player or pursuer) fights above it. Clouds sit at 190-460 m, pillars up to 290 m.
+    public float ceiling = 700f;         // m; 0 = no ceiling
+    public float ceilingBand = 200f;     // m below the ceiling where climbs start to flatten
+
     // Turn drag: every turn of the path costs speed, speed x e^(-turnDrag x radians turned), from any
     // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
     public float turnDrag = 0.25f;

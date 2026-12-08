@@ -2,6 +2,7 @@ package skysurf;
 
 import static org.junit.Assert.*;
 
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
@@ -211,7 +212,7 @@ public class PursuerTest {
         Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
         int steps = 0;
         while (g.body.state != Pursuer.BREAK && steps < 120) { step(false); steps++; }
-        assertEquals("breaks after half a second on its tail", Pursuer.BREAK, g.body.state);
+        assertEquals("breaks after a second on its tail", Pursuer.BREAK, g.body.state);
         assertEquals(Pursuer.TAIL_TIME, steps * DT, 0.1f);
 
         arena();
@@ -220,6 +221,112 @@ public class PursuerTest {
         boolean extended = false;
         for (int i = 0; i < 300 && !extended; i++) { step(false); extended = g.body.state == Pursuer.EXTEND; }
         assertTrue("a head-on pass makes it extend", extended);
+    }
+
+    // ---- Readable: a chaser on its tail gets the kill, and the fight stays low ---------------------
+
+    /**
+     * A player on its tail, flown as a human might: aims where it saw the pursuer 0.25 s ago (at
+     * its lead once locked), turn rate building at 300 deg/s^2 up to the player's 86 deg/s, speed
+     * falling with the turn as in the brief's table, firing with the nose within the 5 deg assist
+     * and 800 m. Returns {seconds to the kill (40 = none), its highest altitude, breaks}.
+     */
+    float[] chaseFromItsTail(float headingDeg) {
+        arena();
+        Vector3 dir = new Vector3(0, 0, -1).rotate(new Vector3(0, 1, 0), headingDeg);
+        board(new Vector3(0, 300, 0), dir, LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0).mulAdd(dir, 400f), dir, LIVE_CRUISE);
+        Vector3[] seen = new Vector3[15];
+        for (int i = 0; i < seen.length; i++) seen[i] = new Vector3(g.pos);
+        Vector3 want = new Vector3(), axis = new Vector3();
+        float speed = LIVE_CRUISE, rate = 0, top = 0, time = 0;
+        int breaks = 0, last = -1;
+        for (int n = 0; time < 40f && g.alive && !df.dead; n++, time += DT) {
+            Vector3 old = seen[n % seen.length];
+            want.set(df.locked == g && df.haveLead ? new Vector3(df.lead).add(old).sub(g.pos) : old).sub(b.pos).nor();
+            old.set(g.pos);
+            Vector3 v = new Vector3(b.vel).nor();
+            float ang = (float) Math.atan2(axis.set(v).crs(want).len(), v.dot(want));
+            rate += MathUtils.clamp(Math.min(86f, ang * MathUtils.radDeg / 0.25f) - rate, -300f * DT, 300f * DT);
+            float turn = Math.min(ang, rate * MathUtils.degRad * DT);
+            speed += (Math.min(LIVE_CRUISE, 160f / (0.5f + 0.25f * rate * MathUtils.degRad)) - speed) * (1f - (float) Math.exp(-DT / 1.5f));
+            if (ang > 1e-5f) v.rotateRad(axis.nor(), turn);
+            board(new Vector3(b.pos), v, speed);
+            b.pos.mulAdd(b.vel, DT);
+            df.step(b, ang * MathUtils.radDeg < 5f && g.pos.dst(b.pos) < 800f, t, DT);
+            df.clearEvents();
+            if (g.body.state != last && (last = g.body.state) == Pursuer.BREAK) breaks++;
+            top = Math.max(top, g.body.body.altitude);
+        }
+        return new float[] {g.alive ? 40f : time, top, breaks};
+    }
+
+    /**
+     * Before (2026-12-07): its break turned 90 deg from its own pitched nose, so each break kept
+     * the climb it started with and the next ratcheted it up, and a player behind it was turned
+     * toward by a loop: a chaser on its tail never killed it in 40 s and followed it to 3.6 km.
+     * Now: level breaks into the attack after 1 s, at most one per 4 s, level reversals.
+     */
+    @Test public void aChaserOnItsTailGetsTheKillAndTheFightStaysLow() {
+        for (float heading = 0; heading < 360f; heading += 90f) {
+            float[] r = chaseFromItsTail(heading);
+            System.out.printf("chased from its tail (heading %.0f): killed after %.1f s, %.0f breaks, highest %.0f m%n", heading, r[0], r[2], r[1]);
+            assertTrue("killed within 12 s: " + r[0], r[0] < 12f);
+            assertTrue("broke at least once", r[2] >= 1f);
+            assertTrue("stayed under the ceiling's band (500 m): " + r[1], r[1] < 600f);
+        }
+    }
+
+    @Test public void itsBreakIsALevelTurnTowardThePlayer() {
+        for (int side = -1; side <= 1; side += 2) {
+            arena();
+            board(new Vector3(60f * side, 300, 300), new Vector3(0, 0, -1), LIVE_CRUISE);   // behind, off to one side
+            Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+            int steps = 0;
+            while (g.body.state != Pursuer.BREAK && steps++ < 200) step(false);
+            assertEquals(Pursuer.BREAK, g.body.state);
+            assertEquals("turns toward the player's side", side, g.body.breakSide);
+            float alt0 = g.body.body.altitude, lo = alt0, hi = alt0;
+            Vector3 v0 = new Vector3(g.body.body.vel).nor();
+            while (g.body.state == Pursuer.BREAK) {
+                step(false);
+                lo = Math.min(lo, g.body.body.altitude);
+                hi = Math.max(hi, g.body.body.altitude);
+            }
+            float turned = Math.signum(new Vector3(v0).crs(g.body.body.vel).y) * -1f;   // + = right
+            System.out.printf("break to the %s: height %.0f..%.0f m from %.0f%n", side > 0 ? "right" : "left", lo, hi, alt0);
+            assertEquals("turned toward the player", (float) side, turned, 0f);
+            assertTrue("level: within 40 m, " + lo + ".." + hi, hi - alt0 < 40f && alt0 - lo < 40f);
+        }
+    }
+
+    @Test public void itBreaksAtMostOncePerCooldown() {
+        arena();
+        board(new Vector3(0, 300, 300), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        float lastEnd = -1, time = 0;
+        int last = -1;
+        for (; time < 20f; time += DT) {
+            // Teleport the player to 300 m behind it every step: always on its tail.
+            Vector3 back = new Vector3(g.body.body.vel).nor();
+            board(new Vector3(g.pos).mulAdd(back, -300f), back, LIVE_CRUISE);
+            step(false);
+            int s = g.body.state;
+            if (s == Pursuer.BREAK && last != Pursuer.BREAK && lastEnd >= 0)
+                assertTrue("next break " + (time - lastEnd) + " s after the last", time - lastEnd >= Pursuer.BREAK_COOLDOWN + Pursuer.TAIL_TIME - 0.1f);
+            if (s != Pursuer.BREAK && last == Pursuer.BREAK) lastEnd = time;
+            last = s;
+        }
+        assertTrue("broke more than once in 20 s", lastEnd > 0);
+    }
+
+    @Test public void aPlayerOvershootingFromBehindDoesNotMakeItExtend() {
+        arena();
+        board(new Vector3(0, 300, 200), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), 200f);
+        boolean extended = false;
+        for (int i = 0; i < 50; i++) { step(false); extended |= g.body.state == Pursuer.EXTEND; }   // player passes it at 120 m/s closing
+        assertFalse(extended);
     }
 
     // ---- Waves -----------------------------------------------------------------------------------

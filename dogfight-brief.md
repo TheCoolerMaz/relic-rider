@@ -353,6 +353,55 @@ Measured (`PursuerTest`), against the predictions:
 Not checked: the pursuer up close in a frame (seen at range with the lock bracket and lead
 diamond), a full wave played by hand, and pursuers in the web build.
 
+### Round 3: less tricksy pursuers, and a ceiling (2026-12-07)
+
+Designer: "make the pursuers less tricksy; add a maximum altitude in an elegant way so we aren't
+chasing pursuers into the stratosphere".
+
+Found (headless, a chaser on its tail flown like a human: 0.25 s late, turn rate building at
+300 deg/s^2 to 86 deg/s, firing inside the 5 deg assist): it never killed the pursuer in 40 s, and
+followed it to 3.6 km. Two causes in the pilot:
+- **Its break climbed.** It turned 90 deg from its own nose, so a break started nose-up kept that
+  climb, and the next one ratcheted it higher (pitch 70-85 deg within a few breaks).
+- **A player in its rear half was turned toward by a loop.** Pulling toward a point near its six
+  from whatever roll it had climbed vertically or flipped as the player crossed a few metres
+  either way. It also broke every 0.5 s on its tail to a random side, and extended (climbing
+  19 deg at 345 m/s) whenever the player overshot it from behind.
+
+Changed:
+- Break: a **level** hard turn **toward the side the player is on** (into the attack), after
+  **1 s** on its tail (was 0.5), at most once per **4 s** (`BREAK_COOLDOWN`); only its length
+  (1.6-2.4 s) still jitters from its seeded RNG.
+- A player in its rear half is reached by a level turn toward their side, tilting toward their
+  height (at most ~17 deg).
+- Extend: only when the player is ahead of it (its overshoot, a head-on pass); flies out level,
+  drifting back toward `pursuerAltitude`.
+- **The ceiling (thin air)**, in `FlightModel`, so it binds the player and pursuers alike, in the
+  dogfight modes only (free flight and races keep the open sky for the globe's atmosphere, which
+  landed the same day and is meant to be seen from 2.5-8 km): from
+  `ceilingBand` 200 m below `ceiling` 700 m the steepest climb the air holds tapers from 90 deg to
+  level, past it to an 18 deg descent. Nose and path turn down together (no slip), charged as a
+  turn by turn drag. Level flight and dives are untouched. The HUD's altitude reads
+  "ceiling 700 m" in the accent inside the band. 700 m is ~240 m above the cloud tops (460 m);
+  pillars stand to 290 m.
+
+Measured:
+
+| Case | Before | After |
+|---|---|---|
+| chaser on its tail, 4 headings: kill | none in 40 s | 5.9-8.2 s, 1-2 breaks each |
+| highest it flew in that chase | 3.6 km | 302-521 m |
+| break height change | climbs into the vertical | within 30 m (level) |
+| vertical climb at full thrust into the ceiling | climbs forever (~290 m/s straight up) | tops at 700.0 m, slowest 244 m/s (from ~305), ends level; flat and globe |
+| 30 deg climb | - | first flattened at 637 m (predicted 633) |
+| above it (1000 m, nose up 20) | - | never climbs, under 700 m after 3.2 s at -18 deg |
+| in the game, a held 49 deg climb (capture) | - | levels at 700 m, 297 m/s |
+
+Unchanged and rechecked: straight escape caught in 15.9 s, a 86 deg/s circle out-turns it (0%
+firing solution), straight flight under its guns fatal in 8.0 s, 0 of 30 low pillar chases crash.
+Not checked: a wave flown by hand (the chaser is a script, not a person), head-on jousting
+(the scripted chaser kills it head-on in 2.1 s for 24 hull, as before).
+
 ## Code layout (both phases)
 
 Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`RaceTrack`;
@@ -381,6 +430,9 @@ awkward; asked for a loose auto-aim or target lock. Built the lock and 3 deg ass
 
 **Round 2 (2026-12-07, the designer):** turrets too accurate, shells exploded too large, and the
 lock not forgiving enough. Retuned above (round 2).
+
+**Round 3 (2026-12-07, the designer, phase B):** pursuers too tricksy, and fights drifted into the
+stratosphere. Calmer pilot and a 700 m ceiling above (round 3).
 
 ## Decision
 

@@ -1381,9 +1381,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         float numW = fonts.width(fonts.display, spd, 46f * k);
         fonts.draw(batch, fonts.display, spd, w / 2f + numW / 2f - 26f * k, sy0 + 62f * k, 46f * k, HUD_TEXT, Align.right);
         fonts.draw(batch, fonts.ui, "m/s", w / 2f + numW / 2f - 20f * k, sy0 + 44f * k, 17f * k, HUD_MUTED, Align.left);
-        fonts.draw(batch, fonts.ui, "alt", sx0 + sw + 16f * k, sy0 + 34f * k, 14f * k, HUD_MUTED, Align.left);
+        // In the ceiling's band (where climbs start to flatten) the label says so, in the accent.
+        boolean thin = tunables.ceiling > 0f && tunables.dogfight && board.altitude > tunables.ceiling - tunables.ceilingBand;
+        fonts.draw(batch, fonts.ui, thin ? "ceiling " + Math.round(tunables.ceiling) + " m" : "alt", sx0 + sw + 16f * k, sy0 + 34f * k,
+                14f * k, thin ? MENU_ACCENT : HUD_MUTED, Align.left);
         fonts.draw(batch, fonts.ui, Math.round(Math.max(0f, board.altitude - FlightModel.GROUND_CLEARANCE)) + " m",
-                sx0 + sw + 16f * k, sy0 + 18f * k, 19f * k, HUD_TEXT, Align.left);
+                sx0 + sw + 16f * k, sy0 + 18f * k, 19f * k, thin ? MENU_ACCENT : HUD_TEXT, Align.left);
         if (Math.abs(board.slipDeg) >= 3f)
             fonts.draw(batch, fonts.ui, "slip " + Math.round(Math.abs(board.slipDeg)) + "°", sx0 - 16f * k, sy0 + 18f * k, 17f * k, HUD_MUTED, Align.right);
 

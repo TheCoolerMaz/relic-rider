@@ -15,6 +15,7 @@ public class FlightModelTest {
     @Before public void setUp() {
         t = new Tunables();
         t.planetRadius = 0;   // these tests are for the flat world; globe tests set their own
+        t.ceiling = 0;        // many fly at 1000 m for room; the ceiling's own tests turn it on
         m = new FlightModel();
         m.reset(t);
         in = new BoardInput();
@@ -269,6 +270,96 @@ public class FlightModelTest {
         assertTrue("0.5 s roll: ~3 m, got", barrelRoll(0.5f) < 10f);
         t.bankRollFade = 0;
         assertTrue("without the fade the same roll dives (~159 m)", barrelRoll(1f) > 120f);
+    }
+
+    // --- Ceiling (thin air) --------------------------------------------------------
+
+    /** Live cruise at `alt`, nose `pitch` deg up, ceiling 700 m with its climbs flattening from 500 (a dogfight mode). */
+    void underCeiling(float radius, float alt, float pitch) {
+        t.planetRadius = radius;
+        t.dogfight = true;
+        t.ceiling = 700; t.ceilingBand = 200;
+        liveCruise();
+        Vector3 up = m.planet.upAt(new Vector3(0, alt, 0), new Vector3());
+        Vector3 p = m.planet.isGlobe() ? m.planet.pointAbove(up, alt, new Vector3()) : new Vector3(0, alt, 0);
+        m.resetTo(t, p, new Vector3(0, 0, -1), 320f);
+        m.rot.mulLeft(new com.badlogic.gdx.math.Quaternion(m.right, pitch));
+        m.updateAxes();
+        m.vel.set(m.fwd).scl(320f);
+    }
+
+    /**
+     * A vertical climb at full thrust (~300 m/s) is turned level by the ceiling, never above it.
+     * Turn drag alone would keep e^(-0.25 x pi/2) = 68% of its speed; thrust through the ~1 s
+     * level-off makes it ~80% (measured 244 of ~305 m/s). Flat world and globe alike.
+     */
+    @Test public void aVerticalClimbLevelsOffAtTheCeiling() {
+        for (float radius : new float[] {0f, 5000f}) {
+            underCeiling(radius, 300, 89.9f);
+            float top = 0, slowest = 999;
+            for (int i = 0; i < 6 * 60; i++) {
+                m.step(in, t, DT);
+                top = Math.max(top, m.altitude);
+                slowest = Math.min(slowest, m.speed);
+            }
+            System.out.printf("ceiling, radius %.0f: vertical climb from 300 m tops out at %.1f m, slowest %.0f m/s, ends pitch %.1f deg at %.0f m/s%n",
+                    radius, top, slowest, m.pitchDeg, m.speed);
+            assertTrue("never above the ceiling: " + top, top <= 700.5f);
+            assertTrue("reaches it: " + top, top > 690f);
+            assertEquals("ends level", 0f, m.pitchDeg, 3f);
+            assertTrue("pays for the turn: slowest " + slowest, slowest > 200f && slowest < 270f);
+        }
+    }
+
+    /** Free flight and races keep the open sky (the globe's atmosphere is seen from km up). */
+    @Test public void outsideTheDogfightModesThereIsNoCeiling() {
+        underCeiling(5000f, 300, 89.9f);
+        t.dogfight = false;
+        run(6f);
+        assertTrue("climbs on past 700 m: " + m.altitude, m.altitude > 1500f);
+    }
+
+    /** Below the band, and level inside it, the ceiling changes nothing. */
+    @Test public void levelFlightUnderTheCeilingIsUntouched() {
+        underCeiling(0f, 680, 0f);
+        run(5f);
+        float alt = m.altitude, speed = m.speed;
+        t.ceiling = 0;
+        underCeiling(0f, 680, 0f);
+        t.ceiling = 0;
+        run(5f);
+        assertEquals(m.altitude, alt, 0.01f);
+        assertEquals(m.speed, speed, 0.01f);
+    }
+
+    /** A 30 deg climb is first flattened 2/3 of the way up the band (633 m) and levels at the top. */
+    @Test public void aShallowClimbIsFlattenedOnlyNearTheTop() {
+        underCeiling(0f, 400, 30f);
+        float firstTouched = -1, top = 0;
+        for (int i = 0; i < 8 * 60; i++) {
+            float pitch = m.pitchDeg;
+            m.step(in, t, DT);
+            if (firstTouched < 0 && m.pitchDeg < pitch - 0.05f) firstTouched = m.altitude;
+            top = Math.max(top, m.altitude);
+        }
+        System.out.printf("ceiling: a 30 deg climb is first flattened at %.0f m, tops out at %.1f m%n", firstTouched, top);
+        assertEquals(633f, firstTouched, 15f);
+        assertTrue(top <= 700.5f);
+    }
+
+    /** Spawned or carried above it, a board can't climb and is turned into an 18 deg descent until under it. */
+    @Test public void aboveTheCeilingItSinksBackUnderIt() {
+        underCeiling(0f, 1000, 20f);
+        float prev = m.altitude, time = 0;
+        while (m.altitude > 700f && time < 10f) {
+            m.step(in, t, DT);
+            time += DT;
+            assertTrue("never climbs above it", m.altitude <= prev + 1e-3f);
+            prev = m.altitude;
+        }
+        System.out.printf("ceiling: from 1000 m nose up 20 deg, under it after %.1f s, pitch %.0f deg%n", time, m.pitchDeg);
+        assertTrue("300 m at an 18 deg descent (~100 m/s): ~3 s, got " + time, time < 4f);
+        assertTrue(m.pitchDeg > -19f);
     }
 
     /** Roll to 45 deg over 0.25 s and hold for 2 s; returns degrees of heading turned. */

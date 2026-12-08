@@ -68,6 +68,8 @@
   "pursuerForget": 8.0,
   "pursuerSpawnDistance": 2000.0,
   "pursuerAltitude": 150.0,
+  "ceiling": 700.0,
+  "ceilingBand": 200.0,
   "turnDrag": 0.25,
   "maxThrust": 400.0,
   "thrustAccel": 160.0,
