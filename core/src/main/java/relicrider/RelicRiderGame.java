@@ -169,6 +169,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private boolean menuOpen, inGame, wasCaught, draggingSlider;
     private com.badlogic.gdx.Preferences prefs;   // per-player settings (mouse sensitivity); null in captures and scripted runs
     private int menuFrames;
+    // The boot menu's background: the board flies itself round the track (DemoFlight) until a mode or level starts.
+    private final DemoFlight demo = new DemoFlight(board);
+    private int demoSteps;
     private GameMode mode, fileMode;   // what is being flown; what tunables.json last said
     // Campaign (levels-brief.md): the level being flown (null in the menu's modes), its rings and relic.
     private Level level;
@@ -236,6 +239,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (shotPath == null && script == null);
         inGame = !menuOpen;
         if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
+        if (demoing()) startDemo();
         // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
         // the web). Captures and scripted runs leave them out, so they stay reproducible.
         if (shotPath == null && script == null) {
@@ -633,7 +637,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         float pulse = theme.ringPulse > 0f ? 1f + theme.ringPulseDepth * MathUtils.sin(MathUtils.PI2 * t / theme.ringPulse) : 1f;
         float[] gl = theme.ringGlow, sp = theme.ringSpark;
         for (int k = 0; k < ringInsts.size; k++) {
-            if (!menuOpen) ringAge[k] += delta;
+            if (!paused()) ringAge[k] += delta;
             if (ringCentres.get(k).dst2(drawPos) >= cull * cull) continue;
             ModelInstance inst = ringInsts.get(k);
             float pop = ringPop(ringAge[k]), flash = ringFlash(ringAge[k]) + 0.5f * ringLock[k];
@@ -835,6 +839,55 @@ public final class RelicRiderGame extends ApplicationAdapter {
         return true;
     }
 
+    /** The boot menu is up: the demo flies behind it (nothing has been flown yet). */
+    private boolean demoing() { return menuOpen && !inGame; }
+
+    /** The world waits behind the menu (a flight paused with Esc). */
+    private boolean paused() { return menuOpen && inGame; }
+
+    /** Put the board on the demo's path and the camera behind it. */
+    private void startDemo() {
+        demo.reset(tunables, track);
+        if (race != null) race.next = demo.next;
+        clearEffects();
+        snapshot();
+        chase.snap();
+    }
+
+    /** One step of the demo flight: gates light and pop as it threads them; a crash (no track) starts it again. */
+    private void stepDemo() {
+        snapshot();
+        int gate = demo.step(track, world, tunables, STEP);
+        demoSteps++;
+        if (gate >= 0) {
+            ringBoost(-1 - gate, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
+            gatePassed = gate;
+            race.next = demo.next;   // the gate it flies to glows; beginRun's race.restart() puts it back
+        }
+        if (board.crashed || world.hitsPillarAlong(prevPos, board.pos, 0.6f)) {
+            spawnBoard();
+            if (race != null) spawnAtStart();
+            startDemo();
+        }
+    }
+
+    /**
+     * The boot menu's framing: turn the view so the board sits in the middle of the space right of
+     * the panel (a view offset after the follow, like the shake: the follow never sees it).
+     */
+    private void frameDemo() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        if (w <= 0 || h <= 0) return;
+        menu.layout(w, h);
+        float x = (menu.panelX + menu.panelW + w) / 2f;                    // pixels from the left
+        float ndc = MathUtils.clamp(2f * x / w - 1f, 0f, 0.8f);
+        float halfV = chase.cam.fieldOfView * 0.5f * MathUtils.degRad;
+        float tanHalfH = (float) Math.tan(halfV) * w / (float) h;
+        float yaw = MathUtils.atan2(ndc * tanHalfH, 1f) * MathUtils.radDeg;  // + turns the view left: the board moves right
+        chase.cam.direction.rotate(chase.cam.up, yaw).nor();
+        chase.cam.update();
+    }
+
     private boolean canQuit() { return Gdx.app.getType() != com.badlogic.gdx.Application.ApplicationType.WebGL; }
 
     /** Menu keys arrive as events, so a tap shorter than a frame still counts. */
@@ -885,7 +938,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void setLook(int d) {
         if (!menu.cycleLook(d)) return;
         chosenLook = Theme.ALL[menu.look];
-        applyTheme(chosenLook);   // over a level too, until the next level starts in its own
+        applyTheme(chosenLook);   // the row is offered only in Free flight, so this is always the look it flies in
         if (prefs == null) return;
         prefs.putString("look", theme.label);
         prefs.flush();
@@ -1159,10 +1212,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Gdx.graphics.getDeltaTime();
-        if (menuOpen) {   // the world waits: no polled keys, mouse motion dropped
+        if (menuOpen) {   // no polled keys, mouse motion dropped; a paused flight waits (the boot menu's demo flies on)
             mouse.takeX();
             mouse.takeY();
-            accumulator = 0;
+            if (paused()) accumulator = 0;
         } else gatherInput();
         // The browser drops pointer lock on Esc or a tab switch: treat that as opening the menu.
         boolean caught = Gdx.input.isCursorCatched();
@@ -1170,6 +1223,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
         wasCaught = caught;
 
         accumulator += Math.min(delta, 0.25f);
+        while (demoing() && accumulator >= STEP && (shotPath == null || demoSteps < shotStep)) {
+            stepDemo();
+            accumulator -= STEP;
+        }
         if (crashHold > 0f && !menuOpen) {   // the world holds on the wreck, then resets
             accumulator = 0f;
             crashHold -= delta;
@@ -1246,18 +1303,19 @@ public final class RelicRiderGame extends ApplicationAdapter {
         chase.fovKick = boostKick(1f - boostFx) * BOOST_FOV * MainMenu.SHAKE;
         chase.update(drawPos, drawRot, drawEdge, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) {
-            wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
+            wind.setSpeed(paused() || (dogfight != null && dogfight.dead) ? 0f : board.speed);
             wind.synth.windGain = Mix.fromDb(tunables.windDb);
             wind.synth.volume = menu.mix.effectsGain();
         }
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();
         shakeCamera(delta);
-        if (!menuOpen) particles.update(delta, planet);
+        if (demoing()) frameDemo();
+        if (!paused()) particles.update(delta, planet);
 
         boardInst.transform.set(drawPos, drawRot);
         boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
-        if (!menuOpen) animateRider(delta, boardShown);
+        if (!paused()) animateRider(delta, boardShown);
         // Shadow on the ground straight below, along local up, facing the board's heading.
         // On a hillside it lies along the slope (the ground's normal), lifted 0.15 m off it.
         float alt = planet.altitude(drawPos);
@@ -1281,7 +1339,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             float cull = sceneryReach.get(k);
             if (!planet.isGlobe() || sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
         }
-        if (!menuOpen) ringPasses(delta);
+        if (!paused()) ringPasses(delta);
         drawRings(delta, planet.isGlobe() ? 4000f : Float.MAX_VALUE);
 
         planet.upAt(chase.cam.position, WorldShader.viewUp);
@@ -1304,7 +1362,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                         : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
                 Material gm = gateInsts.get(k).materials.get(0);
                 ((ColorAttribute) gm.get(ColorAttribute.Diffuse)).color.set(c);
-                if (!menuOpen) gateAge[k] += delta;
+                if (!paused()) gateAge[k] += delta;
                 float flash = ringFlash(gateAge[k]), pop = ringPop(gateAge[k]);
                 Color fc = k == 0 ? GATE_START : GATE_NEXT;
                 ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(k == race.next ? 0.55f : 0.2f)
@@ -1353,7 +1411,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
         // A shot due within a second of a crash is taken 0.3 s into the crash hold, to show the wreck.
         boolean wreck = crashHold > 0f && crashHold <= CRASH_HOLD - 0.3f && stepCount >= shotStep - 60;
-        if (shotPath != null && (stepCount >= shotStep || wreck || (menuOpen && ++menuFrames > 5))) {
+        if (shotPath != null && (stepCount >= shotStep || wreck || (demoing() ? demoSteps >= shotStep : menuOpen && ++menuFrames > 5))) {
             saveFrame(Gdx.files.absolute(shotPath));
             Gdx.app.log("RelicRider", "shot saved " + shotPath);
             Gdx.app.exit();
@@ -2224,7 +2282,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     }
 
     /**
-     * The main menu over the dimmed, paused world: title, one row per choice (a level adds one line
+     * The main menu over the dimmed, paused world (at boot: beside the demo flight): title, one row per choice (a level adds one line
      * on what it is; nothing else explains itself), the selected row lit with an accent bar, the
      * keys that aren't obvious along the bottom.
      */
@@ -2237,8 +2295,16 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.setProjectionMatrix(hudMatrix);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(MENU_DIM);
-        shapes.rect(0, 0, w, h);
+        if (menu.title) {   // the demo plays on the right: dim behind the panel only, fading out across the screen
+            Color clear = tmpC.set(MENU_DIM.r, MENU_DIM.g, MENU_DIM.b, 0f);
+            float edge = menu.panelX + menu.panelW;
+            shapes.setColor(MENU_DIM);
+            shapes.rect(0, 0, edge, h);
+            shapes.rect(edge, 0, w - edge, h, MENU_DIM, clear, clear, MENU_DIM);
+        } else {
+            shapes.setColor(MENU_DIM);
+            shapes.rect(0, 0, w, h);
+        }
         roundRect(menu.panelX, menu.panelY, menu.panelW, menu.panelH, r, MENU_PANEL);
         float y0 = menu.rowY(menu.selected);
         roundRect(menu.panelX + 8f * k, y0 + 3f * k, menu.panelW - 16f * k, menu.rowH - 6f * k, 9f * k, MENU_ROW);

@@ -30,7 +30,7 @@ public final class Pursuer {
     public static final float NOSE = 9f, MUZZLE_SIDE = 0.45f, BODY = 4f;
     static final float MERGE_RANGE = 150f, LOOK_AHEAD = 1.5f, FLOOR = 40f, HARD_DECK = 100f, AVOID_TURN = 1.5f;
 
-    public final FlightModel body = new FlightModel();
+    public final FlightModel body;
     public final BoardInput in = new BoardInput();
     public final Gun gun = new Gun();
     public final Vector3 post = new Vector3();
@@ -55,12 +55,23 @@ public final class Pursuer {
     private final RandomXS128 rng;
     private final Vector3 want = new Vector3(), lead = new Vector3(), a = new Vector3(), b = new Vector3();
 
-    public Pursuer(long seed) { rng = new RandomXS128(seed); }
+    public Pursuer(long seed) { this(seed, new FlightModel()); }
+
+    /** A pilot for a board it doesn't own (the menu's demo flight flies the player's own). */
+    public Pursuer(long seed, FlightModel body) {
+        rng = new RandomXS128(seed);
+        this.body = body;
+    }
 
     /** Put it at p, nose along dir, at speed, hunting (aware of the player). Its post is p. */
     public void spawn(Tunables t, Vector3 p, Vector3 dir, float speed) {
         body.resetTo(t, p, dir, speed);
-        post.set(p);
+        takeOver(t);
+    }
+
+    /** Take the board as it is now: its post here, hunting, no memory of earlier turns. */
+    public void takeOver(Tunables t) {
+        post.set(body.pos);
         state = resume = ENGAGE;
         aware = true;
         sees = false;
@@ -81,9 +92,12 @@ public final class Pursuer {
      * holds. Speed, drag and turn drag are the player's. The Tunables are shared, so the changes
      * are made around the step and put back.
      */
-    public void fly(Tunables t, float dt) {
+    public void fly(Tunables t, float dt) { fly(t, dt, t.pursuerSpeedScale); }
+
+    /** fly() at speedScale x the player's thrust (1 for the menu's demo flight). */
+    public void fly(Tunables t, float dt, float speedScale) {
         float mt = t.maxThrust, bank = t.bankingStrength, yaw = t.mouseYawSens;
-        t.maxThrust = mt * t.pursuerSpeedScale;
+        t.maxThrust = mt * speedScale;
         t.bankingStrength = 0f;
         t.mouseYawSens = 0f;
         try { body.step(in, t, dt); } finally { t.maxThrust = mt; t.bankingStrength = bank; t.mouseYawSens = yaw; }
@@ -152,6 +166,19 @@ public final class Pursuer {
     }
 
     private float dt = 1f / 60f;
+
+    /**
+     * The menu's demo flight where the world has no track: thrust on, round the post at
+     * pursuerAltitude, clear of the ground and pillars; no state machine, no gun.
+     */
+    public void cruise(SkyWorld world, Tunables t, float dt) {
+        this.dt = dt;
+        measureTurn(dt);
+        float maxTurn = t.pursuerMaxTurn;
+        state = danger(world, t) ? AVOID : PATROL;
+        if (state == AVOID) maxTurn *= AVOID_TURN; else orbit(t);
+        steer(want, maxTurn, t);
+    }
 
     private boolean thinkEngage(Vector3 pp, Vector3 pv, boolean haveLead, Tunables t) {
         FlightModel m = body;

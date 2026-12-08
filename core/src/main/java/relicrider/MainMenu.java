@@ -29,7 +29,11 @@ public final class MainMenu {
      */
     public static final float SHAKE = 0.5f;
 
-    /** The visual type, an index into {@link Theme#ALL}: the player's own, like the sliders. */
+    /**
+     * The visual type, an index into {@link Theme#ALL}: the player's own, like the sliders. Its row
+     * shows only in Free flight's pause menu (designer, 2026-12-07): the boot menu flies the demo
+     * and a level flies in its own look.
+     */
     public int look;
 
     /** Step the look by d, wrapping; true if it changed. */
@@ -96,6 +100,11 @@ public final class MainMenu {
     public int playingLevel = -1;
     /** True while the menu shows the campaign's level list rather than the main page. */
     public boolean levelsPage;
+    /**
+     * True for the boot menu (nothing flown yet): the panel sits at the left and the demo flight
+     * plays in the space to its right.
+     */
+    public boolean title;
     /** How many levels are open to play (the first always; each completed one opens the next). */
     public int unlocked = 1;
     /** Levels completed (index into Level.ALL). */
@@ -112,14 +121,18 @@ public final class MainMenu {
 
     /**
      * The main page. At boot the Campaign is selected (the way in for a new player); in flight,
-     * Resume. `level` is the level being flown, or -1.
+     * Resume. `level` is the level being flown, or -1. Look is offered only while flying outside
+     * the campaign (Free flight).
      */
     public void open(boolean inGame, GameMode current, int level, boolean canQuit) {
         levelsPage = false;
+        title = !inGame;
         items.clear();
         levelOf.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY, Item.LOOK, Item.VOLUME, Item.MUSIC, Item.EFFECTS);
+        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY);
+        if (inGame && level < 0) items.add(Item.LOOK);
+        items.addAll(Item.VOLUME, Item.MUSIC, Item.EFFECTS);
         if (canQuit) items.add(Item.QUIT);
         for (int i = 0; i < items.size; i++) levelOf.add(-1);
         playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's (null-safe: a file-only mode has no row)
@@ -180,8 +193,9 @@ public final class MainMenu {
     }
 
     /**
-     * A centred panel sized for a 1280x720 window and scaled with the height (1x to 2.5x), so it
-     * keeps its proportions from 720p to 4K and never runs off a short window.
+     * A panel sized for a 1280x720 window and scaled with the height (1x to 2.5x), so it keeps its
+     * proportions from 720p to 4K and never runs off a short window. Centred over a paused flight;
+     * on the boot menu it sits 6% in from the left, leaving the right for the demo flight.
      */
     public void layout(int w, int h) {
         scale = MathUtils.clamp(h / 720f, 1f, 2.5f);
@@ -194,7 +208,7 @@ public final class MainMenu {
             float k = (h - 32f) / panelH;
             scale *= k; rowH *= k; headerH *= k; footerH *= k; panelH = h - 32f;
         }
-        panelX = (w - panelW) / 2f;
+        panelX = title ? Math.max(16f, Math.min(w * 0.06f, w - 16f - panelW)) : (w - panelW) / 2f;
         panelY = (h - panelH) / 2f;
         float pad = 24f * scale;
         trackX0 = panelX + panelW * 0.52f;

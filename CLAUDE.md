@@ -71,11 +71,19 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Pursuers are drawn as geometric hunters (`Meshes.hunter`, 15 m, hitbox 18 m) and cruise ~275 m/s, under the player's 320.
   Capture them with `-Pdogfight=true` / `-Ppursuit=true` and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
-- Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
-  reopens it. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
-  "Open sky", file only), Mouse sensitivity, Look, Quit; Dogfight and Pursuers are flown only through
+- Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the demo flight, Esc
+  reopens it over the paused flight. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
+  "Open sky", file only), Mouse sensitivity, Look (only in Free flight's pause menu, never at boot or in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
   the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
+- Demo flight (`DemoFlight`, `DemoFlightTest`, 2026-12-07): behind the boot menu (`menu.title`: panel at
+  the left, view yawed so the board sits in the free space right of it, `frameDemo`) the board flies
+  itself until a mode or level starts. With a track: kinematic along a centripetal Catmull-Rom curve
+  through every gate centre at cruise (0.8 x maxThrust), slowed to keep turns under 75 deg/s (the
+  70/96 deg gates), banked at most 40 deg (the camera rolls with it); gates pop and boost as it
+  threads them; it never touches the race's clock or ghost. A pursuer's pilot through the flight
+  model got only ~40% of the 15 m gates at 300 m/s, hence the curve. Without a track `Pursuer.cruise`
+  circles the start through the flight model. Captures: `-Pmenu=true -PshotAt=<s>` shoots the demo at s.
 - Campaign (`levels-brief.md`): nine levels in `Level.ALL` (races, dogfights with two relic levels, pursuers,
   the heist), each adding at most one mechanic; the relic core is a `Dogfight` target (`CORE`, shot down,
   `coreShield` while sealed); `LevelRun` holds healing rings, relay rings, the core's state and
@@ -131,7 +139,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `RingShape`, `Meshes.ring`, `RingShapeTest`, table in `looks-brief.md`.
   `WorldShader.sky/fragment(theme)` bake its numbers in as GLSL constants, so switching recompiles the
   world and sky shaders (`applyTheme`). The menu's Look row picks it (Preferences `look`, the
-  player's own) for Free flight, and switches the view now in a level too; `-Plook=ember` in captures
+  player's own), offered only in Free flight's pause menu; `-Plook=ember` in captures
   (with `-Plevel`, overrides the level's look). Day must stay unchanged: diff a Day capture against an
   earlier one after touching the shaders (wind streaks differ run to run, nothing else should).
   Relic, Bronze and Eclipse (jam theme "ancient technology", specs and what changed in `looks-brief.md`)

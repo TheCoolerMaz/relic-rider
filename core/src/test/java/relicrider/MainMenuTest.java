@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, look, volume, music, effects
+        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, volume, music, effects
         m.move(-1);
         assertEquals(MainMenu.Item.EFFECTS, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.CAMPAIGN, m.current());
-        m.move(8);
+        m.move(7);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -40,6 +40,34 @@ public class MainMenuTest {
         assertEquals("Free flight", GameMode.RACE.label);
         assertEquals("shake runs at half strength", 0.5f, MainMenu.SHAKE, 0f);
         assertEquals("number keys pick levels only", -1, m.indexOfLevel(1));
+    }
+
+    /** Designer, 2026-12-07: "the look shouldn't be available in the main menu, only in the free flight". */
+    @Test public void lookIsOfferedOnlyInFreeFlight() {
+        MainMenu m = new MainMenu();
+        m.open(false, GameMode.RACE, true);
+        assertEquals("boot: CAMPAIGN, RACE, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
+        m.open(true, GameMode.RACE, 2, true);
+        assertFalse("a level flies in its own look", m.items.contains(MainMenu.Item.LOOK, true));
+        m.open(true, GameMode.RACE, -1, true);
+        assertTrue("Free flight's pause menu", m.items.contains(MainMenu.Item.LOOK, true));
+    }
+
+    /** The boot menu leaves the right of the screen to the demo flight; over a paused flight it is centred. */
+    @Test public void theBootMenuSitsLeftOfTheDemo() {
+        MainMenu m = new MainMenu();
+        for (int[] size : new int[][] {{1280, 720}, {1920, 1080}, {3440, 1440}, {800, 400}}) {
+            m.open(false, GameMode.RACE, true);
+            m.layout(size[0], size[1]);
+            assertTrue("on screen at " + size[0], m.panelX >= 16f && m.panelX + m.panelW <= size[0] - 16f);
+            if (size[0] >= 1280) assertTrue("leaves the right side free at " + size[0], m.panelX + m.panelW < size[0] * 0.6f);
+            m.openLevels();
+            m.layout(size[0], size[1]);
+            assertTrue("the campaign page too", m.title && m.panelX + m.panelW / 2f < size[0] / 2f);
+            m.open(true, GameMode.RACE, true);
+            m.layout(size[0], size[1]);
+            assertEquals("centred in flight", size[0] / 2f, m.panelX + m.panelW / 2f, 0.5f);
+        }
     }
 
     @Test public void clicksLandOnTheRowUnderThemAndMissOutsideThePanel() {
@@ -109,7 +137,7 @@ public class MainMenuTest {
 
     @Test public void lookCyclesThroughEveryThemeAndWraps() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, true);
+        m.open(true, GameMode.FREE, true);
         assertTrue(m.items.contains(MainMenu.Item.LOOK, true));
         assertTrue(MainMenu.isChoice(MainMenu.Item.LOOK));
         assertFalse(MainMenu.isSlider(MainMenu.Item.LOOK));
