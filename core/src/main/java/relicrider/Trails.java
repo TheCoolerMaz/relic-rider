@@ -13,14 +13,16 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
 /**
- * Motion lines: the contrail, soft smoke puffs laid along the path behind the tail ({@link #puff}, drawn by
- * {@link Billboards#contrail}) that leave the board {@link #BOARD_OPACITY} opaque while the player banks or carves ({@link #turning}), spread and wander as they
- * age and hang for {@link #LIFE} s, so a bank around shows the path flown; puffy where a turn bleeds speed
- * (banks, pulls, A/D carves and skids: {@link FlightModel#turnShed}, see {@link #vapour}) or a rail carves
- * ({@link #railLine}); carve streaks, lines in the air that appear while a turn bleeds speed; and wind
- * streaks: short lines fixed in the air around the camera, each stretched along the board's motion, which
- * fade in from {@link #STREAK_FROM} m/s. The streaks show speed without the camera shaking or the FOV moving
- * any further: camera-facing strips, blended, depth-tested against the world, writing no depth.
+ * Motion lines: contrails, vapour ribbons off both rails of the tail, laid only while the player banks or
+ * carves ({@link #turning}), that hang in the air for {@link #LIFE} s, {@link #BOARD_OPACITY} opaque where they
+ * leave the board and widening as they age, so a bank around shows the path flown (see {@link #pathAlpha}); stronger
+ * while a turn bleeds speed (banks, pulls, A/D carves and skids: {@link FlightModel#turnShed}, see
+ * {@link #bleed}), and the carving rail drawing its line while A/D holds the board on edge ({@link #railLine}); carve streaks, lines in the air
+ * that appear while a turn bleeds speed (the rail ribbons alone barely show: at cruise they pass the chase camera,
+ * 7 m back on the same path, within two frames); and wind streaks: short lines fixed in the air around the camera, each stretched
+ * along the board's motion, which fade in from {@link #STREAK_FROM} m/s. They show speed without
+ * the camera shaking or the FOV moving any further. Camera-facing strips, blended, depth-tested
+ * against the world, writing no depth.
  */
 public final class Trails implements Disposable {
     /**
@@ -28,24 +30,23 @@ public final class Trails implements Disposable {
      * still shows when you come round to it (3.2 km of trail at the 320 m/s cruise); gone over the last FADE_OUT s.
      */
     static final float LIFE = 10f, FADE_OUT = 3f;
+    /** A point kept every STEP s (8 m apart at cruise); the newest follows the rails every frame. */
+    static final float STEP = 1f / 40f;
+    static final int SAMPLES = (int) (LIFE / STEP) + 16;
     /**
-     * Smoke, not a line (designer, 2026-12-07): seen through, the contrail is BOARD_OPACITY opaque where it
-     * leaves the board and stays so until it fades out. Puffs are laid every SPACING m of path, each stretched
-     * OVERLAP spacings along it so they merge into one soft trail; the sparse ones drop out as the smoke spreads
-     * (every 2nd from LOD_2 s, every 4th from LOD_4 s, over LOD_FADE s), about 1.4k puffs at cruise.
+     * Leaving the board BOARD_OPACITY opaque (designer, 2026-12-07), up to PEAK x the vapour strength, if that is
+     * more, by FADE_IN s (~100 m back at cruise).
      */
-    static final float BOARD_OPACITY = 0.33f, SPACING = 1f, OVERLAP = 2.5f, LOD_2 = 1.5f, LOD_4 = 4f, LOD_FADE = 0.4f;
-    /** Every puff laid in LIFE s at up to 500 m/s (cruise 320, ring boosts on top) fits; the dropped ones are only skipped when drawn. */
-    static final int MAX_PUFFS = (int) (LIFE * 500f / SPACING) + 64;
+    static final float BOARD_OPACITY = 0.33f, FADE_IN = 0.35f, PEAK = 0.6f;
     /**
-     * Puff width, m: DIA_0 at the board spreading by DIA_SPREAD by LIFE, x0.75 in straight flight to x1.25 in the
-     * hardest turn; puffs wander off the line by WANDER of their width; never under MIN_ANGLE rad (~4 px at 720p).
+     * Laid only while turning (designer, 2026-12-07): banked past BANK_FROM deg, full by BANK_FULL, or on A/D;
+     * eased over 1/TURN_EASE s so the lines fade in and out.
      */
-    static final float DIA_0 = 0.6f, DIA_SPREAD = 4f, WANDER = 0.3f, MIN_ANGLE = 0.004f;
-    /** Gone NEAR_FROM m in front of the camera, full NEAR_FROM + NEAR_FADE m out: the tail sits ~6 m ahead of it at camDistance 7. */
+    static final float BANK_FROM = 8f, BANK_FULL = 20f, TURN_EASE = 10f;
+    /** Half-width: WIDTH_0 m at the board, spreading by WIDTH_SPREAD m by LIFE; never under MIN_ANGLE rad, ~2 px at 720p. */
+    static final float WIDTH_0 = 0.08f, WIDTH_SPREAD = 1.2f, MIN_ANGLE = 0.002f;
+    /** Cut NEAR_FROM m in front of the camera, full NEAR_FROM + NEAR_FADE m out: the tail sits ~6 m ahead of it at camDistance 7. */
     static final float NEAR_FROM = 2.5f, NEAR_FADE = 3f;
-    /** The share of a puff's length its texture covers at full strength (Textures.puffProfile along its middle). */
-    static final float COVER = 0.59f;
     /** Vapour: a base in straight flight (the path flown stays visible); the shed's share fills in from SHED_FROM to SHED_FULL m/s^2. */
     static final float VAPOUR_BASE = 0.4f, SHED_FROM = 4f, SHED_FULL = 80f;
     static final float STREAK_FROM = 110f, STREAK_FULL = 280f;
@@ -57,18 +58,16 @@ public final class Trails implements Disposable {
      */
     static final float RING_IN = 0.5f, RING_OUT = 1f, CARVE_OUT = 0.9f, OFF_SCREEN = 1.05f;
 
-    private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20((STREAKS + CARVE) * 6 + 64, false, true, 0);
-    // The contrail leaves the middle of the squash tail, between the rails.
-    private final Vector3 tail = new Vector3(0f, 0.03f, Meshes.TAIL_Z), lastTail = new Vector3();
-    private boolean hasTail;
-    private float carry;   // m of path since the last puff
-    private float turnK;   // turning(), eased: the contrail fades in and out with the bank
-    private int serial;    // puffs laid so far: which drop out as the smoke spreads
-    // Puffs, a ring of MAX_PUFFS (oldest at head - count + 1): where, the path's direction, a sideways wander, ...
-    private final float[] pp = new float[MAX_PUFFS * 3], pd = new float[MAX_PUFFS * 3], pw = new float[MAX_PUFFS * 3];
-    private final float[] page = new float[MAX_PUFFS], pstr = new float[MAX_PUFFS], pair = new float[MAX_PUFFS], pseed = new float[MAX_PUFFS];
-    private final int[] pidx = new int[MAX_PUFFS];
+    private final ImmediateModeRenderer20 imm = new ImmediateModeRenderer20(4 * (2 * SAMPLES * 3) + (STREAKS + CARVE) * 6 + 64, false, true, 0);
+    // Rail tips in the board's frame: the corners of the squash tail.
+    private final Vector3[] tips = {new Vector3(-0.17f, 0.03f, Meshes.TAIL_Z), new Vector3(0.17f, 0.03f, Meshes.TAIL_Z)};
+    private final float[][] px = new float[2][SAMPLES * 3];
+    private final float[] age = new float[SAMPLES];
+    private final float[][] strength = new float[2][SAMPLES];   // per rail: the carving rail draws its line
     private int head, count;
+    private float sinceStep;
+    private float turnK;   // turning(), eased
+    private final float[] on = new float[SAMPLES];   // turnK x airflow when each point was laid
     private float shed;   // turnShed, smoothed: one step's value is noisy
     private float carveK; // bleed(speed, shed) as last recorded, or the boost burst
     private float burst;  // 1 at a ring boost, gone in BURST s
@@ -88,7 +87,7 @@ public final class Trails implements Disposable {
     }
 
     public void clear() {
-        count = 0; shed = 0; burst = 0; hasTail = false; carry = 0f; turnK = 0f;
+        count = 0; shed = 0; burst = 0; sinceStep = 0; turnK = 0;
         for (Vector3 s : streak) s.x = Float.NaN;
         for (Vector3 s : carve) s.x = Float.NaN;
     }
@@ -120,82 +119,33 @@ public final class Trails implements Disposable {
     }
 
     /**
-     * Lay this frame's contrail puffs along the tail's path. `turnShed` m/s^2: the speed the board's turns are costing;
+     * Record this frame's rail tips. `turnShed` m/s^2: the speed the board's turns are costing;
      * `edgeShare` -1..1: how far onto its left (-) or right (+) rail the carve has tipped it; `turning` 0..1 from
-     * {@link #turning}: the contrail is only laid while the player banks or carves.
+     * {@link #turning}: the lines are only laid while the player banks or carves.
      */
     public void record(Vector3 pos, Quaternion rot, float speed, float turnShed, float edgeShare, float turning, float dt) {
         shed += (turnShed - shed) * (1f - (float) Math.exp(-12f * dt));
         turnK += (turning - turnK) * (1f - (float) Math.exp(-TURN_EASE * dt));
-        for (int i = 0; i < count; i++) page[(head - i + MAX_PUFFS) % MAX_PUFFS] += dt;
-        while (count > 0 && page[(head - count + 1 + MAX_PUFFS) % MAX_PUFFS] > LIFE) count--;
+        for (int i = 0; i < count; i++) age[(head - i + SAMPLES) % SAMPLES] += dt;
+        while (count > 0 && age[(head - count + 1 + SAMPLES) % SAMPLES] > LIFE) count--;
+        // The newest point rides the rails; every STEP s it is left in the air and a new one starts.
+        sinceStep += dt;
+        if (count == 0 || sinceStep >= STEP) {
+            sinceStep = count == 0 ? 0f : sinceStep % STEP;
+            head = (head + 1) % SAMPLES;
+            count = Math.min(SAMPLES, count + 1);
+        }
+        age[head] = 0f;
+        float v = vapour(speed, shed);
+        strength[0][head] = railLine(speed, -edgeShare, v);   // tips[0] is the left rail
+        strength[1][head] = railLine(speed, edgeShare, v);
+        on[head] = turnK * MathUtils.clamp((speed - 40f) / 120f, 0f, 1f);
         burst = Math.max(0f, burst - dt / BURST);
         carveK = Math.max(bleed(speed, shed), 0.8f * burst);
-        float v = vapour(speed, shed);
-        float str = Math.max(railLine(speed, -edgeShare, v), railLine(speed, edgeShare, v));
-        float air = MathUtils.clamp((speed - 40f) / 120f, 0f, 1f) * turnK;
-        a.set(tail).mul(rot).add(pos);
-        float len = hasTail ? a.dst(lastTail) : 0f;
-        if (!hasTail || len > 60f) { lastTail.set(a); hasTail = true; carry = 0f; return; }   // a reset or a jump: start afresh
-        b.set(a).sub(lastTail);
-        if (len > 1e-4f) b.scl(1f / len);
-        // Puffs at every SPACING m along the frame's path, aged by how long ago the tail passed each.
-        for (float at = SPACING - carry; at <= len && air > 0.01f; at += SPACING) {
-            float f = at / len;
-            int h = head = (head + 1) % MAX_PUFFS;
-            count = Math.min(MAX_PUFFS, count + 1);
-            tmp.set(lastTail).lerp(a, f);
-            pp[h * 3] = tmp.x; pp[h * 3 + 1] = tmp.y; pp[h * 3 + 2] = tmp.z;
-            pd[h * 3] = b.x; pd[h * 3 + 1] = b.y; pd[h * 3 + 2] = b.z;
-            // A random sideways wander, square to the path, up to 1 (scaled by the puff's width when drawn).
-            side.set(rng.nextFloat() - 0.5f, rng.nextFloat() - 0.5f, rng.nextFloat() - 0.5f);
-            side.mulAdd(b, -side.dot(b));
-            if (side.len2() > 1e-8f) side.nor().scl(rng.nextFloat());
-            pw[h * 3] = side.x; pw[h * 3 + 1] = side.y; pw[h * 3 + 2] = side.z;
-            page[h] = (1f - f) * dt; pstr[h] = str; pair[h] = air; pseed[h] = rng.nextFloat(); pidx[h] = serial++;
+        for (int k = 0; k < 2; k++) {
+            a.set(tips[k]).mul(rot).add(pos);
+            px[k][head * 3] = a.x; px[k][head * 3 + 1] = a.y; px[k][head * 3 + 2] = a.z;
         }
-        carry = (carry + len) % SPACING;
-        lastTail.set(a);
-    }
-
-    /**
-     * Whether the player is turning, 0..1 (designer, 2026-12-07: contrails only while banking or on A/D): banked
-     * past BANK_FROM deg, full by BANK_FULL (by the roll's sine, so flying inverted is not a bank), or A/D held or the
-     * board on its rail (`edgeShare`), whichever is more. Eased over 1/TURN_EASE s, so the smoke fades in and out.
-     */
-    static float turning(float rollDeg, float edgeShare, float tail) {
-        float s = Math.abs(MathUtils.sinDeg(rollDeg));
-        float bank = Interpolation.smooth.apply(MathUtils.clamp((s - MathUtils.sinDeg(BANK_FROM)) / (MathUtils.sinDeg(BANK_FULL) - MathUtils.sinDeg(BANK_FROM)), 0f, 1f));
-        return Math.max(bank, Math.max(Math.abs(tail), MathUtils.clamp(Math.abs(edgeShare) / 0.3f, 0f, 1f)));
-    }
-
-    static final float BANK_FROM = 8f, BANK_FULL = 20f, TURN_EASE = 10f;
-
-    /** Puffs alive now; {@link #puff} reads them, newest first. */
-    public int puffCount() { return count; }
-
-    /**
-     * Puff `i` (0 = newest) as seen from `cam`, or false when it is not drawn: `pos` its centre, `dir` the path's
-     * direction there; out[0] its width, out[1] its length along the path, out[2] its alpha, out[3] a turn (deg).
-     */
-    public boolean puff(int i, PerspectiveCamera cam, Vector3 pos, Vector3 dir, float[] out) {
-        int h = (head - i + MAX_PUFFS) % MAX_PUFFS;
-        float age = page[h];
-        float keep = lodKeep(pidx[h], age);
-        if (keep <= 0f) return false;
-        float dia = puffWidth(age, pstr[h]) * (0.85f + 0.3f * pseed[h]);
-        pos.set(pp[h * 3], pp[h * 3 + 1], pp[h * 3 + 2]).mulAdd(tmp.set(pw[h * 3], pw[h * 3 + 1], pw[h * 3 + 2]), WANDER * dia);
-        float ahead = tmp.set(pos).sub(cam.position).dot(cam.direction);
-        if (ahead < NEAR_FROM) return false;
-        float alpha = puffAlpha(pidx[h], age, dia) * pair[h] * nearFade(cam, pos) * (0.8f + 0.4f * pseed[h]);
-        if (alpha <= 0.003f) return false;
-        float dist = pos.dst(cam.position);
-        dir.set(pd[h * 3], pd[h * 3 + 1], pd[h * 3 + 2]);
-        out[0] = Math.max(dia, dist * MIN_ANGLE);
-        out[1] = Math.max(out[0], puffLength(pidx[h], age));
-        out[2] = Math.min(1f, alpha);
-        out[3] = (pseed[h] > 0.5f ? 180f : 0f) + (pseed[h] * 997f) % 30f - 15f;
-        return true;
     }
 
     /** Trail and streak colours, and whether they add light (glowing) or blend (vapour). */
@@ -208,6 +158,26 @@ public final class Trails implements Disposable {
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, additive ? GL20.GL_ONE : GL20.GL_ONE_MINUS_SRC_ALPHA);
         imm.begin(cam.combined, GL20.GL_TRIANGLES);
+        for (int k = 0; k < 2; k++) {
+            for (int i = 0; i < count - 1; i++) {
+                int s0 = (head - i + SAMPLES) % SAMPLES, s1 = (head - i - 1 + SAMPLES) % SAMPLES;
+                a.set(px[k][s0 * 3], px[k][s0 * 3 + 1], px[k][s0 * 3 + 2]);
+                b.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]);
+                // The trail runs from the board back along the path the camera follows: translucent off
+                // the board (pathAlpha), it fades out only in the last metres before the lens.
+                // A segment reaching past the lens (the newest one, 8 m long at cruise, from a camera
+                // 6 m back) is cut NEAR_FROM m in front of it: past the lens it smeared into a wedge.
+                float g0 = age[s0], g1 = age[s1];
+                float d0 = tmp.set(a).sub(cam.position).dot(cam.direction), d1 = tmp.set(b).sub(cam.position).dot(cam.direction);
+                if (d0 < NEAR_FROM && d1 < NEAR_FROM) continue;
+                if (d1 < NEAR_FROM) { float f = (d0 - NEAR_FROM) / (d0 - d1); b.set(a).lerp(tmp.set(px[k][s1 * 3], px[k][s1 * 3 + 1], px[k][s1 * 3 + 2]), f); g1 = MathUtils.lerp(g0, g1, f); }
+                else if (d0 < NEAR_FROM) { float f = (d1 - NEAR_FROM) / (d1 - d0); a.set(b).lerp(tmp.set(px[k][s0 * 3], px[k][s0 * 3 + 1], px[k][s0 * 3 + 2]), f); g0 = MathUtils.lerp(g1, g0, f); }
+                float a0 = on[s0] * pathAlpha(strength[k][s0], g0) * nearFade(cam, a), a1 = on[s1] * pathAlpha(strength[k][s1], g1) * nearFade(cam, b);
+                if (a0 <= 0.003f && a1 <= 0.003f) continue;
+                strip(cam, a, b, pathWidth(g0, a.dst(cam.position)), pathWidth(g1, b.dst(cam.position)), a0, a1,
+                        trailColor[0], trailColor[1], trailColor[2]);
+            }
+        }
         streaks(cam, vel, speed);
         carveStreaks(cam, vel, speed);
         imm.end();
@@ -220,54 +190,29 @@ public final class Trails implements Disposable {
         return MathUtils.clamp((p.dst(cam.position) - NEAR_FROM) / NEAR_FADE, 0f, 1f);
     }
 
-    /** Every how many puffs one is drawn at `age` s: 1, then 2 from LOD_2, 4 from LOD_4. */
-    static int lodStep(float age) { return age < LOD_2 ? 1 : age < LOD_4 ? 2 : 4; }
-
-    /** How far through the switch to the next step a puff `age` s old is: 0..1 over the LOD_FADE s after LOD_2 and LOD_4. */
-    private static float lodBlend(float age) {
-        float u = age < LOD_4 ? (age - LOD_2) / LOD_FADE : (age - LOD_4) / LOD_FADE;
-        return Interpolation.smooth.apply(MathUtils.clamp(u, 0f, 1f));
+    /**
+     * A contrail point's opacity at `age` s, laid down at vapour `strength` while turning: BOARD_OPACITY off the board,
+     * PEAK x strength (if more) by FADE_IN, gone by LIFE.
+     */
+    static float pathAlpha(float strength, float age) {
+        float in = Interpolation.smooth.apply(MathUtils.clamp(age / FADE_IN, 0f, 1f));
+        float out = 1f - Interpolation.smooth.apply(MathUtils.clamp((age - (LIFE - FADE_OUT)) / FADE_OUT, 0f, 1f));
+        return MathUtils.lerp(BOARD_OPACITY, Math.max(BOARD_OPACITY, PEAK * strength), in) * out;
     }
 
     /**
-     * The spacing (m) puff number `idx` stands for at `age` s: the ones that stay widen theirs to the next
-     * step's over LOD_FADE s, while the ones dropping out keep the old one and fade ({@link #lodKeep}).
+     * Whether the player is turning, 0..1: banked past BANK_FROM deg, full by BANK_FULL (by the roll's sine, so
+     * flying inverted is not a bank), or A/D held (`tail`) or the board on its rail (`edgeShare`), whichever is more.
      */
-    static float gapOf(int idx, float age) {
-        int m = lodStep(age);
-        if (m == 1) return SPACING;
-        return idx % m == 0 ? SPACING * MathUtils.lerp(m / 2f, m, lodBlend(age)) : SPACING * m / 2f;
+    static float turning(float rollDeg, float edgeShare, float tail) {
+        float s = Math.abs(MathUtils.sinDeg(rollDeg)), lo = MathUtils.sinDeg(BANK_FROM), hi = MathUtils.sinDeg(BANK_FULL);
+        float bank = Interpolation.smooth.apply(MathUtils.clamp((s - lo) / (hi - lo), 0f, 1f));
+        return Math.max(bank, Math.max(Math.abs(tail), MathUtils.clamp(Math.abs(edgeShare) / 0.3f, 0f, 1f)));
     }
 
-    /** 0..1: whether puff number `idx` is still drawn at `age` s (the sparse ones fade out over LOD_FADE). */
-    static float lodKeep(int idx, float age) {
-        int m = lodStep(age);
-        if (idx % m == 0) return 1f;
-        if (idx % (m / 2) == 0) return 1f - lodBlend(age);   // kept at the step before, going now
-        return 0f;
-    }
-
-    /** A puff's width, m, `age` s old, laid at vapour `strength`. */
-    static float puffWidth(float age, float strength) {
-        return (DIA_0 + DIA_SPREAD * (float) Math.sqrt(MathUtils.clamp(age / LIFE, 0f, 1f))) * (0.75f + 0.5f * strength);
-    }
-
-    /** A puff's length along the path, m: OVERLAP of the spacing it stands for. */
-    static float puffLength(int idx, float age) { return OVERLAP * gapOf(idx, age); }
-
-    /** How opaque the smoke is, seen through, at `age` s: BOARD_OPACITY until it fades out over the last FADE_OUT s. */
-    static float smokeOpacity(float age) {
-        return BOARD_OPACITY * (1f - Interpolation.smooth.apply(MathUtils.clamp((age - (LIFE - FADE_OUT)) / FADE_OUT, 0f, 1f)));
-    }
-
-    /**
-     * Alpha of puff `idx`, `age` s old and `dia` m wide, so that the puffs stacked along the path add up to
-     * {@link #smokeOpacity}: n puffs of alpha a cover a point as 1 - (1 - a)^n, with n = COVER x length / spacing.
-     */
-    static float puffAlpha(int idx, float age, float dia) {
-        float gap = gapOf(idx, age);
-        float n = COVER * Math.max(OVERLAP * gap, dia) / gap;
-        return (1f - (float) Math.pow(1f - smokeOpacity(age), 1f / Math.max(1f, n))) * lodKeep(idx, age);
+    /** Half-width, m, of a contrail point `age` s old seen from `dist` m: it spreads as it ages and stays ~2 px wide far off. */
+    static float pathWidth(float age, float dist) {
+        return Math.max(WIDTH_0 + WIDTH_SPREAD * (float) Math.sqrt(MathUtils.clamp(age / LIFE, 0f, 1f)), dist * MIN_ANGLE);
     }
 
     private void streaks(PerspectiveCamera cam, Vector3 vel, float speed) {

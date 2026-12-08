@@ -1328,7 +1328,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
         billboards.begin();
         billboards.clouds(clouds, fogBase, fogBase * theme.fogScale, theme, viewDay);
         billboards.particles(particles);
-        if (boardShown) billboards.contrail(trails);
         if (dogfight != null) for (Rounds.Round r : dogfight.rounds.live) {   // halos on rounds and shells
             Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;
             float size = Math.max(1.2f, r.pos.dst(chase.cam.position) * 0.012f);
