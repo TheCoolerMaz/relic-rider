@@ -92,9 +92,13 @@ Board is a flattened box, rider is a capsule, world is a big checkered plane wit
 tall pillars and a few rings for speed and depth reference. One wind sound pitched by speed.
 No menus, no score, no tricks system, no waves/terrain, no animation, no audio beyond wind.
 
+(Since kept: the visual polish pass of 2026-12-07 replaced the greybox with a shaped board and
+rider, meadows, lakes and stone spires (colour only: the ground is still flat and every pillar is
+drawn at its hitbox), a sky, clouds, particles, trails and a proper HUD; see CLAUDE.md.)
+
 ## Numbers under test
 
-Live in `assets/tunables.json`, reloaded on F5, all shown on the HUD (bottom-left).
+Live in `assets/tunables.json`, reloaded on F5, all shown on the F3 debug HUD.
 
 | Name | Start | Source / range |
 |---|---|---|

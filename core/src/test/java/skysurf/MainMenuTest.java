@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity
+        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity, shake
         m.move(-1);
-        assertEquals(MainMenu.Item.SENSITIVITY, m.current());
+        assertEquals(MainMenu.Item.SHAKE, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.FREE, m.current());
-        m.move(6);
+        m.move(7);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -43,7 +43,7 @@ public class MainMenuTest {
 
     @Test public void clicksLandOnTheRowUnderThemAndMissOutsideThePanel() {
         MainMenu m = new MainMenu();
-        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, pursuit, sensitivity, quit
+        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, pursuit, sensitivity, shake, quit
         for (int[] size : new int[][] {{1280, 720}, {1920, 1080}, {3440, 1440}, {1280, 800}, {800, 400}}) {
             m.layout(size[0], size[1]);
             assertTrue("fits " + size[0] + "x" + size[1], m.panelY >= 15f && m.panelX >= 15f);
@@ -102,5 +102,20 @@ public class MainMenuTest {
             assertTrue(m.onTrack(m.stepX(0)));
             assertFalse("the label side of the row is not the slider", m.onTrack(m.panelX + 30));
         }
+    }
+
+    @Test public void screenShakeIsASliderFromOffToFull() {
+        MainMenu m = new MainMenu();
+        m.open(false, GameMode.FREE, true);
+        assertTrue(m.items.contains(MainMenu.Item.SHAKE, true));
+        assertEquals("full by default", 1f, m.shake(), 0f);
+        assertFalse(m.setShakeStep(9));
+        assertTrue(m.setShakeStep(-3));
+        assertEquals("off", 0f, m.shake(), 0f);
+        assertEquals("0%", m.valueLabel(MainMenu.Item.SHAKE));
+        m.layout(1280, 720);
+        for (int step = 0; step <= MainMenu.SHAKE_STEPS; step++)
+            assertEquals(step, m.stepAt(MainMenu.Item.SHAKE, m.stepX(MainMenu.Item.SHAKE, step)));
+        assertEquals(MainMenu.SHAKE_STEPS, m.stepAt(MainMenu.Item.SHAKE, m.trackX1 + 40));
     }
 }

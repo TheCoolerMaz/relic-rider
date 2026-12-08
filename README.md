@@ -71,7 +71,12 @@ Capture flags (for checking changes without playing):
   mx=, my= in px per step). Not `-Pscript`: Gradle already uses that name and passes `false`.
 - `-Pdogfight=true` turns dogfight mode on for that run; `-PspawnHeading=<deg>` turns the spawn
   (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
+- `-Prace=true` race mode for that run; `-Pdebug=true` shows the F3 debug HUD (flight readout,
+  mouse readout, every tunable) in the capture.
+- A shot due within a second after a crash is taken 0.3 s into the crash hold, to show the wreck.
 
 Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
 `WindAudio` (noise pitched by speed, plus the gun and flak sounds), `Dogfight`/`Gun`/`Rounds` (dogfight rules;
-pure, tested in `DogfightTest`), `SkySurfGame` (fixed step, render, HUD, capture).
+pure, tested in `DogfightTest`), `SkySurfGame` (fixed step, render, HUD, capture). The look: `WorldShader`,
+`SkyDome`, `Billboards` (`Clouds`, `Particles`), `Trails`, `Feel`, `Meshes`, `Fonts`, `Textures`, `Look`
+(tested in `LookTest`). F3 toggles the debug HUD.

@@ -61,11 +61,24 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   `webMouseScale` 0.5 only when raw lock was refused. Result: 600/6000 counts in -> desktop 600/6000,
   web 598/5992. `mouseScale` 0.14 then puts the motion back in the units every sensitivity was tuned
   in: the old desktop path (F8 "legacy" mode: plain motion through libGDX's last-event delta)
-  delivered 0.14x the raw counts at slow/medium speed, 0.10x on fast flicks. The HUD shows the
+  delivered 0.14x the raw counts at slow/medium speed, 0.10x on fast flicks. The F3 debug HUD shows the
   readout and mode; F8 cycles raw / plain / legacy on desktop, raw / plain on web. Pointer lock is refused
   in the extension-driven Chrome test tab (WrongDocumentError): probe in a normal browser window; no wind audio (AudioDevice + thread) and no pointer lock
   until a click on WebGL; HUD reflection uses libGDX's `ClassReflection` (`reflection.add` in
   teavm/build.gradle lists `skysurf.Tunables`).
+
+- The look (2026-12-07, view only, nothing in the simulation reads it): `WorldShader` (DefaultShader
+  with its own GLSL ES 1.00: per-pixel sun from `Look.sunDir` (same height over every horizon of the
+  globe), sky light by local up, procedural ground picked by material id "ground", banded stone by
+  "rock", fog into the sky colour, colour grade), `SkyDome`, `Billboards` (one DecalBatch: `Clouds`,
+  `Particles`, glow halos; no bloom pass, so the window keeps its MSAA), `Trails` (rail vapour, wind
+  streaks), `Feel` (trauma shake x `hitShake` x the menu's Screen shake row), `Meshes` (board, rider,
+  tori: ModelBuilder writes to the part begun last, so finish each part before starting the next).
+  Pillars and rings are drawn exactly at their hitboxes. Crashes in free flight and races hold 0.75 s
+  on the wreck (sim paused, so the lap clock costs nothing extra) before the reset. HUD text: `Fonts`
+  (SDF, Inter under OFL in `assets/fonts`, rebake with `scripts/bake_fonts.py`). The tunables list
+  and flight readout moved to the F3 debug HUD (`-Pdebug=true` in captures). Shake budget:
+  `scripts/feel-plan.json` (game-feel `juice_budget.py`).
 
 ## Skill routing
 

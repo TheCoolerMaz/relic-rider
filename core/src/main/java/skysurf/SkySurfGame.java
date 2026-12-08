@@ -11,7 +11,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -28,14 +27,13 @@ import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.SphereShapeBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.CapsuleShapeBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.EllipseShapeBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Json;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -44,11 +42,14 @@ import com.badlogic.gdx.utils.reflect.Field;
 import com.badlogic.gdx.utils.reflect.ReflectionException;
 import java.util.zip.Deflater;
 
-/** Boots straight into flight. Greybox everything; the flight model is what is under test. */
+/** The game: flight, the three modes, and the view (world shader, sky, clouds, particles, HUD). */
 public final class SkySurfGame extends ApplicationAdapter {
     private static final float STEP = 1f / 60f;
     private static final float TILE = 20f;   // metres per checker texture repeat
     private static final Color SKY = new Color(0.62f, 0.75f, 0.90f, 1f);
+    /** Pillar stone: sandstone, ochre, red rock, pale granite. */
+    private static final Color[] STONES = {new Color(0.78f, 0.70f, 0.60f, 1f), new Color(0.74f, 0.64f, 0.52f, 1f),
+            new Color(0.70f, 0.54f, 0.46f, 1f), new Color(0.68f, 0.68f, 0.66f, 1f)};
 
     private Tunables tunables = new Tunables();
     /** Desktop: libGDX's per-frame deltas (they add up every event). The web launcher passes its own. */
@@ -87,6 +88,20 @@ public final class SkySurfGame extends ApplicationAdapter {
     private float statusTime;
 
     private ModelBatch modelBatch;
+    private SkyDome sky;
+    // The look (view only): clouds, particles, halos, motion lines, shake, the crash hold.
+    private Billboards billboards;
+    private Clouds clouds;
+    private final Particles particles = new Particles();
+    private Trails trails;
+    private final Feel feel = new Feel();
+    private Texture vignette, white;
+    private float riderLean, lastRoll, lastHeading;
+    private final Vector3 lastVelDir = new Vector3();
+    /** A crash in free flight or a race: the world holds this long on the wreck before the reset. */
+    private static final float CRASH_HOLD = 0.75f;
+    private float crashHold, fadeIn;
+    private String crashWhy;
     private Environment env;
     private ChaseCamera chase;
     private final Array<Model> models = new Array<>();        // board and shadow
@@ -112,28 +127,18 @@ public final class SkySurfGame extends ApplicationAdapter {
     private Model sphereModel, tracerModel, turretModel, barrelModel;
     private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>();
     private final Array<ModelInstance> fxDraw = new Array<>(), fxPool = new Array<>();
-    private final Array<Fx> fx = new Array<>();
     private boolean fireArmed;          // the click that grabs the mouse doesn't fire
-    private float trauma, viewTime, hurtFlash, hurtAge = 99f;
+    private float viewTime, hurtFlash, hurtAge = 99f;
     private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), tmpV = new Vector3();
     private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
             BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
             TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
-            PUFF = new Color(0.22f, 0.22f, 0.24f, 1f), FIRE = new Color(1f, 0.6f, 0.15f, 1f), SPARK = new Color(1f, 1f, 0.8f, 1f),
-            DUST = new Color(0.55f, 0.52f, 0.45f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
+            FIRE = new Color(1f, 0.6f, 0.15f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
             ENEMY_TRACER = new Color(1f, 0.2f, 0.35f, 1f), ENEMY_MARK = new Color(1f, 0.25f, 0.6f, 1f);
     // Pursuers: the player's board, dark, with a red rider. Drawn between their last two steps.
     private Model boardModel;
     private final Array<ModelInstance> enemyInsts = new Array<>();
     private final Quaternion enemyRot = new Quaternion();
-
-    /** A view-only effect: a sphere that grows from r0 to r1 and fades over its life. */
-    private static final class Fx {
-        final Vector3 pos = new Vector3();
-        final Color color = new Color();
-        float age, life, r0, r1, alpha;
-        boolean glow;
-    }
 
     // Main menu: boots into it over the paused world; Esc opens it in flight.
     private final MainMenu menu = new MainMenu();
@@ -148,7 +153,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     private ModelInstance ground, boardInst, shadow;
     private Texture checker;
     private SpriteBatch batch;
-    private BitmapFont font;
+    private Fonts fonts;
     private final Matrix4 hudMatrix = new Matrix4();
     private WindAudio wind;
 
@@ -162,20 +167,24 @@ public final class SkySurfGame extends ApplicationAdapter {
         spawnBoard();
         snapshot();
 
-        modelBatch = new ModelBatch(new DistanceSorter());   // the default's int maths breaks in the browser
+        modelBatch = new ModelBatch(new WorldShader.Provider(), new DistanceSorter());   // the default sorter's int maths breaks in the browser
+        sky = new SkyDome();
         env = new Environment();
         env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.55f, 0.58f, 0.65f, 1f));
         env.set(new ColorAttribute(ColorAttribute.Fog, SKY));
         env.add(new DirectionalLight().set(0.75f, 0.75f, 0.7f, -0.4f, -1f, -0.3f));
         chase = new ChaseCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        billboards = new Billboards(chase.cam);
+        trails = new Trails();
+        vignette = Textures.vignette();
+        white = Textures.softDot();   // any texture: the veil and flashes draw a solid colour from its middle
         buildModels();
         buildWorld();
         if (race != null) spawnAtStart();
         shapes = new ShapeRenderer();
 
         batch = new SpriteBatch();
-        font = new BitmapFont();
-        font.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);   // scaled up in the menu
+        fonts = new Fonts();
         // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
         menuOpen = Boolean.getBoolean("skysurf.menu") || (shotPath == null && script == null);
         inGame = !menuOpen;
@@ -185,6 +194,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (shotPath == null && script == null) {
             prefs = Gdx.app.getPreferences("sky-surf");
             menu.setStep(prefs.getInteger("mouseSensitivityStep", 0));
+            menu.setShakeStep(prefs.getInteger("screenShakeStep", MainMenu.SHAKE_STEPS));
         }
 
         if (shotPath == null) {
@@ -198,7 +208,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchDragged(int x, int y, int pointer) {
-                if (menuOpen && draggingSlider) setSensitivity(menu.stepAt(x));
+                if (menuOpen && draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
                 return true;
             }
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -222,9 +232,9 @@ public final class SkySurfGame extends ApplicationAdapter {
                     int i = menu.itemAt(x, Gdx.graphics.getHeight() - y);
                     if (i >= 0 && button == Input.Buttons.LEFT) {
                         menu.selected = i;
-                        if (menu.current() == MainMenu.Item.SENSITIVITY) {   // click or drag on the bar sets it
+                        if (MainMenu.isSlider(menu.current())) {   // click or drag on the bar sets it
                             draggingSlider = menu.onTrack(x);
-                            if (draggingSlider) setSensitivity(menu.stepAt(x));
+                            if (draggingSlider) setSlider(menu.current(), menu.stepAt(menu.current(), x));
                         } else activate(menu.current());
                     }
                     return true;
@@ -247,6 +257,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             String dogfightOverride = System.getProperty("skysurf.dogfight");   // capture runs: -Pdogfight=true
             if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
+            String raceOverride = System.getProperty("skysurf.race");   // capture runs: -Prace=true
+            if (raceOverride != null) { tunables.race = Boolean.parseBoolean(raceOverride); if (tunables.race) tunables.dogfight = false; }
             String pursuitOverride = System.getProperty("skysurf.pursuit");   // capture runs: -Ppursuit=true
             if (pursuitOverride != null) { tunables.pursuit = Boolean.parseBoolean(pursuitOverride); tunables.dogfight |= tunables.pursuit; }
             // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
@@ -277,27 +289,13 @@ public final class SkySurfGame extends ApplicationAdapter {
         long pn = Usage.Position | Usage.Normal;
         IntAttribute noCull = IntAttribute.createCullFace(GL20.GL_NONE);
 
-        // Checkered ground, re-centred under the board in whole tiles so it never ends.
-        Pixmap pm = new Pixmap(64, 64, Pixmap.Format.RGBA8888);
-        pm.setColor(0.42f, 0.55f, 0.40f, 1f); pm.fill();
-        pm.setColor(0.36f, 0.48f, 0.35f, 1f); pm.fillRectangle(0, 0, 32, 32); pm.fillRectangle(32, 32, 32, 32);
-        pm.setColor(0.30f, 0.40f, 0.30f, 1f); pm.drawRectangle(0, 0, 64, 64);
-        checker = new Texture(pm, true);
-        pm.dispose();
-        checker.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-        checker.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
-        checker.setAnisotropicFilter(8f);
-        // Board: deck, red nose, fin, and a capsule rider.
-        mb.begin();
-        MeshPartBuilder deck = mb.part("deck", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.95f, 0.95f, 0.9f, 1f)));
-        BoxShapeBuilder.build(deck, 0, 0, 0.12f, 0.84f, 0.1f, 2.16f);   // 2.43 m nose to tail incl. nose
-        MeshPartBuilder noseP = mb.part("nose", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.9f, 0.2f, 0.15f, 1f)));
-        BoxShapeBuilder.build(noseP, 0, 0, -1.08f, 0.7f, 0.1f, 0.3f);
-        BoxShapeBuilder.build(noseP, 0, -0.17f, 0.96f, 0.04f, 0.25f, 0.36f);
-        mb.node().translation.set(0, 0.25f, 0.12f);   // stands on the deck top (y 0.05)
-        MeshPartBuilder rider = mb.part("rider", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.2f, 0.3f, 0.6f, 1f)));
-        CapsuleShapeBuilder.build(rider, 0.15f, 0.4f, 12);
-        boardModel = mb.end();
+        // Ground detail (the shader colours the land), re-centred under the board in whole tiles so it never ends.
+        checker = Textures.groundDetail();
+        // Board: a shaped surfboard (white deck, coral nose, stripe and fin) and a crouched rider.
+        boardModel = Meshes.board(mb, pn, new Material(ColorAttribute.createDiffuse(0.96f, 0.95f, 0.91f, 1f)),
+                new Material(ColorAttribute.createDiffuse(0.95f, 0.33f, 0.2f, 1f)),
+                new Material(ColorAttribute.createDiffuse(0.14f, 0.22f, 0.45f, 1f)),
+                new Material(ColorAttribute.createDiffuse(0.86f, 0.66f, 0.52f, 1f)));
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
         // Ghost of the best lap: the same board, translucent cyan.
@@ -355,31 +353,32 @@ public final class SkySurfGame extends ApplicationAdapter {
         ModelBuilder mb = new ModelBuilder();
         long pn = Usage.Position | Usage.Normal;
         IntAttribute noCull = IntAttribute.createCullFace(GL20.GL_NONE);
-        Material groundMat = new Material(TextureAttribute.createDiffuse(checker), noCull);
+        Material groundMat = new Material("ground", TextureAttribute.createDiffuse(checker), noCull);
         Model groundModel = planet.isGlobe() ? buildPlanetMesh(mb, planet, groundMat, pn | Usage.TextureCoordinates)
                 : buildFlatGround(mb, groundMat, pn | Usage.TextureCoordinates);
         worldModels.add(groundModel);
         ground = new ModelInstance(groundModel);
 
-        // Pillars: one unit box, placed and scaled per instance, slightly varied in colour.
-        Model box = mb.createBox(1, 1, 1, new Material(ColorAttribute.createDiffuse(Color.WHITE)), pn);
+        // Pillars: rock spires, one unit box placed and scaled per instance (exactly the hitbox),
+        // banded and mossy-topped by the world shader, each a slightly different stone.
+        Model box = mb.createBox(1, 1, 1, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)), pn);
         worldModels.add(box);
         int i = 0;
         for (SkyWorld.Pillar p : world.pillars) {
             ModelInstance inst = new ModelInstance(box);
             p.transform(inst.transform);
-            float v = 0.55f + 0.15f * MathUtils.sin(i++ * 2.39f);
-            inst.materials.get(0).set(ColorAttribute.createDiffuse(v, v * 0.95f, v * 1.05f, 1f));
+            Color stone = STONES[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * STONES.length * 0.999f)];
+            float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
+            inst.materials.get(0).set(ColorAttribute.createDiffuse(stone.r * v, stone.g * v, stone.b * v, 1f));
             scenery.add(inst);
             sceneryCentres.add(new Vector3(p.base));
         }
 
-        // Rings: flat annuli, visible from both sides.
+        // Rings: tori with the same inner and outer edge as the old flat annuli, glowing a little.
         mb.begin();
         MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
-                new Material(ColorAttribute.createDiffuse(1f, 0.55f, 0.15f, 1f), noCull));
-        EllipseShapeBuilder.build(rp, SkyWorld.RING_OUTER * 2, SkyWorld.RING_OUTER * 2,
-                SkyWorld.RING_INNER * 2, SkyWorld.RING_INNER * 2, 40, Vector3.Zero, Vector3.Z);
+                new Material(ColorAttribute.createDiffuse(1f, 0.55f, 0.18f, 1f), ColorAttribute.createEmissive(0.35f, 0.14f, 0.02f, 1f)));
+        Meshes.torus(rp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
         Model ring = mb.end();
         worldModels.add(ring);
         // Race gates: big upright rings facing along the track, coloured by state each frame.
@@ -387,9 +386,9 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (track != null) {
             mb.begin();
             MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
-                    new Material(ColorAttribute.createDiffuse(Color.WHITE), noCull));
+                    new Material(ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
             float r = tunables.raceGateRadius;
-            EllipseShapeBuilder.build(gp, r * 2, r * 2, (r - 1.5f) * 2, (r - 1.5f) * 2, 48, Vector3.Zero, Vector3.Z);
+            Meshes.torus(gp, r - 0.75f, 0.75f, 48, 8);   // inner edge r - 1.5 m, as the flat gate had
             Model gateModel = mb.end();
             worldModels.add(gateModel);
             Vector3 x = new Vector3();
@@ -401,7 +400,8 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         targetInsts.clear();
         barrelInsts.clear();
-        fx.clear();
+        particles.clear();
+        clouds = new Clouds(23L, planet);
         if (dogfight != null) for (Dogfight.Target g : dogfight.targets) {
             ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
             targetInsts.add(inst);
@@ -417,6 +417,9 @@ public final class SkySurfGame extends ApplicationAdapter {
         // The globe's horizon hides the far side, so the view can reach much further than the
         // flat world's fogged 1.6 km.
         chase.cam.far = planet.isGlobe() ? 30000f : 1600f;
+        WorldShader.setFogEnd(planet.isGlobe() ? 3800f : 1550f);   // scenery is culled at 4 km on the globe
+        WorldShader.planetCentre.set(planet.centre);
+        WorldShader.planetRadius = planet.radius;
         Gdx.app.log("SkySurf", (planet.isGlobe() ? "globe r=" + (int) builtRadius : "flat") + ": "
                 + world.pillars.size + " pillars, " + world.rings.size + " rings");
     }
@@ -501,8 +504,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
             case Input.Keys.ESCAPE: if (inGame) closeMenu(); break;
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
-                if (menu.current() == MainMenu.Item.SENSITIVITY)
-                    setSensitivity(menu.sensStep + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                if (MainMenu.isSlider(menu.current()))
+                    setSlider(menu.current(), menu.stepOf(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
                 break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: {
                 int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
@@ -517,13 +520,15 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void activate(MainMenu.Item item) {
         if (item == MainMenu.Item.RESUME) closeMenu();
         else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
-        else if (item != MainMenu.Item.SENSITIVITY) startMode(MainMenu.modeOf(item));
+        else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
     }
 
-    /** Set the mouse sensitivity step and save it straight away (a browser tab can close without warning). */
-    private void setSensitivity(int step) {
-        if (!menu.setStep(step) || prefs == null) return;
-        prefs.putInteger("mouseSensitivityStep", menu.sensStep);
+    /** Set a slider row's step and save it straight away (a browser tab can close without warning). */
+    private void setSlider(MainMenu.Item item, int step) {
+        boolean shake = item == MainMenu.Item.SHAKE;
+        if (!(shake ? menu.setShakeStep(step) : menu.setStep(step)) || prefs == null) return;
+        if (shake) prefs.putInteger("screenShakeStep", menu.shakeStep);
+        else prefs.putInteger("mouseSensitivityStep", menu.sensStep);
         prefs.flush();
     }
 
@@ -553,14 +558,82 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
         else if (race != null) { race.restart(); spawnAtStart(); }
         else spawnBoard();
-        fx.clear();
+        clearEffects();
         snapshot();
         chase.snap();
         closeMenu();
+        hintTime = 9f;
         flash(m.label);
     }
 
     private void snapshot() { prevPos.set(board.pos); prevRot.set(board.rot); }
+
+    /** The board broke up: debris and a jolt, the world holds on the wreck, then the reset. */
+    private void startCrash(String why, boolean ground) {
+        crashWhy = why;
+        crashHold = CRASH_HOLD;
+        // Puffs are flat sprites: lifted clear of the ground, or their lower half is cut off by it.
+        board.planet.upAt(board.pos, lu);
+        float lift = Math.max(0f, 4f - board.planet.altitude(board.pos));
+        particles.crash(tmpV.set(board.pos).mulAdd(lu, lift), board.vel, ground);
+        if (ground) particles.dust(tmpV.set(board.pos).mulAdd(lu, 4f), 6f);
+        feel.add(0.85f);
+        if (wind != null) wind.boom(0.8f);
+    }
+
+    /**
+     * The rider leans toward the turn (A/D and the roll rate), and the rails leave vapour trails;
+     * view only, from the drawn pose.
+     */
+    private void animateRider(float delta, boolean shown) {
+        float roll = board.rollDeg, rate = roll - lastRoll;
+        if (rate > 180f) rate -= 360f; else if (rate < -180f) rate += 360f;
+        rate /= Math.max(delta, 1e-3f);
+        lastRoll = roll;
+        float target = MathUtils.clamp(input.tail * 14f + rate * 0.05f, -20f, 20f);
+        riderLean += (target - riderLean) * (1f - (float) Math.exp(-8f * delta));
+        com.badlogic.gdx.graphics.g3d.model.Node rider = boardInst.getNode(Meshes.RIDER);
+        rider.rotation.set(Vector3.Z, riderLean);
+        boardInst.calculateTransforms();
+        // How hard the path is turning, for the trails: 90 deg/s and more is full.
+        float turn = 0f;
+        if (board.speed > 1f) {
+            tmpV.set(board.vel).scl(1f / board.speed);
+            float c = MathUtils.clamp(tmpV.dot(lastVelDir), -1f, 1f), sn = tmpV.crs(lastVelDir).len();
+            turn = (float) Math.atan2(sn, c) * MathUtils.radDeg / Math.max(delta, 1e-3f) / 90f;
+            lastVelDir.set(board.vel).scl(1f / board.speed);
+        }
+        if (shown) trails.record(drawPos, drawRot, board.speed, turn + Math.abs(board.slipDeg) / 15f, delta);
+        else trails.clear();
+    }
+
+    /** Over the 3D view: edge darkening, the white veil inside a cloud, the crash flash and fade. */
+    private void drawScreenFx(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        batch.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
+        batch.begin();
+        batch.setColor(Color.WHITE);
+        batch.draw(vignette, 0, 0, w, h);
+        float veil = billboards.inCloud * 0.75f;
+        float flash = crashHold > 0f ? 0.6f * MathUtils.clamp((crashHold - (CRASH_HOLD - 0.12f)) / 0.12f, 0f, 1f)
+                + 0.85f * MathUtils.clamp(1f - crashHold / 0.25f, 0f, 1f) : 0f;   // a white pop, then white into the reset
+        if (fadeIn > 0f) {
+            flash = Math.max(flash, fadeIn / 0.45f * 0.85f);
+            fadeIn = Math.max(0f, fadeIn - delta);
+        }
+        float a = 1f - (1f - veil) * (1f - flash);
+        if (a > 0.003f) {
+            batch.setColor(0.94f, 0.96f, 1f, a);
+            batch.draw(white, 0, 0, w, h, 0.5f, 0.5f, 0.5f, 0.5f);
+        }
+        batch.setColor(Color.WHITE);
+        batch.end();
+    }
+
+    private void clearEffects() {
+        particles.clear();
+        if (trails != null) trails.clear();
+    }
 
     private void gatherInput() {
         if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) reloadTunables();
@@ -599,7 +672,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (dogfight != null) {
             dogfight.restart(tunables);
             spawnBoard();
-            fx.clear();
+            clearEffects();
             why = "wave restarted";
         } else if (race == null) spawnBoard();
         else if (why.equals("reset")) { race.restart(); spawnAtStart(); why = "race restarted"; }
@@ -643,7 +716,16 @@ public final class SkySurfGame extends ApplicationAdapter {
         wasCaught = caught;
 
         accumulator += Math.min(delta, 0.25f);
-        while (!menuOpen && accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
+        if (crashHold > 0f && !menuOpen) {   // the world holds on the wreck, then resets
+            accumulator = 0f;
+            crashHold -= delta;
+            if (crashHold <= 0f) {
+                crashHold = 0f;
+                resetBoard(crashWhy);
+                fadeIn = 0.45f;
+            }
+        }
+        while (!menuOpen && crashHold <= 0f && accumulator >= STEP && (shotPath == null || stepCount < shotStep)) {
             snapshot();
             if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
             stepCount++;
@@ -653,7 +735,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                     spawnBoard();
                     snapshot();
                     chase.snap();
-                    fx.clear();
+                    clearEffects();
                     flash("wave restarted");
                 }
                 accumulator -= STEP;
@@ -664,8 +746,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (dogfight != null) {
                 if (crash || pillar) dogfight.die(board.pos);
                 else dogfight.step(board, input.fire, tunables, STEP);
-            } else if (crash) resetBoard("crashed into the ground");
-            else if (pillar) resetBoard("hit a pillar");
+            } else if (crash || pillar) startCrash(crash ? "Crashed into the ground" : "Hit a pillar", crash);
             else if (race != null) {
                 String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
                 if (msg != null) flash(msg);
@@ -681,12 +762,13 @@ public final class SkySurfGame extends ApplicationAdapter {
         chase.update(drawPos, drawRot, board.vel, board.speed, lu, planet, tunables, delta);
         if (wind != null) wind.setSpeed(menuOpen || (dogfight != null && dogfight.dead) ? 0f : board.speed);
         viewTime += delta;
-        if (dogfight != null) {
-            takeDogfightEvents();
-            shakeCamera(delta);
-        }
+        if (dogfight != null) takeDogfightEvents();
+        shakeCamera(delta);
+        if (!menuOpen) particles.update(delta, planet);
 
         boardInst.transform.set(drawPos, drawRot);
+        boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
+        if (!menuOpen) animateRider(delta, boardShown);
         // Shadow on the ground straight below, along local up, facing the board's heading.
         float alt = planet.altitude(drawPos);
         sp.set(drawPos).mulAdd(lu, 0.15f - alt);
@@ -708,16 +790,21 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (sceneryCentres.get(k).dst2(drawPos) < cull * cull) visible.add(scenery.get(k));
 
         ScreenUtils.clear(SKY, true);
+        planet.upAt(chase.cam.position, WorldShader.viewUp);
+        Look.sunDir(WorldShader.viewUp, WorldShader.sunDir);
+        sky.render(chase.cam);
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);
         modelBatch.render(visible, env);
-        if (dogfight == null || !dogfight.dead) modelBatch.render(boardInst, env);
+        if (boardShown) modelBatch.render(boardInst, env);
         if (dogfight != null) renderDogfight(delta, alpha);
         if (race != null) {
             for (int k = 0; k < gateInsts.size; k++) {
                 Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
                         : race.timing && k < race.next ? GATE_DONE : GATE_AHEAD;
-                ((ColorAttribute) gateInsts.get(k).materials.get(0).get(ColorAttribute.Diffuse)).color.set(c);
+                Material gm = gateInsts.get(k).materials.get(0);
+                ((ColorAttribute) gm.get(ColorAttribute.Diffuse)).color.set(c);
+                ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(k == race.next ? 0.55f : 0.2f);
                 billboard(gateInsts.get(k), track.gates.get(k).centre);
             }
             modelBatch.render(gateInsts, env);
@@ -727,8 +814,22 @@ public final class SkySurfGame extends ApplicationAdapter {
                 modelBatch.render(ghostInst, env);
             }
         }
-        if (dogfight == null || !dogfight.dead) modelBatch.render(shadow);
+        if (boardShown) modelBatch.render(shadow);
         modelBatch.end();
+
+        billboards.begin();
+        billboards.clouds(clouds, planet.isGlobe() ? 3800f : 1550f, planet.isGlobe() ? 3800f : 1550f);
+        billboards.particles(particles);
+        if (dogfight != null) for (Rounds.Round r : dogfight.rounds.live) {   // halos on rounds and shells
+            Color c = r.kind == Rounds.FLAK ? SHELL : r.kind == Rounds.ENEMY ? ENEMY_TRACER : TRACER;
+            float size = Math.max(1.2f, r.pos.dst(chase.cam.position) * 0.012f);
+            billboards.glow(r.pos, size, c.r, c.g, c.b, 0.55f);
+        }
+        if (race != null) billboards.glow(track.gates.get(race.next).centre, tunables.raceGateRadius * 2.8f,
+                GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));
+        billboards.end();
+        trails.render(chase.cam, board.vel, boardShown ? board.speed : 0f);
+        drawScreenFx(delta);
         if (menuOpen) drawMenu();
         else {
             if (race != null) drawGateMarker();
@@ -736,7 +837,9 @@ public final class SkySurfGame extends ApplicationAdapter {
             drawHud(delta);
         }
 
-        if (shotPath != null && (stepCount >= shotStep || (menuOpen && ++menuFrames > 5))) {
+        // A shot due within a second of a crash is taken 0.3 s into the crash hold, to show the wreck.
+        boolean wreck = crashHold > 0f && crashHold <= CRASH_HOLD - 0.3f && stepCount >= shotStep - 60;
+        if (shotPath != null && (stepCount >= shotStep || wreck || (menuOpen && ++menuFrames > 5))) {
             saveFrame(Gdx.files.absolute(shotPath));
             Gdx.app.log("SkySurf", "shot saved " + shotPath);
             Gdx.app.exit();
@@ -793,13 +896,10 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     // ---- Dogfight view (dogfight-brief.md) ------------------------------------------------------
 
-    private Fx addFx(Vector3 pos, Color c, float r0, float r1, float life, float alpha, boolean glow) {
-        Fx f = new Fx();
-        f.pos.set(pos);
-        f.color.set(c);
-        f.r0 = r0; f.r1 = r1; f.life = life; f.alpha = alpha; f.glow = glow;
-        fx.add(f);
-        return f;
+    /** The target an EV_DOWN event is about (it has just died where the event happened), or null. */
+    private Dogfight.Target downed(Vector3 at) {
+        for (Dogfight.Target g : dogfight.targets) if (!g.alive && g.pos.dst2(at) < 1e-4f) return g;
+        return null;
     }
 
     /** Sounds and effects for what the dogfight reported since the last frame. */
@@ -809,53 +909,56 @@ public final class SkySurfGame extends ApplicationAdapter {
             switch (e.type) {
                 case Dogfight.EV_FIRE:
                     if (wind != null) wind.fire();
+                    particles.muzzle(e.pos, board.vel, TRACER.r, TRACER.g, TRACER.b, 0.9f);
                     break;
                 case Dogfight.EV_HIT:
-                    addFx(e.pos, SPARK, 0.5f, 2.5f, 0.12f, 1f, true);
+                    particles.sparks(e.pos);
                     break;
-                case Dogfight.EV_DOWN:
-                    addFx(e.pos, FIRE, 3f, 20f, 0.7f, 0.95f, true);
-                    addFx(e.pos, PUFF, 5f, 16f, 2f, 0.8f, false);
+                case Dogfight.EV_DOWN: {
+                    Dogfight.Target g = downed(e.pos);
+                    if (g != null && g.kind == Dogfight.BALLOON) particles.pop(e.pos, g.radius, BALLOON.r, BALLOON.g, BALLOON.b);
+                    else particles.explosion(e.pos, g != null && g.kind == Dogfight.PURSUER ? tmpV.set(g.body.body.vel).scl(0.3f)
+                            : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
+                    if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
                     if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
-                    flash(tunables.pursuit ? "pursuer down" : "target down");
+                    flash(tunables.pursuit ? "Pursuer down" : "Target down");
                     break;
+                }
                 case Dogfight.EV_BURST:
-                    addFx(e.pos, FIRE, 0.5f, 4f, 0.12f, 1f, true);
-                    addFx(e.pos, PUFF, 1.5f, tunables.flakBlastRadius, 1.4f, 0.85f, false);
+                    particles.flak(e.pos, tunables.flakBlastRadius);
                     if (wind != null && dist < 500f) wind.boom(0.6f * (1f - dist / 500f));
                     break;
                 case Dogfight.EV_PLAYER_HIT:
                     // A burst's shells land within ~0.5 s: shake and flash once per burst, not per
                     // shell (game-feel budget: no more than ~2 flashes a second).
                     if (hurtAge >= 0.5f) {
-                        trauma = Math.min(1f, trauma + 0.55f);
+                        feel.add(0.55f);
                         hurtFlash = 0.35f;
                     }
                     hurtAge = 0f;
                     hurtFrom.set(e.dir);
                     break;
                 case Dogfight.EV_PLAYER_DOWN:
-                    addFx(e.pos, FIRE, 2f, 24f, 0.9f, 0.95f, true);
-                    addFx(e.pos, PUFF, 4f, 20f, 2.2f, 0.85f, false);
-                    trauma = 1f;
+                    particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
+                    feel.add(1f);
                     if (wind != null) wind.boom(1f);
-                    flash("shot down - the wave restarts");
+                    flash("Shot down - the wave restarts");
                     break;
                 case Dogfight.EV_STOP:
-                    if (dist < 1500f) addFx(e.pos, DUST, 0.3f, 2.5f, 0.35f, 0.7f, false);
+                    if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, lu), 1.5f), 2.5f);
                     break;
                 case Dogfight.EV_ENEMY_FIRE:
-                    if (dist < 1500f) addFx(e.pos, FIRE, 0.3f, 1.5f, 0.06f, 1f, true);
+                    if (dist < 1500f) particles.muzzle(e.pos, tmpV.setZero(), ENEMY_TRACER.r, ENEMY_TRACER.g, ENEMY_TRACER.b, 2f);
                     if (wind != null && dist < 900f) wind.enemyShot(0.8f * (1f - dist / 900f));
                     break;
                 case Dogfight.EV_WAVE:
-                    flash("wave " + dogfight.wave + ": " + dogfight.wave + " pursuers incoming");
+                    flash("Wave " + dogfight.wave + ": " + dogfight.wave + (dogfight.wave == 1 ? " pursuer" : " pursuers") + " incoming");
                     break;
                 case Dogfight.EV_FLAK_FIRE:
-                    addFx(e.pos, FIRE, 0.5f, 3f, 0.1f, 1f, true);
+                    particles.muzzle(e.pos, tmpV.setZero(), FIRE.r, FIRE.g, FIRE.b, 3f);
                     break;
                 case Dogfight.EV_CLEARED:
-                    flash("wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  BEST" : "")
+                    flash("Wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  -  best" : "")
                             + "   R to fly it again");
                     break;
                 default:
@@ -866,16 +969,16 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     /**
-     * Flak hits rock the view (game-feel trauma: squared, decaying, smooth sines at unrelated
-     * rates, so the shake speed doesn't follow the frame rate). Rotation only: the camera is
-     * rebuilt from the board each frame, so nothing is left behind. hitShake 0 turns it off.
+     * Hits and crashes rock the view (Feel: trauma squared, smooth noise at a fixed rate, so the
+     * shake speed doesn't follow the frame rate). Rotation only: the camera is rebuilt from the
+     * board each frame, so nothing is left behind. The designer's hitShake times the player's
+     * screen shake setting; either at 0 turns it off.
      */
     private void shakeCamera(float delta) {
-        trauma = Math.max(0f, trauma - 1.6f * delta);
-        float k = trauma * trauma * tunables.hitShake;
-        if (k <= 0f) return;
-        float yaw = 2.5f * k * (MathUtils.sin(viewTime * 37f) * 0.6f + MathUtils.sin(viewTime * 23.3f + 1.7f) * 0.4f);
-        float pitch = 2.5f * k * (MathUtils.sin(viewTime * 31f + 0.5f) * 0.6f + MathUtils.sin(viewTime * 19.1f + 2.9f) * 0.4f);
+        feel.motion = tunables.hitShake * menu.shake();
+        feel.update(delta);
+        float yaw = feel.yawDeg(), pitch = feel.pitchDeg();
+        if (yaw == 0f && pitch == 0f) return;
         tmpV.set(chase.cam.direction).crs(chase.cam.up).nor();   // camera right
         chase.cam.direction.rotate(chase.cam.up, yaw).rotate(tmpV, pitch).nor();
         chase.cam.up.rotate(tmpV, pitch).nor();
@@ -967,23 +1070,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         modelBatch.render(fxDraw, env);
 
-        // Effects: grow fast, then fade.
-        fxDraw.clear();
-        for (int i = fx.size - 1; i >= 0; i--) {
-            Fx f = fx.get(i);
-            f.age += delta;
-            if (f.age >= f.life) { fx.removeIndex(i); continue; }
-            float a = f.age / f.life;
-            float rad = f.r0 + (f.r1 - f.r0) * Interpolation.pow3Out.apply(Math.min(1f, a * 3f));
-            ModelInstance inst = pooled(used++, sphereModel);
-            inst.transform.setToTranslationAndScaling(f.pos, tmpV.set(rad, rad, rad));
-            Material m = inst.materials.get(0);
-            ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(f.color);
-            ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(f.glow ? f.color : Color.BLACK);
-            ((BlendingAttribute) m.get(BlendingAttribute.Type)).opacity = f.alpha * (1f - Interpolation.pow2In.apply(a));
-            fxDraw.add(inst);
-        }
-        modelBatch.render(fxDraw, env);
     }
 
     /** The i-th pooled instance, re-made if it was last used for another model. */
@@ -1107,48 +1193,203 @@ public final class SkySurfGame extends ApplicationAdapter {
         shapes.end();
     }
 
-    /** Wave line and the hull and heat bars, top-left under the flight readout. */
-    private void drawDogfightText(int h) {
-        font.getData().setScale(1.4f);
-        String line;
-        if (dogfight.dead) line = "SHOT DOWN";
-        else if (dogfight.cleared) line = String.format("CLEARED %s    best %s    R to fly it again",
-                clock(dogfight.lastTime), clock(dogfight.best));
-        else if (tunables.pursuit) line = dogfight.spawnPending
-                ? String.format("WAVE %d/%d in %.0f s    %s    best %s", dogfight.wave, tunables.pursuitWaves,
-                        Math.ceil(dogfight.waveTimer), clock(dogfight.time), clock(dogfight.best))
-                : String.format("WAVE %d/%d    PURSUERS %d    %s    best %s", dogfight.wave, tunables.pursuitWaves,
-                        dogfight.pursuersAlive(), clock(dogfight.time), clock(dogfight.best));
-        else line = String.format("TURRETS %d/%d    %s    best %s",
-                dogfight.turretsAlive(), dogfight.turretCount(), clock(dogfight.time), clock(dogfight.best));
-        font.draw(batch, line, 10, h - 75);
-        font.getData().setScale(1f);
-        batch.end();
-        int w = Gdx.graphics.getWidth();
-        shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
-        float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
-        bar(60, h - 118, hull, hull > 0.35f ? GATE_NEXT : MARK);
-        bar(60, h - 136, heat, dogfight.gun.overheated() ? MARK : WARN);
-        shapes.end();
-        batch.begin();
-        font.setColor(Color.BLACK);
-        font.draw(batch, "hull", 10, h - 106);
-        font.draw(batch, dogfight.gun.overheated() ? "gun  OVERHEATED" : "gun", 10, h - 124);
-    }
+    // ---- HUD and menu (ui-design: one hero per mode, quiet labels, text outlined over the world) ----
 
-    private void bar(float x, float y, float fill, Color c) {
-        float bw = 200f, bh = 10f;
-        shapes.setColor(0f, 0f, 0f, 1f);
-        shapes.rect(x - 1, y - 1, bw + 2, bh + 2);
-        shapes.setColor(0.25f, 0.25f, 0.25f, 1f);
-        shapes.rect(x, y, bw, bh);
+    // Palette: text, muted text, accent (amber), good (green), danger (red); panels are dark glass.
+    private static final Color HUD_TEXT = new Color(0.97f, 0.98f, 1f, 1f), HUD_MUTED = new Color(0.84f, 0.89f, 0.96f, 0.9f),
+            HUD_GOOD = new Color(0.45f, 0.95f, 0.5f, 1f), HUD_BAD = new Color(1f, 0.38f, 0.3f, 1f),
+            HUD_TRACK = new Color(0.05f, 0.08f, 0.13f, 0.5f);
+    private final Color tmpC = new Color();
+    private float hintTime = 9f;   // the controls strip shows for this long after a mode starts
+    private boolean debugHud = Boolean.getBoolean("skysurf.debug");
+
+    /** HUD scale: 1 at 720p, up to 2.5 at 4K (as the menu). */
+    private static float hudScale(int h) { return MathUtils.clamp(h / 720f, 1f, 2.5f); }
+
+    /** A filled rectangle with round corners (between shapes.begin(Filled) and end). */
+    private void roundRect(float x, float y, float w, float h, float r, Color c) {
+        r = Math.min(r, Math.min(w, h) / 2f);
         shapes.setColor(c);
-        shapes.rect(x, y, bw * fill, bh);
+        shapes.rect(x + r, y, w - 2 * r, h);
+        shapes.rect(x, y + r, r, h - 2 * r);
+        shapes.rect(x + w - r, y + r, r, h - 2 * r);
+        int seg = Math.max(6, (int) (r * 1.5f));
+        shapes.arc(x + r, y + r, r, 180f, 90f, seg);
+        shapes.arc(x + w - r, y + r, r, 270f, 90f, seg);
+        shapes.arc(x + w - r, y + h - r, r, 0f, 90f, seg);
+        shapes.arc(x + r, y + h - r, r, 90f, 90f, seg);
     }
 
-    private final com.badlogic.gdx.graphics.g2d.GlyphLayout glyphs = new com.badlogic.gdx.graphics.g2d.GlyphLayout();
+    /** A thin rounded bar filled to `fill` (0..1). */
+    private void meter(float x, float y, float w, float h, float fill, Color c) {
+        roundRect(x, y, w, h, h / 2f, HUD_TRACK);
+        if (fill > 0.01f) roundRect(x, y, Math.max(h, w * MathUtils.clamp(fill, 0f, 1f)), h, h / 2f, c);
+    }
+
+    private static String sentence(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private void drawHud(float delta) {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        float k = hudScale(h), m = 24f * k;
+        hudMatrix.setToOrtho2D(0, 0, w, h);
+        shapes.setProjectionMatrix(hudMatrix);
+        batch.setProjectionMatrix(hudMatrix);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) debugHud = !debugHud;
+        hintTime = Math.max(0f, hintTime - delta);
+        if (statusTime > 0) statusTime -= delta;
+
+        // Bars and chips first (shapes), then every word on top (one text pass).
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        float speedFill = board.speed / Math.max(1f, tunables.maxThrust);
+        float sw = 220f * k, sx0 = w / 2f - sw / 2f, sy0 = m;
+        meter(sx0, sy0, sw, 5f * k, speedFill, input.thrust ? MENU_ACCENT : HUD_MUTED);
+        float panelY = h - m;
+        if (dogfight != null && !dogfight.cleared && !dogfight.dead) {
+            float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
+            float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
+            float bx = m + 52f * k, bw = 150f * k;
+            meter(bx, panelY - 104f * k, bw, 7f * k, hull, hull > 0.35f ? HUD_GOOD : HUD_BAD);
+            meter(bx, panelY - 128f * k, bw, 7f * k, heat, dogfight.gun.overheated() ? HUD_BAD : MENU_ACCENT);
+        }
+        float hintA = MathUtils.clamp(hintTime / 1.5f, 0f, 1f);
+        if (hintA > 0f) keyChips(w, k, hintA, true);
+        if (debugHud) roundRect(w - m - DEBUG_W * k - 8f * k, h - m - debugHeight(k) - 8f * k, DEBUG_W * k + 16f * k,
+                debugHeight(k) + 16f * k, 8f * k, tmpC.set(0f, 0.02f, 0.05f, 0.6f));
+        shapes.end();
+
+        batch.begin();
+        fonts.begin(batch);
+        // Speed (always) and altitude: bottom centre, above the speed bar.
+        String spd = String.valueOf(Math.round(board.speed));
+        float numW = fonts.width(fonts.display, spd, 46f * k);
+        fonts.draw(batch, fonts.display, spd, w / 2f + numW / 2f - 26f * k, sy0 + 62f * k, 46f * k, HUD_TEXT, Align.right);
+        fonts.draw(batch, fonts.ui, "m/s", w / 2f + numW / 2f - 20f * k, sy0 + 44f * k, 17f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, "alt", sx0 + sw + 16f * k, sy0 + 34f * k, 14f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, Math.round(Math.max(0f, board.altitude - FlightModel.GROUND_CLEARANCE)) + " m",
+                sx0 + sw + 16f * k, sy0 + 18f * k, 19f * k, HUD_TEXT, Align.left);
+        if (Math.abs(board.slipDeg) >= 3f)
+            fonts.draw(batch, fonts.ui, "slip " + Math.round(Math.abs(board.slipDeg)) + "°", sx0 - 16f * k, sy0 + 18f * k, 17f * k, HUD_MUTED, Align.right);
+
+        if (race != null) drawRacePanel(m, panelY, k);
+        if (dogfight != null) drawDogfightPanel(m, panelY, k);
+
+        // The latest event, top centre, fading out over its last 0.6 s.
+        if (statusTime > 0 && !status.isEmpty()) {
+            float a = MathUtils.clamp(statusTime / 0.6f, 0f, 1f);
+            fonts.draw(batch, fonts.display, sentence(status), w / 2f, h - m - 4f * k, 28f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, a), Align.center);
+        }
+        if (!Gdx.input.isCursorCatched() && shotPath == null && script == null)
+            fonts.draw(batch, fonts.display, "Click to fly", w / 2f, h / 2f - 60f * k, 30f * k, HUD_TEXT, Align.center);
+        if (hintA > 0f) keyChips(w, k, hintA, false);
+        if (debugHud) drawDebugText(w, h, k, m);
+        fonts.end(batch);
+        batch.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Lap clock (the hero), gate and distance, last and best laps: top left. */
+    private void drawRacePanel(float x, float top, float k) {
+        RaceTrack.Gate g = track.gates.get(race.next);
+        int gate = race.next == 0 && race.timing ? track.gates.size : race.next + (race.timing ? 0 : 1);
+        fonts.draw(batch, fonts.ui, "Lap", x, top, 16f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.display, race.timing ? clock(race.lapTime(stepCount * STEP)) : "Ready", x, top - 18f * k, 46f * k, HUD_TEXT, Align.left);
+        float gw = fonts.draw(batch, fonts.ui, "Gate " + gate + "/" + track.gates.size, x, top - 72f * k, 20f * k, HUD_TEXT, Align.left);
+        fonts.draw(batch, fonts.ui, Math.round(g.centre.dst(board.pos)) + " m", x + gw + 12f * k, top - 72f * k, 20f * k, HUD_MUTED, Align.left);
+        String times = "Last " + clock(race.lastLap) + "     Best " + clock(race.bestLap);
+        fonts.draw(batch, fonts.ui, race.timing ? times : "Fly through the green gate to start", x, top - 100f * k, 16f * k, HUD_MUTED, Align.left);
+    }
+
+    /** Wave or turret count (the hero), the clock, and the hull and gun meters: top left. */
+    private void drawDogfightPanel(float x, float top, float k) {
+        String hero, sub;
+        Color heroC = HUD_TEXT;
+        if (dogfight.dead) { hero = "Shot down"; sub = "The wave restarts"; heroC = HUD_BAD; }
+        else if (dogfight.cleared) {
+            hero = "Cleared";
+            heroC = HUD_GOOD;
+            sub = clock(dogfight.lastTime) + "     Best " + clock(dogfight.best) + "     R to fly it again";
+        } else if (tunables.pursuit) {
+            hero = "Wave " + dogfight.wave + "/" + tunables.pursuitWaves;
+            sub = dogfight.spawnPending ? "Next wave in " + (int) Math.ceil(dogfight.waveTimer) + " s"
+                    : dogfight.pursuersAlive() + (dogfight.pursuersAlive() == 1 ? " pursuer left" : " pursuers left");
+        } else {
+            hero = "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
+            sub = clock(dogfight.time) + "     Best " + clock(dogfight.best);
+        }
+        fonts.draw(batch, fonts.display, hero, x, top, 38f * k, heroC, Align.left);
+        if (tunables.pursuit && !dogfight.dead && !dogfight.cleared) sub += "     " + clock(dogfight.time);
+        fonts.draw(batch, fonts.ui, sub, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+        if (dogfight.dead || dogfight.cleared) return;
+        fonts.draw(batch, fonts.ui, "Hull", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
+        boolean hot = dogfight.gun.overheated();
+        fonts.draw(batch, fonts.ui, "Gun", x, top - 116f * k, 16f * k, hot ? HUD_BAD : HUD_MUTED, Align.left);
+        if (hot) fonts.draw(batch, fonts.ui, "Overheated", x + 214f * k, top - 116f * k, 16f * k, HUD_BAD, Align.left);
+    }
+
+    /**
+     * The controls, as key caps along the bottom left, for the first seconds of a flight. Called
+     * twice: the caps in the shapes pass, their words in the text pass.
+     */
+    private void keyChips(int w, float k, float alpha, boolean caps) {
+        String[][] keys = dogfight != null
+                ? new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}}
+                : new String[][]{{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"R", race != null ? "Restart" : "Reset"}, {"Esc", "Menu"}};
+        float total = 0f;   // shrink the strip to fit a narrow window
+        for (String[] kv : keys)
+            total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;
+        float y = 24f * k + 84f * k;
+        k *= Math.min(1f, (w - 48f * k) / total);
+        float x = 24f * k, ch = 24f * k, gap = 18f * k;
+        for (String[] kv : keys) {
+            float kw = fonts.width(fonts.ui, kv[0], 15f * k) + 16f * k;
+            if (caps) roundRect(x, y, kw, ch, 5f * k, tmpC.set(0.06f, 0.09f, 0.14f, 0.6f * alpha));
+            else {
+                fonts.draw(batch, fonts.ui, kv[0], x + kw / 2f, y + ch - 4f * k, 15f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, alpha), Align.center);
+            }
+            float lw = fonts.width(fonts.ui, kv[1], 16f * k);
+            if (!caps) fonts.draw(batch, fonts.ui, kv[1], x + kw + 7f * k, y + ch - 3f * k, 16f * k, tmpC.set(HUD_TEXT).mul(1f, 1f, 1f, alpha), Align.left);
+            x += kw + 7f * k + lw + gap;
+        }
+    }
+
+    private static final float DEBUG_W = 700f, DEBUG_LINE = 15f;
+
+    /** The debug panel's height: three readout lines and the tunables six to a line. */
+    private float debugHeight(float k) {
+        int fields = ClassReflection.getFields(Tunables.class).length;
+        return (3 + (fields + 5) / 6) * DEBUG_LINE * k;
+    }
+
+    /** F3: the flight readout, mouse calibration and every tunable, for playtest notes and screenshots (top right). */
+    private void drawDebugText(int w, int h, float k, float m) {
+        float x = w - m - DEBUG_W * k, y = h - m, size = 13f * k, line = DEBUG_LINE * k;
+        m = x;
+        String flags = (board.onGround ? "  GROUND" : "") + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
+        String[] head = {
+                String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
+                        board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg,
+                        board.slipDeg, resets, Gdx.graphics.getFramesPerSecond(), flags),
+                String.format("mouse since R: x %.0f  y %.0f  (to the board: x %.0f)    %s  [F8 switch]",
+                        mouseTravel, mouseTravelY, mouseApplied, mouse.mode()),
+                "F5 reload tunables.json    F3 hide this"};
+        for (String l : head) { fonts.draw(batch, fonts.ui, l, m, y, size, HUD_TEXT, Align.left); y -= line; }
+        // libGDX's reflection, not java.lang.reflect, so the browser build can list them too.
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (Field f : ClassReflection.getFields(Tunables.class)) {
+            try {
+                Object v = f.get(tunables);
+                sb.append(f.getName()).append(' ').append(v instanceof Float ? trim((Float) v) : v);
+            } catch (ReflectionException ignored) { }
+            if (++n % 6 == 0) { fonts.draw(batch, fonts.ui, sb, m, y, size * 0.92f, HUD_MUTED, Align.left); y -= line; sb.setLength(0); }
+            else sb.append("   ");
+        }
+        if (sb.length() > 0) fonts.draw(batch, fonts.ui, sb, m, y, size * 0.92f, HUD_MUTED, Align.left);
+    }
 
     /**
      * The main menu over the dimmed, paused world: title, one row per choice (name, one line on
@@ -1157,7 +1398,7 @@ public final class SkySurfGame extends ApplicationAdapter {
     private void drawMenu() {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         menu.layout(w, h);
-        float k = menu.scale, pad = 24f * k;
+        float k = menu.scale, pad = 28f * k, r = 14f * k;
         hudMatrix.setToOrtho2D(0, 0, w, h);
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -1165,126 +1406,63 @@ public final class SkySurfGame extends ApplicationAdapter {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         shapes.setColor(MENU_DIM);
         shapes.rect(0, 0, w, h);
-        shapes.setColor(MENU_PANEL);
-        shapes.rect(menu.panelX, menu.panelY, menu.panelW, menu.panelH);
+        roundRect(menu.panelX, menu.panelY, menu.panelW, menu.panelH, r, MENU_PANEL);
         float y0 = menu.rowY(menu.selected);
-        shapes.setColor(MENU_ROW);
-        shapes.rect(menu.panelX, y0, menu.panelW, menu.rowH);
-        shapes.setColor(MENU_ACCENT);
-        shapes.rect(menu.panelX, y0, 5f * k, menu.rowH);
-        int si = menu.items.indexOf(MainMenu.Item.SENSITIVITY, true);
-        if (si >= 0) {   // the slider: a track, filled up to the knob, a tick at 100%
-            float cy = menu.rowY(si) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(menu.sensStep);
-            boolean lit = si == menu.selected;
-            shapes.setColor(MENU_MUTED.r * 0.45f, MENU_MUTED.g * 0.45f, MENU_MUTED.b * 0.45f, 1f);
-            shapes.rect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th);
-            shapes.setColor(lit ? MENU_ACCENT : MENU_MUTED);
-            shapes.rect(menu.trackX0, cy - th / 2f, knob - menu.trackX0, th);
-            shapes.setColor(MENU_MUTED);
-            shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
+        roundRect(menu.panelX + 8f * k, y0 + 3f * k, menu.panelW - 16f * k, menu.rowH - 6f * k, 9f * k, MENU_ROW);
+        roundRect(menu.panelX + 8f * k, y0 + 14f * k, 4f * k, menu.rowH - 28f * k, 2f * k, MENU_ACCENT);
+        for (int i = 0; i < menu.items.size; i++) {   // sliders: a track, filled up to the knob
+            MainMenu.Item item = menu.items.get(i);
+            if (!MainMenu.isSlider(item)) continue;
+            float cy = menu.rowY(i) + menu.rowH / 2f, th = 4f * k, knob = menu.stepX(item, menu.stepOf(item));
+            boolean lit = i == menu.selected;
+            roundRect(menu.trackX0, cy - th / 2f, menu.trackX1 - menu.trackX0, th, th / 2f, tmpC.set(MENU_MUTED).mul(0.45f, 0.45f, 0.45f, 1f));
+            roundRect(menu.trackX0, cy - th / 2f, Math.max(th, knob - menu.trackX0), th, th / 2f, lit ? MENU_ACCENT : MENU_MUTED);
+            if (item == MainMenu.Item.SENSITIVITY) {   // a tick at 100%, the tuned feel
+                shapes.setColor(MENU_MUTED);
+                shapes.rect(menu.stepX(0) - k, cy - 9f * k, 2f * k, 18f * k);
+            }
             shapes.setColor(lit ? MENU_ACCENT : MENU_TEXT);
             shapes.circle(knob, cy, 8f * k, 20);
         }
         shapes.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.setProjectionMatrix(hudMatrix);
         batch.begin();
+        fonts.begin(batch);
+        fonts.outline(0f);   // on the panel, no outline needed
         float left = menu.panelX + pad, top = menu.panelY + menu.panelH;
-        font.getData().setScale(2.2f * k);
-        font.setColor(MENU_TEXT);
-        font.draw(batch, "Sky Surf", left, top - pad);
-        font.getData().setScale(1f * k);
-        font.setColor(MENU_MUTED);
-        font.draw(batch, inGame ? "Paused" : "Pick a mode", left, top - pad - 44f * k);
+        fonts.draw(batch, fonts.display, "Sky Surf", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
+        fonts.draw(batch, fonts.ui, inGame ? "Paused" : "Pick a mode", left, top - 72f * k, 17f * k, MENU_MUTED, Align.left);
         for (int i = 0; i < menu.items.size; i++) {
             MainMenu.Item item = menu.items.get(i);
-            GameMode m = MainMenu.modeOf(item);
+            GameMode md = MainMenu.modeOf(item);
             float ry = menu.rowY(i) + menu.rowH;
-            boolean sens = item == MainMenu.Item.SENSITIVITY;
-            String name = m != null ? m.label : item == MainMenu.Item.RESUME ? "Resume" : sens ? "Mouse sensitivity" : "Quit";
-            String blurb = m != null ? m.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
-                    : sens ? "Lower it if the board turns too far" : "Close the game";
-            font.getData().setScale(1.45f * k);
-            font.setColor(i == menu.selected ? MENU_ACCENT : MENU_TEXT);
-            font.draw(batch, name, left, ry - 12f * k);
-            font.getData().setScale(0.95f * k);
-            font.setColor(MENU_MUTED);
-            font.draw(batch, blurb, left, ry - 38f * k);
-            if (sens) {
-                font.getData().setScale(1.1f * k);
-                font.setColor(i == menu.selected ? MENU_ACCENT : MENU_TEXT);
-                font.draw(batch, MainMenu.label(menu.sensStep), menu.trackX1 + 16f * k, menu.rowY(i) + menu.rowH / 2f + 8f * k);
-            }
-            String tag = m != null ? (m == menu.playing ? "flying now   " : "") + (m.ordinal() + 1) : "";
-            if (!tag.isEmpty()) {
-                glyphs.setText(font, tag);
-                font.draw(batch, tag, menu.panelX + menu.panelW - pad - glyphs.width, ry - 14f * k);
-            }
+            boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
+            String name = md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
+                    : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity" : item == MainMenu.Item.SHAKE ? "Screen shake" : "Quit";
+            String blurb = md != null ? md.blurb : item == MainMenu.Item.RESUME ? "Back to the " + mode.label.toLowerCase()
+                    : item == MainMenu.Item.SENSITIVITY ? "Lower it if the board turns too far"
+                    : item == MainMenu.Item.SHAKE ? "How much hits and crashes rock the view" : "Close the game";
+            fonts.draw(batch, fonts.ui, name, left, ry - 10f * k, 22f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+            fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
+            if (slider) fonts.draw(batch, fonts.ui, menu.valueLabel(item), menu.trackX1 + 16f * k,
+                    menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+            String tag = md != null ? (md == menu.playing ? "flying now     " : "") + (md.ordinal() + 1) : "";
+            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad, ry - 13f * k, 15f * k, MENU_MUTED, Align.right);
         }
-        font.getData().setScale(0.95f * k);
-        font.setColor(MENU_MUTED);
-        String keys = menu.current() == MainMenu.Item.SENSITIVITY ? "Left/Right or drag the bar to set    Up/Down to move"
-                : "Up/Down or 1-4 to choose    Enter or click to fly";
-        font.draw(batch, keys + (inGame ? "    Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 7f * k);
-        font.getData().setScale(1f);
-        font.setColor(Color.BLACK);
+        String keys = MainMenu.isSlider(menu.current()) ? "Left/Right or drag the bar to set     Up/Down to move"
+                : "Up/Down or 1-4 to choose     Enter or click to fly";
+        fonts.draw(batch, fonts.ui, keys + (inGame ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
+        fonts.outline(0.55f);
+        fonts.end(batch);
         batch.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
     private static String clock(float s) {
-        if (s < 0) return "--:--.--";
+        if (s < 0) return "\u2014";
         int m = (int) (s / 60);
         return String.format("%d:%05.2f", m, s - m * 60);
-    }
-
-    private void drawHud(float delta) {
-        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
-        hudMatrix.setToOrtho2D(0, 0, w, h);
-        batch.setProjectionMatrix(hudMatrix);
-        batch.begin();
-        font.setColor(Color.BLACK);
-        String flags = (board.onGround ? "  GROUND" : "")
-                + (input.thrust ? "  THRUST" : "") + (input.tail < 0 ? "  A" : input.tail > 0 ? "  D" : "");
-        font.draw(batch, String.format("mouse since R: x %.0f  y %.0f  (to the board: x %.0f)", mouseTravel, mouseTravelY, mouseApplied), w - 420, h - 10);
-        font.draw(batch, mouse.mode() + "  [F8 switch]", w - 420, h - 30);
-        font.draw(batch, String.format("speed %.0f m/s   climb %+.0f m/s   alt %.0f m   pitch %+.0f   roll %+.0f   slip %.0f   resets %d   fps %d%s",
-                board.speed, board.climbRate, board.altitude - FlightModel.GROUND_CLEARANCE, board.pitchDeg, board.rollDeg, board.slipDeg,
-                resets, Gdx.graphics.getFramesPerSecond(), flags), 10, h - 10);
-        font.draw(batch, "W thrust   mouse roll/pitch (+ a little turn)   A/D push tail   "
-                + (dogfight != null ? "left mouse fire   R restart wave" : "R reset/restart race")
-                + "   F5 reload tunables.json   Esc menu"
-                + (Gdx.input.isCursorCatched() || shotPath != null ? "" : "   (click to grab mouse)"), 10, h - 30);
-        if (statusTime > 0) {
-            statusTime -= delta;
-            font.draw(batch, status, 10, h - 50);
-        }
-        if (dogfight != null) drawDogfightText(h);
-        if (race != null) {
-            RaceTrack.Gate g = track.gates.get(race.next);
-            font.getData().setScale(1.4f);
-            font.draw(batch, String.format("LAP %s    last %s    best %s    gate %d/%d  %.0f m%s",
-                    race.timing ? clock(race.lapTime(stepCount * STEP)) : "  ready ", clock(race.lastLap), clock(race.bestLap),
-                    race.next == 0 && race.timing ? track.gates.size : race.next + (race.timing ? 0 : 1), track.gates.size,
-                    g.centre.dst(board.pos), race.timing ? "" : "   fly through the yellow-green gate to start"),
-                    10, h - 75);
-            font.getData().setScale(1f);
-        }
-        // Every tunable, bottom-left, so a playtest screenshot records the numbers in use.
-        StringBuilder sb = new StringBuilder();
-        int n = 0;
-        // libGDX's reflection, not java.lang.reflect, so the browser build can list them too.
-        for (Field f : ClassReflection.getFields(Tunables.class)) {
-            try {
-                Object v = f.get(tunables);
-                sb.append(f.getName()).append(' ').append(v instanceof Float ? trim((Float) v) : v);
-            } catch (ReflectionException ignored) { }
-            sb.append(++n % 6 == 0 ? "\n" : "   ");
-        }
-        font.getData().setScale(0.85f);
-        font.draw(batch, sb, 10, 10 + 16 * ((n + 5) / 6));
-        font.getData().setScale(1f);
-        batch.end();
     }
 
     private static String trim(float v) {
@@ -1305,11 +1483,16 @@ public final class SkySurfGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (wind != null) wind.dispose();
         modelBatch.dispose();
+        sky.dispose();
+        billboards.dispose();
+        trails.dispose();
+        vignette.dispose();
+        white.dispose();
         for (Model m : models) m.dispose();
         for (Model m : worldModels) m.dispose();
         checker.dispose();
         batch.dispose();
         if (shapes != null) shapes.dispose();
-        font.dispose();
+        fonts.dispose();
     }
 }

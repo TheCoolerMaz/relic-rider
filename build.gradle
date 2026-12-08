@@ -63,6 +63,9 @@ project(':lwjgl3') {
         // -PspawnHeading=<deg>: turn the free-flight/dogfight spawn (+ = right), for captures
         // -Pmenu=true: show the main menu in a capture run (they skip it otherwise)
         if (project.hasProperty('menu')) systemProperty 'skysurf.menu', project.property('menu')
+        // -Prace=true: race mode for capture runs; -Pdebug=true: show the F3 debug HUD (flight readout, tunables)
+        if (project.hasProperty('race')) systemProperty 'skysurf.race', project.property('race')
+        if (project.hasProperty('debug')) systemProperty 'skysurf.debug', project.property('debug')
         if (project.hasProperty('spawnHeading')) systemProperty 'skysurf.spawnHeading', project.property('spawnHeading')
     }
 }

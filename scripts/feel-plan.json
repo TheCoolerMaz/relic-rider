@@ -1,0 +1,17 @@
+{
+  "deterministic": false,
+  "multiplayer": false,
+  "motion_setting": true,
+  "shake": {"decay_per_s": 1.6},
+  "hitstop": {"mode": "time_scale", "cooldown_s": 0.5},
+  "flash_cooldown_s": 0.5,
+  "events": [
+    {"name": "gun_fire", "per_s": 12, "trauma": 0, "hitstop_s": 0},
+    {"name": "round_hit", "per_s": 4, "trauma": 0, "hitstop_s": 0},
+    {"name": "flak_burst_near", "per_s": 1.5, "trauma": 0, "hitstop_s": 0},
+    {"name": "player_hit_burst", "per_s": 0.15, "trauma": 0.55, "hitstop_s": 0, "screen_flash": true},
+    {"name": "target_down_near", "per_s": 0.08, "trauma": 0.2, "hitstop_s": 0},
+    {"name": "player_shot_down", "per_s": 0.01, "trauma": 1.0, "hitstop_s": 0},
+    {"name": "crash_then_0.75s_respawn_beat_not_a_hitstop", "per_s": 0.03, "trauma": 0.85, "hitstop_s": 0, "screen_flash": true}
+  ]
+}

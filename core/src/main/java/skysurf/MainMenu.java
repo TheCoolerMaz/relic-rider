@@ -8,7 +8,7 @@ import com.badlogic.gdx.utils.Array;
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, QUIT }
+    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, SHAKE, QUIT }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -17,6 +17,38 @@ public final class MainMenu {
      */
     public static final int MIN_STEP = -12, MAX_STEP = 6;
     public int sensStep;
+
+    /**
+     * Screen shake, the player's motion setting (game-feel / accessibility): 0 to 100% in quarter
+     * steps, multiplying every shake. 0 turns shake off; the game still reads without it.
+     */
+    public static final int SHAKE_STEPS = 4;
+    public int shakeStep = SHAKE_STEPS;
+
+    /** The shake multiplier, 0..1. */
+    public float shake() { return shakeStep / (float) SHAKE_STEPS; }
+
+    /** Set the shake step, clamped; true if it changed. */
+    public boolean setShakeStep(int step) {
+        int s = MathUtils.clamp(step, 0, SHAKE_STEPS);
+        if (s == shakeStep) return false;
+        shakeStep = s;
+        return true;
+    }
+
+    /** True for the rows that are sliders. */
+    public static boolean isSlider(Item item) { return item == Item.SENSITIVITY || item == Item.SHAKE; }
+
+    /** A slider row's lowest and highest step. */
+    public static int minStep(Item item) { return item == Item.SHAKE ? 0 : MIN_STEP; }
+
+    public static int maxStep(Item item) { return item == Item.SHAKE ? SHAKE_STEPS : MAX_STEP; }
+
+    /** A slider row's step now. */
+    public int stepOf(Item item) { return item == Item.SHAKE ? shakeStep : sensStep; }
+
+    /** A slider row's value as the menu shows it. */
+    public String valueLabel(Item item) { return item == Item.SHAKE ? Math.round(shake() * 100f) + "%" : label(sensStep); }
 
     public final Array<Item> items = new Array<>();
     public int selected;
@@ -33,7 +65,7 @@ public final class MainMenu {
     public void open(boolean inGame, GameMode current, boolean canQuit) {
         items.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY);
+        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY, Item.SHAKE);
         if (canQuit) items.add(Item.QUIT);
         playing = inGame ? current : null;
         selected = inGame ? 0 : Math.max(0, items.indexOf(itemOf(current), true));
@@ -117,15 +149,23 @@ public final class MainMenu {
     // The sensitivity slider's track, from the last layout() call (x in pixels; y is its row's middle).
     public float trackX0, trackX1;
 
-    /** Where a step sits on the track. */
-    public float stepX(int step) {
-        return trackX0 + (trackX1 - trackX0) * (step - MIN_STEP) / (float) (MAX_STEP - MIN_STEP);
+    /** Where a sensitivity step sits on the track. */
+    public float stepX(int step) { return stepX(Item.SENSITIVITY, step); }
+
+    /** The sensitivity step nearest x on the track (beyond its ends: the end). */
+    public int stepAt(float x) { return stepAt(Item.SENSITIVITY, x); }
+
+    /** Where a step of a slider row sits on the track. */
+    public float stepX(Item item, int step) {
+        int lo = minStep(item), hi = maxStep(item);
+        return trackX0 + (trackX1 - trackX0) * (step - lo) / (float) (hi - lo);
     }
 
-    /** The step nearest x on the track (beyond its ends: the end). */
-    public int stepAt(float x) {
+    /** The step of a slider row nearest x on the track (beyond its ends: the end). */
+    public int stepAt(Item item, float x) {
+        int lo = minStep(item), hi = maxStep(item);
         float f = MathUtils.clamp((x - trackX0) / (trackX1 - trackX0), 0f, 1f);
-        return MIN_STEP + Math.round(f * (MAX_STEP - MIN_STEP));
+        return lo + Math.round(f * (hi - lo));
     }
 
     /** True if x is on the slider's part of a row (the track plus a margin), so a click sets it. */
