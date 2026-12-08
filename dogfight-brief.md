@@ -1,7 +1,8 @@
 # Prototype: Sky Surf dogfight
 
 Planned: 2026-12-07. Builds on the kept flight toy (`prototype-brief.md`), alongside race mode
-(`race-brief.md`). Phase A built 2026-12-07 (see "Phase A as built"); phase B not built.
+(`race-brief.md`). Phase A built 2026-12-07 (see "Phase A as built"); phase B built 2026-12-07 (see
+"Phase B as built").
 
 Two questions, so two prototypes, built and played in order. Phase B starts only if phase A
 ends in keep or retune.
@@ -312,6 +313,46 @@ perfect aim), or every fight ends in head-on jousting or circling with nobody ga
 | pursuerLeash (m) / pursuerForget (s) | 3000 / 8 |
 | pursuerWaves | 1, 2, 3 |
 
+### Phase B as built (2026-12-07)
+
+`Pursuer` (flight model, gun, pilot and state machine) and `Dogfight` (waves, its rounds, hits),
+tested in `PursuerTest`. The menu's fourth mode, Pursuers, turns it on (`dogfight` and `pursuit`
+true); balloons and turrets are off there. Designer's answers to the open questions taken as
+planned: faster but worse-turning pursuers, and death restarts the current wave.
+
+Resized to the game as flown (320 m/s, the designer's maxThrust 400) before building:
+`pursuerSpeedScale` 1.1 gives ~345 m/s. At 60 deg/s a pursuer holds ~220 m/s (a 210 m radius);
+the player holds 86 deg/s at 183 m/s (122 m).
+
+Changes from the plan, each found while building:
+- **Pursuers fly without banking and mouse yaw.** Both turn the path by themselves (banking's nose
+  drop reaches 103 deg/s inverted), so no pilot could hold the 60 deg/s cap: measured 76-108 deg/s
+  sustained for a second with them on. Off, its turn is its pull and the cap holds (61). Thrust,
+  drag and turn drag are still the player's.
+- **Avoid pulls at 1.5x the cap and looks further ahead when steep or inverted** (1.5 s plus the
+  time to roll upright and to raise the nose), and engaging won't point it down below 100 m (a hard
+  deck). Before: 16 of 30 low chases ended in the ground (inverted dives that could not recover).
+- **Its lead ignores the player's turn**: a steady turn is enough to spoil its aim. The player's
+  lead on a pursuer (the assist, the lock's amber diamond) does use the pursuer's turn.
+- **Pursuers are drawn 2.5x size**, the size of their 6 m hitbox: a 2.4 m board is ~3 px at 400 m.
+- **No leash while it can see you**: a 3 km leash from the spawn let a straight run reset it before
+  it caught up, so it gives up only after losing sight (8 s, or 1 s when beyond the leash).
+- Waves spawn 2 km ahead of the player (±25 deg per pursuer), aware, nose on.
+
+Measured (`PursuerTest`), against the predictions:
+
+| Prediction (at 320 m/s) | Measured |
+|---|---|
+| straight escape: closes from 1 km to 600 m in ~16 s | 15.9 s; pursuer cruise 346 m/s |
+| a held 86 deg/s circle: its firing solution < 20% of the time | 0%; its turn: highest 1 s mean 61 deg/s; no damage |
+| straight flight with one 400 m behind: death in ~8-11 s | 8.0 s |
+| nose on it: dead in under ~2 s | 1.9 s of fire, through its break turn |
+| low chases through pillars: crashes < 10% | 0 of 30 |
+| it breaks after 0.5 s on its tail; a head-on pass makes it extend | yes; yes |
+
+Not checked: the pursuer up close in a frame (seen at range with the lock bracket and lead
+diamond), a full wave played by hand, and pursuers in the web build.
+
 ## Code layout (both phases)
 
 Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`RaceTrack`;
@@ -323,7 +364,7 @@ Rules live in plain classes with no `Gdx.*` calls, tested headless like `Race`/`
 | `Gun` | rate, alternation, heat, spawning rounds | `DogfightTest` |
 | `Rounds` | pooled rounds and shells, swept segment-sphere hits (a round moves ~15 m a step), pillar and ground stops | `DogfightTest` |
 | `Turret` | sight, lead with turn-rate extrapolation, glow/burst/reload | `DogfightTest` |
-| `PursuerPilot` | percept → `BoardInput`, the state machine | `PursuerTest` |
+| `Pursuer` | percept → `BoardInput`, the state machine, its flight model and gun | `PursuerTest` |
 | `Dogfight` | health, waves, restart, timer, best time | `DogfightTest` |
 
 ## Questions for the designer before building

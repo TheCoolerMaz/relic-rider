@@ -35,6 +35,13 @@ public final class WindAudio implements Disposable {
     /** One round leaving the gun. */
     public synchronized void fire() { pendingShots++; }
 
+    /** A pursuer's round, 0..1 by distance: a dull thump, no crack, so it reads as someone else's gun. */
+    public synchronized void enemyShot(float volume) { pendingEnemy = Math.max(pendingEnemy, Math.min(1f, volume)); }
+
+    private float pendingEnemy;
+
+    private synchronized float takeEnemy() { float v = pendingEnemy; pendingEnemy = 0; return v; }
+
     /** A boom, 0..1 (scaled by the caller for distance); overlapping booms keep the loudest. */
     public synchronized void boom(float volume) { pendingBoom = Math.max(pendingBoom, Math.min(1f, volume)); }
 
@@ -60,6 +67,8 @@ public final class WindAudio implements Disposable {
                 crackDecay = (float) Math.exp(-1.0 / (RATE * (0.018f + rng.nextFloat() * 0.01f)));
                 thumpEnv = crackEnv;
             }
+            float enemy = takeEnemy();
+            if (enemy > 0f) thumpEnv = Math.max(thumpEnv, enemy * (0.7f + rng.nextFloat() * 0.2f));
             float boom = takeBoom();
             if (boom > boomEnv) boomEnv = boom;
             float s = speed;

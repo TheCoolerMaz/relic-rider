@@ -120,7 +120,12 @@ public final class SkySurfGame extends ApplicationAdapter {
             BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
             TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
             PUFF = new Color(0.22f, 0.22f, 0.24f, 1f), FIRE = new Color(1f, 0.6f, 0.15f, 1f), SPARK = new Color(1f, 1f, 0.8f, 1f),
-            DUST = new Color(0.55f, 0.52f, 0.45f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f);
+            DUST = new Color(0.55f, 0.52f, 0.45f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
+            ENEMY_TRACER = new Color(1f, 0.2f, 0.35f, 1f), ENEMY_MARK = new Color(1f, 0.25f, 0.6f, 1f);
+    // Pursuers: the player's board, dark, with a red rider. Drawn between their last two steps.
+    private Model boardModel;
+    private final Array<ModelInstance> enemyInsts = new Array<>();
+    private final Quaternion enemyRot = new Quaternion();
 
     /** A view-only effect: a sphere that grows from r0 to r1 and fades over its life. */
     private static final class Fx {
@@ -242,6 +247,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (planetOverride != null) tunables.planetRadius = Float.parseFloat(planetOverride);
             String dogfightOverride = System.getProperty("skysurf.dogfight");   // capture runs: -Pdogfight=true
             if (dogfightOverride != null) tunables.dogfight = Boolean.parseBoolean(dogfightOverride);
+            String pursuitOverride = System.getProperty("skysurf.pursuit");   // capture runs: -Ppursuit=true
+            if (pursuitOverride != null) { tunables.pursuit = Boolean.parseBoolean(pursuitOverride); tunables.dogfight |= tunables.pursuit; }
             // The menu's pick wins, unless the file's own race/dogfight keys changed since the last load.
             GameMode fromFile = GameMode.of(tunables);
             if (mode == null || fromFile != fileMode) mode = fromFile;
@@ -290,7 +297,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         mb.node().translation.set(0, 0.25f, 0.12f);   // stands on the deck top (y 0.05)
         MeshPartBuilder rider = mb.part("rider", GL20.GL_TRIANGLES, pn, new Material(ColorAttribute.createDiffuse(0.2f, 0.3f, 0.6f, 1f)));
         CapsuleShapeBuilder.build(rider, 0.15f, 0.4f, 12);
-        Model boardModel = mb.end();
+        boardModel = mb.end();
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
         // Ghost of the best lap: the same board, translucent cyan.
@@ -497,7 +504,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 if (menu.current() == MainMenu.Item.SENSITIVITY)
                     setSensitivity(menu.sensStep + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
                 break;
-            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: {
+            case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: {
                 int i = menu.indexOfMode(key - Input.Keys.NUM_1 + 1);
                 if (i >= 0) { menu.selected = i; activate(menu.current()); }
                 break;
@@ -605,7 +612,7 @@ public final class SkySurfGame extends ApplicationAdapter {
 
     private String raceSignature() {
         Tunables t = tunables;
-        return t.race + "/" + t.dogfight + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
+        return t.race + "/" + t.dogfight + "/" + t.pursuit + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
                 + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
                 + "/" + t.raceMaxHeight + "/" + t.raceGateRadius;
     }
@@ -705,7 +712,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         modelBatch.render(ground, env);
         modelBatch.render(visible, env);
         if (dogfight == null || !dogfight.dead) modelBatch.render(boardInst, env);
-        if (dogfight != null) renderDogfight(delta);
+        if (dogfight != null) renderDogfight(delta, alpha);
         if (race != null) {
             for (int k = 0; k < gateInsts.size; k++) {
                 Color c = k == race.next ? GATE_NEXT : k == 0 ? GATE_START
@@ -810,7 +817,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                     addFx(e.pos, FIRE, 3f, 20f, 0.7f, 0.95f, true);
                     addFx(e.pos, PUFF, 5f, 16f, 2f, 0.8f, false);
                     if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
-                    flash("target down");
+                    flash(tunables.pursuit ? "pursuer down" : "target down");
                     break;
                 case Dogfight.EV_BURST:
                     addFx(e.pos, FIRE, 0.5f, 4f, 0.12f, 1f, true);
@@ -836,6 +843,13 @@ public final class SkySurfGame extends ApplicationAdapter {
                     break;
                 case Dogfight.EV_STOP:
                     if (dist < 1500f) addFx(e.pos, DUST, 0.3f, 2.5f, 0.35f, 0.7f, false);
+                    break;
+                case Dogfight.EV_ENEMY_FIRE:
+                    if (dist < 1500f) addFx(e.pos, FIRE, 0.3f, 1.5f, 0.06f, 1f, true);
+                    if (wind != null && dist < 900f) wind.enemyShot(0.8f * (1f - dist / 900f));
+                    break;
+                case Dogfight.EV_WAVE:
+                    flash("wave " + dogfight.wave + ": " + dogfight.wave + " pursuers incoming");
                     break;
                 case Dogfight.EV_FLAK_FIRE:
                     addFx(e.pos, FIRE, 0.5f, 3f, 0.1f, 1f, true);
@@ -869,9 +883,28 @@ public final class SkySurfGame extends ApplicationAdapter {
     }
 
     /** Targets, rounds, shells and effects. Inside modelBatch.begin/end. */
-    private void renderDogfight(float delta) {
+    private void renderDogfight(float delta, float alpha) {
+        int enemies = 0;
         for (int i = 0; i < dogfight.targets.size; i++) {
             Dogfight.Target g = dogfight.targets.get(i);
+            if (g.kind == Dogfight.PURSUER) {   // added per wave, after the fixed targets
+                if (!g.alive) continue;
+                while (enemyInsts.size <= enemies) {
+                    ModelInstance e = new ModelInstance(boardModel);
+                    for (Material m : e.materials) m.set(ColorAttribute.createEmissive(Color.BLACK));
+                    ((ColorAttribute) e.materials.get(0).get(ColorAttribute.Diffuse)).color.set(0.16f, 0.16f, 0.18f, 1f);
+                    ((ColorAttribute) e.materials.get(2).get(ColorAttribute.Diffuse)).color.set(0.85f, 0.1f, 0.15f, 1f);
+                    enemyInsts.add(e);
+                }
+                ModelInstance e = enemyInsts.get(enemies++);
+                enemyRot.set(g.body.body.rot);
+                // 2.5x: the size of its 6 m hitbox, and visible at gun range (a 2.4 m board is ~3 px at 400 m).
+                e.transform.set(sp.set(g.prevPos).lerp(g.pos, alpha), enemyRot).scale(2.5f, 2.5f, 2.5f);
+                for (Material m : e.materials)
+                    ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(g.hitFlash > 0f ? Color.WHITE : Color.BLACK);
+                modelBatch.render(e, env);
+                continue;
+            }
             ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
             Material mat = inst.materials.get(0);
             Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
@@ -913,12 +946,12 @@ public final class SkySurfGame extends ApplicationAdapter {
         int used = 0;
         for (Rounds.Round r : dogfight.rounds.live) {
             ModelInstance inst = pooled(used++, tracerModel);
-            boolean flak = r.kind == Rounds.FLAK;
+            boolean flak = r.kind == Rounds.FLAK, enemy = r.kind == Rounds.ENEMY;
             // 30 m: a round covers ~17 m a frame at 60 fps, so the streaks join up into a line.
             // The tail stops at the gun (player rounds: the board's position now, not where it fired
             // from, which the camera has flown into a few frames later).
             sz.set(r.vel).nor().scl(-1f);
-            float len = Math.min(flak ? 10f : 30f, flak ? r.pos.dst(r.origin) : -tmpV.set(r.pos).sub(board.pos).dot(sz));
+            float len = Math.min(flak ? 10f : 30f, flak || enemy ? r.pos.dst(r.origin) : -tmpV.set(r.pos).sub(board.pos).dot(sz));
             if (len < 0.5f) { used--; continue; }
             hf.set(Math.abs(sz.y) > 0.9f ? 1f : 0f, Math.abs(sz.y) > 0.9f ? 0f : 1f, 0f);
             sx.set(hf).crs(sz).nor();
@@ -927,7 +960,7 @@ public final class SkySurfGame extends ApplicationAdapter {
             float wdt = Math.max(0.03f, sp.dst(chase.cam.position) * (flak ? 0.007f : 0.005f));   // ~2.5 px at 720p, near or far
             Basis.set(inst.transform, sx, by, sz, sp).scale(wdt, wdt, len);
             Material m = inst.materials.get(0);
-            Color c = flak ? SHELL : TRACER;
+            Color c = flak ? SHELL : enemy ? ENEMY_TRACER : TRACER;
             ((ColorAttribute) m.get(ColorAttribute.Diffuse)).color.set(c);
             ((ColorAttribute) m.get(ColorAttribute.Emissive)).color.set(c);
             fxDraw.add(inst);
@@ -978,6 +1011,20 @@ public final class SkySurfGame extends ApplicationAdapter {
             boolean firing = g.state == Dogfight.WARN || g.state == Dogfight.BURST;
             drawMarker(g.pos, firing ? WARN : MARK, firing ? 7f : 5f, firing ? 12f : 9f);
         }
+        // Pursuers: pink dots, pinned to the screen edge when off screen or behind.
+        for (Dogfight.Target g : dogfight.targets)
+            if (g.alive && g.kind == Dogfight.PURSUER) drawMarker(g.pos, ENEMY_MARK, 5f, 10f);
+        // Where the rounds meet a locked pursuer: put the pipper on this diamond.
+        if (!dogfight.dead && dogfight.locked != null && dogfight.locked.kind == Dogfight.PURSUER && dogfight.haveLead
+                && marker.set(dogfight.lead).sub(chase.cam.position).dot(chase.cam.direction) > 0) {
+            chase.cam.project(marker.set(dogfight.lead));
+            for (int k = 0; k < 2; k++) {
+                float r = k == 0 ? 8f : 6f;
+                shapes.setColor(k == 0 ? Color.BLACK : MENU_ACCENT);
+                shapes.triangle(marker.x - r, marker.y, marker.x + r, marker.y, marker.x, marker.y + r);
+                shapes.triangle(marker.x - r, marker.y, marker.x + r, marker.y, marker.x, marker.y - r);
+            }
+        }
         // Where the last hit came from: a red wedge around the centre, fading over a second.
         if (hurtAge < 1.2f && !dogfight.dead) {
             float a = 1f - hurtAge / 1.2f;
@@ -1013,7 +1060,8 @@ public final class SkySurfGame extends ApplicationAdapter {
             boolean onTarget = false;
             if (aimed != null) {
                 float off = dogfight.lockedOffDeg(board, tunables);
-                onTarget = pip.dst(aimed.pos) <= aimed.radius || (off >= 0f && off <= tunables.gunAssistDeg);
+                Vector3 meet = aimed.kind == Dogfight.PURSUER && dogfight.haveLead ? dogfight.lead : aimed.pos;
+                onTarget = pip.dst(meet) <= aimed.radius || (off >= 0f && off <= tunables.gunAssistDeg);
                 drawLockBracket(aimed, onTarget);
             }
             boolean behind = hf.set(pip).sub(chase.cam.position).dot(chase.cam.direction) < 0;
@@ -1066,6 +1114,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (dogfight.dead) line = "SHOT DOWN";
         else if (dogfight.cleared) line = String.format("CLEARED %s    best %s    R to fly it again",
                 clock(dogfight.lastTime), clock(dogfight.best));
+        else if (tunables.pursuit) line = dogfight.spawnPending
+                ? String.format("WAVE %d/%d in %.0f s    %s    best %s", dogfight.wave, tunables.pursuitWaves,
+                        Math.ceil(dogfight.waveTimer), clock(dogfight.time), clock(dogfight.best))
+                : String.format("WAVE %d/%d    PURSUERS %d    %s    best %s", dogfight.wave, tunables.pursuitWaves,
+                        dogfight.pursuersAlive(), clock(dogfight.time), clock(dogfight.best));
         else line = String.format("TURRETS %d/%d    %s    best %s",
                 dogfight.turretsAlive(), dogfight.turretCount(), clock(dogfight.time), clock(dogfight.best));
         font.draw(batch, line, 10, h - 75);
@@ -1172,7 +1225,7 @@ public final class SkySurfGame extends ApplicationAdapter {
         font.getData().setScale(0.95f * k);
         font.setColor(MENU_MUTED);
         String keys = menu.current() == MainMenu.Item.SENSITIVITY ? "Left/Right or drag the bar to set    Up/Down to move"
-                : "Up/Down or 1-3 to choose    Enter or click to fly";
+                : "Up/Down or 1-4 to choose    Enter or click to fly";
         font.draw(batch, keys + (inGame ? "    Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 7f * k);
         font.getData().setScale(1f);
         font.setColor(Color.BLACK);

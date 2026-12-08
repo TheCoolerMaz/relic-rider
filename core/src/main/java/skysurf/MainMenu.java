@@ -8,7 +8,7 @@ import com.badlogic.gdx.utils.Array;
  * calls: the game feeds it keys and the pointer and draws what it lays out.
  */
 public final class MainMenu {
-    public enum Item { RESUME, FREE, RACE, DOGFIGHT, SENSITIVITY, QUIT }
+    public enum Item { RESUME, FREE, RACE, DOGFIGHT, PURSUIT, SENSITIVITY, QUIT }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -33,7 +33,7 @@ public final class MainMenu {
     public void open(boolean inGame, GameMode current, boolean canQuit) {
         items.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.SENSITIVITY);
+        items.addAll(Item.FREE, Item.RACE, Item.DOGFIGHT, Item.PURSUIT, Item.SENSITIVITY);
         if (canQuit) items.add(Item.QUIT);
         playing = inGame ? current : null;
         selected = inGame ? 0 : Math.max(0, items.indexOf(itemOf(current), true));
@@ -66,14 +66,19 @@ public final class MainMenu {
     /** The sensitivity as the menu shows it, e.g. "100%". */
     public static String label(int step) { return Math.round(sensitivityOf(step) * 100f) + "%"; }
 
-    /** The row for a mode's number key (1 free flight, 2 race, 3 dogfight), or -1. */
+    /** The row for a mode's number key (1 free flight, 2 race, 3 dogfight, 4 pursuers), or -1. */
     public int indexOfMode(int number) {
         if (number < 1 || number > GameMode.values().length) return -1;
         return items.indexOf(itemOf(GameMode.values()[number - 1]), true);
     }
 
     public static Item itemOf(GameMode m) {
-        return m == GameMode.RACE ? Item.RACE : m == GameMode.DOGFIGHT ? Item.DOGFIGHT : Item.FREE;
+        switch (m) {
+            case RACE: return Item.RACE;
+            case DOGFIGHT: return Item.DOGFIGHT;
+            case PURSUIT: return Item.PURSUIT;
+            default: return Item.FREE;
+        }
     }
 
     /** The mode an item starts, or null (Resume, Quit). */
@@ -82,6 +87,7 @@ public final class MainMenu {
             case FREE: return GameMode.FREE;
             case RACE: return GameMode.RACE;
             case DOGFIGHT: return GameMode.DOGFIGHT;
+            case PURSUIT: return GameMode.PURSUIT;
             default: return null;
         }
     }

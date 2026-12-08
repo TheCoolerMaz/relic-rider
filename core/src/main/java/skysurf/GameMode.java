@@ -7,7 +7,8 @@ package skysurf;
 public enum GameMode {
     FREE("Free flight", "No goal: fly the globe and carve round the pillars"),
     RACE("Race", "Timed laps through 20 gates, against your best lap's ghost"),
-    DOGFIGHT("Dogfight", "Pop the balloons, then six flak turrets that glow, then fire");
+    DOGFIGHT("Dogfight", "Pop the balloons, then six flak turrets that glow, then fire"),
+    PURSUIT("Pursuers", "Waves of 1, 2, then 3 faster boards hunt you: out-turn them");
 
     public final String label, blurb;
 
@@ -19,11 +20,12 @@ public enum GameMode {
     /** Set the tunables' mode switches to this mode. */
     public void apply(Tunables t) {
         t.race = this == RACE;
-        t.dogfight = this == DOGFIGHT;
+        t.dogfight = this == DOGFIGHT || this == PURSUIT;
+        t.pursuit = this == PURSUIT;
     }
 
-    /** The mode the tunables describe (dogfight wins when both switches are on). */
+    /** The mode the tunables describe (dogfight wins over race; pursuit is a kind of dogfight). */
     public static GameMode of(Tunables t) {
-        return t.dogfight ? DOGFIGHT : t.race ? RACE : FREE;
+        return t.dogfight ? (t.pursuit ? PURSUIT : DOGFIGHT) : t.race ? RACE : FREE;
     }
 }

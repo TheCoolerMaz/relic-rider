@@ -13,14 +13,20 @@ import com.badlogic.gdx.utils.Array;
  * Turrets aim where the player will be if they keep doing what they are doing: the velocity,
  * turn rate and change of speed read when the glow ends, extrapolated over each shell's flight.
  * Steady flight, straight or turning, is hit; a change of manoeuvre after the glow escapes.
+ *
+ * Phase B (pursuit on): no balloons or turrets; waves of 1, 2, ... pursuitWaves pursuers, each a
+ * Pursuer (the player's flight model and gun, flown by a pilot), spawned pursuerSpawnDistance
+ * ahead of the player. Dying restarts the current wave.
  */
 public final class Dogfight {
-    public static final int BALLOON = 0, TURRET = 1;
+    public static final int BALLOON = 0, TURRET = 1, PURSUER = 2;
     public static final int IDLE = 0, WARN = 1, BURST = 2, RELOAD = 3;
 
     public static final class Target {
         public int kind;
         public final Vector3 pos = new Vector3(), up = new Vector3();
+        public final Vector3 prevPos = new Vector3();   // where it was a step ago (rounds are checked against its motion)
+        public Pursuer body;                              // a pursuer's flight model and pilot; null for fixed targets
         public final Vector3 aim = new Vector3();   // turret: unit direction its barrel points
         public float hp, radius;
         public boolean alive;
@@ -40,7 +46,7 @@ public final class Dogfight {
         public final Vector3 pos = new Vector3(), dir = new Vector3();
     }
     public static final int EV_FIRE = 0, EV_HIT = 1, EV_DOWN = 2, EV_BURST = 3, EV_PLAYER_HIT = 4,
-            EV_PLAYER_DOWN = 5, EV_STOP = 6, EV_FLAK_FIRE = 7, EV_CLEARED = 8;
+            EV_PLAYER_DOWN = 5, EV_STOP = 6, EV_FLAK_FIRE = 7, EV_CLEARED = 8, EV_ENEMY_FIRE = 9, EV_WAVE = 10;
 
     public final Array<Target> targets = new Array<>();
     public final Rounds rounds = new Rounds();
@@ -53,6 +59,20 @@ public final class Dogfight {
     private float deadTimer;
     private boolean respawn;
     private int restarts;
+
+    // Pursuit waves.
+    public int wave;                // 1-based; 0 when not in pursuit
+    public float waveTimer;         // s until the pending wave spawns
+    public boolean spawnPending;
+    public int pursuerCrashes, pursuerKills;   // this wave set: shot down by the player vs flown into something
+
+    // The player as the pursuers perceive them: position and velocity each step, so a pilot can
+    // read them pursuerReaction late.
+    private static final int HIST = 128;
+    private final Vector3[] histPos = new Vector3[HIST], histVel = new Vector3[HIST];
+    private int histHead = -1, histCount;
+    private float lastDt = 1f / 60f;
+    private final Vector3 boardPrev = new Vector3();
 
     // What the turrets perceive of the player: velocity, turn rate (rad/s about an axis) and
     // change of speed, smoothed over a few steps.
@@ -69,6 +89,7 @@ public final class Dogfight {
     public Dogfight(SkyWorld world, Tunables t) {
         this.world = world;
         this.planet = world.planet;
+        for (int i = 0; i < HIST; i++) { histPos[i] = new Vector3(); histVel[i] = new Vector3(); }
         placeTargets(t);
         restart(t);
     }
@@ -77,6 +98,7 @@ public final class Dogfight {
 
     /** Balloons down the spawn run; turrets on pillar tops in two clusters, so their fire overlaps. */
     private void placeTargets(Tunables t) {
+        if (t.pursuit) return;   // phase B answers its own question first: pursuers only
         for (int i = 0; i < t.dogfightBalloons; i++) {
             Target g = new Target();
             g.kind = BALLOON;
@@ -140,6 +162,9 @@ public final class Dogfight {
         havePrev = false;
         playerOmega.setZero();
         playerAccel = 0;
+        histCount = 0;
+        pursuerCrashes = pursuerKills = 0;
+        if (t.pursuit) { wave = 1; startWave(); }
         for (Target g : targets) {
             g.alive = true;
             g.hp = g.kind == TURRET ? t.turretHp : t.balloonHp;
@@ -148,6 +173,68 @@ public final class Dogfight {
             g.timer = rng.nextFloat() * 0.5f;   // so the turrets don't all glow on the same step
             g.shellsLeft = 0;
             g.aim.set(g.up);
+        }
+    }
+
+    /** Drop the last wave's pursuers; the next step spawns this wave's round the player. */
+    private void startWave() {
+        for (int i = targets.size - 1; i >= 0; i--) if (targets.get(i).kind == PURSUER) targets.removeIndex(i);
+        if (locked != null && locked.kind == PURSUER) locked = null;
+        spawnPending = true;
+        waveTimer = 0f;
+    }
+
+    /** Shot down in pursuit: the same wave again, from full hull, with fresh pursuers. The clock runs on. */
+    private void restartWave(Tunables t) {
+        hp = t.playerHp;
+        dead = false;
+        locked = null;
+        rounds.clear();
+        gun.reset();
+        havePrev = false;
+        histCount = 0;
+        startWave();
+    }
+
+    public int pursuersAlive() {
+        int n = 0;
+        for (Target g : targets) if (g.kind == PURSUER && g.alive) n++;
+        return n;
+    }
+
+    /**
+     * This wave's pursuers, pursuerSpawnDistance ahead of the player and spread ±25 deg either
+     * side of their heading per pursuer, at pursuerAltitude, nose on the player.
+     */
+    private void spawnWave(FlightModel board, Tunables t) {
+        Vector3 up = planet.upAt(board.pos, new Vector3());
+        Vector3 head = new Vector3(board.vel).mulAdd(up, -board.vel.dot(up));
+        if (head.len2() < 1e-4f) head.set(board.fwd).mulAdd(up, -board.fwd.dot(up));
+        head.nor();
+        for (int i = 0; i < wave; i++) {
+            Pursuer p = new Pursuer(5000L + restarts * 100L + wave * 10L + i);
+            float az = (i - (wave - 1) / 2f) * 25f + (rng.nextFloat() - 0.5f) * 10f;
+            Vector3 dir = new Vector3(head).rotate(up, az);
+            Vector3 pos = new Vector3(board.pos).mulAdd(dir, t.pursuerSpawnDistance);
+            Vector3 pu = planet.upAt(pos, new Vector3());
+            float alt = t.pursuerAltitude;
+            for (int k = 0; k < 10; k++) {   // not inside a pillar: go higher
+                if (planet.isGlobe()) planet.pointAbove(pu, alt, pos); else pos.y = alt;
+                if (!world.hitsPillar(pos, 25f)) break;
+                alt += 40f;
+            }
+            p.spawn(t, pos, new Vector3(board.pos).sub(pos).nor(), 300f);
+            p.post.set(board.pos);
+            Target g = new Target();
+            g.kind = PURSUER;
+            g.body = p;
+            g.radius = t.pursuerHitRadius;
+            g.hp = t.pursuerHp;
+            g.alive = true;
+            g.pos.set(p.body.pos);
+            g.prevPos.set(g.pos);
+            g.up.set(p.body.up);
+            targets.add(g);
         }
     }
 
@@ -188,10 +275,20 @@ public final class Dogfight {
         perceive(board, dt);
         if (dead) {
             deadTimer -= dt;
-            if (deadTimer <= 0f) { restart(t); respawn = true; return; }
+            if (deadTimer <= 0f) {
+                if (t.pursuit) restartWave(t); else restart(t);
+                respawn = true;
+                return;
+            }
         } else if (!cleared) {
             time += dt;
         }
+        for (Target g : targets) g.prevPos.set(g.pos);
+        if (t.pursuit && spawnPending && !dead) {
+            waveTimer -= dt;
+            if (waveTimer <= 0f) { spawnWave(board, t); spawnPending = false; }
+        }
+        if (t.pursuit) updatePursuers(board, t, dt);
         // Rounds already in the air move first; rounds fired now leave from where the board is
         // at the end of this step and first move next step (moving them now put flak one step
         // behind its aim, ~5 m at 320 m/s).
@@ -203,6 +300,19 @@ public final class Dogfight {
             g.hitFlash = Math.max(0f, g.hitFlash - dt);
             if (g.kind == TURRET && g.alive) updateTurret(g, board, t, dt);
         }
+        if (t.pursuit && !cleared && !dead && !spawnPending && pursuersAlive() == 0) {
+            if (wave >= Math.max(1, t.pursuitWaves)) {
+                cleared = true;
+                lastTime = time;
+                if (best < 0 || time < best) best = time;
+                event(EV_CLEARED, board.pos, Vector3.Zero);
+            } else {
+                wave++;
+                startWave();
+                waveTimer = 3f;
+                event(EV_WAVE, board.pos, Vector3.Zero);
+            }
+        }
         if (!cleared && !dead && turretCount() > 0 && turretsAlive() == 0) {
             cleared = true;
             lastTime = time;
@@ -213,6 +323,12 @@ public final class Dogfight {
 
     /** The player's turn rate and change of speed, from how the velocity changed this step. */
     private void perceive(FlightModel board, float dt) {
+        if (histCount > 0) boardPrev.set(histPos[histHead]); else boardPrev.set(board.pos);
+        histHead = (histHead + 1) % HIST;
+        histPos[histHead].set(board.pos);
+        histVel[histHead].set(board.vel);
+        histCount = Math.min(HIST, histCount + 1);
+        lastDt = dt;
         if (havePrev && dt > 0) {
             a.set(prevVel).crs(board.vel);
             float cross = a.len(), dot = prevVel.dot(board.vel);
@@ -266,7 +382,7 @@ public final class Dogfight {
      */
     private void assist(FlightModel board, Vector3 muzzle, Vector3 dir, Tunables t) {
         if (t.gunAssistDeg <= 0f || locked == null) return;
-        if (!hitDirection(locked.pos, muzzle, board.vel, t.gunMuzzleSpeed, d)) return;
+        if (!aimDirection(locked, muzzle, board.vel, t, d)) return;
         e.set(dir).crs(d);
         float cross = e.len(), off = (float) Math.atan2(cross, dir.dot(d)), max = t.gunAssistDeg * MathUtils.degRad;
         if (off <= max) dir.set(d);
@@ -288,6 +404,30 @@ public final class Dogfight {
         return true;
     }
 
+    private final Vector3 aimAt = new Vector3(), aimVel = new Vector3();
+
+    /**
+     * hitDirection for any target: a fixed one directly; a pursuer where it will be when the round
+     * gets there, if it keeps its velocity and turn (the same lead the turrets take on the player).
+     * The point aimed at is left in `lead`.
+     */
+    boolean aimDirection(Target g, Vector3 muzzle, Vector3 vel, Tunables t, Vector3 out) {
+        float m = t.gunMuzzleSpeed;
+        if (g.body == null) { lead.set(g.pos); return hitDirection(g.pos, muzzle, vel, m, out); }
+        float tof = muzzle.dst(g.pos) / m;
+        for (int i = 0; i < 8; i++) {
+            predict(g.pos, g.body.body.vel, g.body.omega, 0f, tof, aimAt);
+            if (!hitDirection(aimAt, muzzle, vel, m, out)) return false;
+            tof = muzzle.dst(aimAt) / Math.max(1f, aimVel.set(vel).mulAdd(out, m).len());
+        }
+        lead.set(aimAt);
+        return true;
+    }
+
+    /** Where the rounds meet the locked target (a moving target's lead), valid while haveLead. */
+    public final Vector3 lead = new Vector3();
+    public boolean haveLead;
+
     // ---- Target lock ----------------------------------------------------------------------------
 
     /**
@@ -295,7 +435,7 @@ public final class Dogfight {
      * compares with gunAssistDeg), or -1 with no lock. The HUD turns the pipper green from this.
      */
     public float lockedOffDeg(FlightModel board, Tunables t) {
-        if (locked == null || !hitDirection(locked.pos, board.pos, board.vel, t.gunMuzzleSpeed, d)) return -1f;
+        if (locked == null || !aimDirection(locked, board.pos, board.vel, t, d)) return -1f;
         return (float) Math.atan2(e.set(board.fwd).crs(d).len(), board.fwd.dot(d)) * MathUtils.radDeg;
     }
 
@@ -312,13 +452,15 @@ public final class Dogfight {
         float reach = reach(t, board.speed);
         if (locked != null && (!locked.alive || dead || angleTo(locked, board, path) > t.lockKeep * MathUtils.degRad
                 || locked.pos.dst(board.pos) > reach)) locked = null;
-        if (locked != null || dead) return;
-        float best = t.lockCone * MathUtils.degRad;
-        for (Target g : targets) {
-            if (!g.alive || g.pos.dst(board.pos) > reach) continue;
-            float ang = angleTo(g, board, path);
-            if (ang <= best) { best = ang; locked = g; }
+        if (locked == null && !dead) {
+            float best = t.lockCone * MathUtils.degRad;
+            for (Target g : targets) {
+                if (!g.alive || g.pos.dst(board.pos) > reach) continue;
+                float ang = angleTo(g, board, path);
+                if (ang <= best) { best = ang; locked = g; }
+            }
         }
+        haveLead = locked != null && aimDirection(locked, board.pos, board.vel, t, d);
     }
 
     private float angleTo(Target g, FlightModel board, Vector3 path) {
@@ -354,6 +496,62 @@ public final class Dogfight {
     public static Vector3 pipper(FlightModel b, Tunables t, float range, Vector3 out) {
         out.set(b.vel).mulAdd(b.fwd, t.gunMuzzleSpeed).nor();
         return out.scl(range).add(b.pos);
+    }
+
+    // ---- Pursuers ------------------------------------------------------------------------------
+
+    private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), before = new Vector3();
+
+    /**
+     * Where the pursuers believe the player is: position and velocity `delay` seconds ago,
+     * carried forward to now in a straight line.
+     */
+    public void percept(float delay, Vector3 pos, Vector3 vel) {
+        int k = Math.min(histCount - 1, Math.max(0, Math.round(delay / lastDt)));
+        int i = ((histHead - k) % HIST + HIST) % HIST;
+        vel.set(histVel[i]);
+        pos.set(histPos[i]).mulAdd(vel, k * lastDt);
+    }
+
+    private void updatePursuers(FlightModel board, Tunables t, float dt) {
+        percept(t.pursuerReaction, seenPos, seenVel);
+        for (Target g : targets) {
+            if (g.kind != PURSUER || !g.alive) continue;
+            Pursuer p = g.body;
+            boolean wasAware = p.aware;
+            boolean wantFire = p.think(seenPos, seenVel, this, world, t, dt) && !dead;
+            before.set(p.body.pos);
+            p.fly(t, dt);
+            g.pos.set(p.body.pos);
+            g.up.set(p.body.up);
+            if (p.body.crashed || world.hitsPillarAlong(before, p.body.pos, 0.6f)) {   // flew into something
+                g.alive = false;
+                pursuerCrashes++;
+                event(EV_DOWN, g.pos, g.up);
+                continue;
+            }
+            if (p.aware && !wasAware) alert(g, t);
+            int shots = p.gun.update(wantFire, t.pursuerGunRate, t, dt);
+            for (int i = 0; i < shots; i++) firePursuerRound(p, t);
+        }
+    }
+
+    /** One pursuer noticed the player: every pursuer within pursuerSight does too. */
+    private void alert(Target from, Tunables t) {
+        for (Target g : targets)
+            if (g.kind == PURSUER && g.alive && g.pos.dst2(from.pos) < t.pursuerSight * t.pursuerSight) g.body.aware = true;
+    }
+
+    private void firePursuerRound(Pursuer p, Tunables t) {
+        FlightModel m = p.body;
+        Vector3 muzzle = a.set(m.pos).mulAdd(m.right, 0.45f * p.gun.side).mulAdd(m.fwd, 1.2f);
+        p.gun.side = -p.gun.side;
+        Vector3 dir = b.set(m.fwd);
+        spread(dir, t.pursuerGunSpread);
+        Rounds.Round r = rounds.spawn(Rounds.ENEMY, muzzle, c.set(m.vel).mulAdd(dir, t.gunMuzzleSpeed));
+        r.life = Math.min(t.gunRoundLife, maxReach(t) / Math.max(1f, r.vel.len()));
+        r.origin.set(m.pos);
+        event(EV_ENEMY_FIRE, muzzle, dir);
     }
 
     // ---- Turrets --------------------------------------------------------------------------------
@@ -462,24 +660,24 @@ public final class Dogfight {
             if (r.kind == Rounds.FLAK && r.fuse < dt) stepT = Math.max(0f, r.fuse);   // burst exactly at the fuse
             r.pos.mulAdd(r.vel, stepT);
             boolean gone;
-            if (r.kind == Rounds.PLAYER) gone = movePlayerRound(r, dt);
+            if (r.kind == Rounds.PLAYER) gone = movePlayerRound(r, t, dt);
+            else if (r.kind == Rounds.ENEMY) gone = moveEnemyRound(r, board, t, dt);
             else gone = moveShell(r, board, t, dt, dt - stepT);
             if (gone) rounds.release(i);
         }
     }
 
     /** Returns true when the round is spent (hit, stopped or expired). */
-    private boolean movePlayerRound(Rounds.Round r, float dt) {
+    private boolean movePlayerRound(Rounds.Round r, Tunables t, float dt) {
         r.life -= dt;
         // The first thing along this step's path wins: a target, a pillar or the ground.
         Target hitT = null;
         float hitF = 2f;
         d.set(r.pos).sub(r.prev);
-        float len2 = d.len2();
         for (Target g : targets) {
             if (!g.alive) continue;
-            float f = len2 > 1e-9f ? MathUtils.clamp(e.set(g.pos).sub(r.prev).dot(d) / len2, 0f, 1f) : 0f;
-            if (e.set(r.prev).mulAdd(d, f).dst2(g.pos) <= g.radius * g.radius && f < hitF) { hitF = f; hitT = g; }
+            float f = closest(r, g.prevPos, g.pos);
+            if (f >= 0f && f < hitF && closestDist2 <= g.radius * g.radius) { hitF = f; hitT = g; }
         }
         float pf = world.segmentHitsPillar(r.prev, r.pos, 0f);
         if (pf >= 0f && pf < hitF) {
@@ -490,10 +688,53 @@ public final class Dogfight {
             hitT.hp -= 1f;
             hitT.hitFlash = 0.08f;
             event(EV_HIT, e.set(r.prev).mulAdd(d, hitF), d);
+            if (hitT.body != null && !hitT.body.aware) { hitT.body.aware = true; alert(hitT, t); }
             if (hitT.hp <= 0f) {
                 hitT.alive = false;
+                if (hitT.kind == PURSUER) pursuerKills++;
                 event(EV_DOWN, hitT.pos, hitT.up);
             }
+            return true;
+        }
+        if (planet.altitude(r.pos) < 0f) {
+            event(EV_STOP, r.pos, Vector3.Zero);
+            return true;
+        }
+        return r.life <= 0f;
+    }
+
+    private float closestDist2;
+
+    /**
+     * Where along this step's path the round came closest to a body that moved from p0 to p1 in
+     * the same step (checked in the body's frame), as a fraction 0..1; the squared distance then
+     * is left in closestDist2.
+     */
+    private float closest(Rounds.Round r, Vector3 p0, Vector3 p1) {
+        float q0x = r.prev.x - p0.x, q0y = r.prev.y - p0.y, q0z = r.prev.z - p0.z;
+        float dx = (r.pos.x - p1.x) - q0x, dy = (r.pos.y - p1.y) - q0y, dz = (r.pos.z - p1.z) - q0z;
+        float len2 = dx * dx + dy * dy + dz * dz;
+        float f = len2 > 1e-9f ? MathUtils.clamp(-(q0x * dx + q0y * dy + q0z * dz) / len2, 0f, 1f) : 0f;
+        float x = q0x + dx * f, y = q0y + dy * f, z = q0z + dz * f;
+        closestDist2 = x * x + y * y + z * z;
+        return f;
+    }
+
+    /** A pursuer's round: hits the player within playerHitRadius, stops at pillars and the ground. */
+    private boolean moveEnemyRound(Rounds.Round r, FlightModel board, Tunables t, float dt) {
+        r.life -= dt;
+        d.set(r.pos).sub(r.prev);
+        float f = dead ? 2f : closest(r, boardPrev, board.pos);
+        boolean hits = !dead && closestDist2 <= t.playerHitRadius * t.playerHitRadius;
+        float pf = world.segmentHitsPillar(r.prev, r.pos, 0f);
+        if (pf >= 0f && (!hits || pf < f)) {
+            event(EV_STOP, e.set(r.prev).mulAdd(d, pf), Vector3.Zero);
+            return true;
+        }
+        if (hits) {
+            hp -= t.pursuerDamage;
+            event(EV_PLAYER_HIT, board.pos, e.set(r.origin).sub(board.pos).nor());
+            if (hp <= 0f) die(board.pos);
             return true;
         }
         if (planet.altitude(r.pos) < 0f) {

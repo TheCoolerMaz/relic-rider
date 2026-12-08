@@ -40,8 +40,9 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `SkySurfGame`. The racer's own brief is `race-brief.md`.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,
-  `Rounds`, pure and tested in `DogfightTest`; phase B (pursuers) planned. Capture it with `-Pdogfight=true`
-  and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
+  `Rounds`, pure and tested in `DogfightTest`; phase B built (pursuers: `Pursuer`, a pilot writing
+  `BoardInput` from a delayed percept, tested in `PursuerTest`; the menu's Pursuers mode, `pursuit` true).
+  Capture them with `-Pdogfight=true` / `-Ppursuit=true` and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the paused world, Esc
   reopens it. The mode it picks is held in memory and applied over `race`/`dogfight` after every

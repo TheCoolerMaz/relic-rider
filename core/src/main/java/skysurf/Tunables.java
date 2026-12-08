@@ -75,6 +75,30 @@ public final class Tunables {
     public float flakDamage = 8f;        // per shell bursting within the blast radius
     public float hitShake = 0.6f;        // 0..1 camera shake when flak hits you; 0 = off
 
+    // Dogfight phase B (dogfight-brief.md): pursuers, boards flown by the same flight model with
+    // player inputs only. On with dogfight and pursuit both true: no balloons or turrets, waves of
+    // 1, 2, ... pursuitWaves pursuers. Sized against the designer's 320 m/s cruise (maxThrust 400).
+    public boolean pursuit = false;
+    public int pursuitWaves = 3;         // the last wave has this many pursuers
+    public float pursuerSpeedScale = 1.1f;  // its maxThrust = maxThrust x this: cruise 345 against the player's 320 m/s
+    public float pursuerMaxTurn = 60f;   // deg/s its pilot holds the path's turn under (player sustains 86 at 183 m/s)
+    public float pursuerRollRate = 300f; // deg/s its pilot rolls at, at most
+    public float pursuerReaction = 0.35f;// s; it reads the player's position and velocity this late
+    public float pursuerSight = 1500f;   // m
+    public float pursuerCone = 120f;     // deg, full width of its view while unaware (all round once aware)
+    public float pursuerGunRate = 8f;    // rounds/s; same heat rules as the player's gun
+    public float pursuerGunSpread = 1f;  // deg
+    public float pursuerDamage = 6f;     // per round
+    public float pursuerHp = 12f;        // the player's rounds do 1
+    public float pursuerHitRadius = 6f;  // m: the player's rounds hit within this of a pursuer
+    public float playerHitRadius = 3f;   // m: a pursuer's rounds hit within this of the player
+    public float pursuerFireCone = 3f;   // deg off its lead point it fires within
+    public float pursuerFireRange = 600f;// m
+    public float pursuerLeash = 3000f;   // m from its post before it gives up and goes back
+    public float pursuerForget = 8f;     // s without sight of the player before it goes back
+    public float pursuerSpawnDistance = 2000f;
+    public float pursuerAltitude = 150f; // m; spawn and patrol height
+
     // Turn drag: every turn of the path costs speed, speed x e^(-turnDrag x radians turned), from any
     // source (bank, pitch, mouse yaw, A/D slide). Straight flight costs nothing. 0.25: a 90 deg turn sheds ~32%.
     public float turnDrag = 0.25f;

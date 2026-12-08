@@ -154,6 +154,7 @@ public final class SkyWorld {
      * moving 15 m a step or a 900 m sight line cannot slip through.
      */
     public float segmentHitsPillar(Vector3 a, Vector3 b, float margin) {
+        lastHit = null;
         float mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2, half = a.dst(b) / 2;
         float best = -1f;
         for (Pillar pl : pillars) {
@@ -179,10 +180,13 @@ public final class SkyWorld {
                 t0 = Math.max(t0, ta);
                 t1 = Math.min(t1, tb);
             }
-            if (t0 <= t1 && (best < 0 || t0 < best)) best = t0;
+            if (t0 <= t1 && (best < 0 || t0 < best)) { best = t0; lastHit = pl; }
         }
         return best;
     }
+
+    /** The pillar the last segmentHitsPillar call hit first, or null. */
+    public Pillar lastHit;
 
     /** True if a point (the board's centre, padded by margin) is inside a pillar. */
     public boolean hitsPillar(Vector3 p, float margin) {

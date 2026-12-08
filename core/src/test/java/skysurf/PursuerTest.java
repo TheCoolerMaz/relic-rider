@@ -1,0 +1,290 @@
+package skysurf;
+
+import static org.junit.Assert.*;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
+import org.junit.Before;
+import org.junit.Test;
+
+/**
+ * Phase B (dogfight-brief.md): pursuers flown by a pilot through the player's own flight model.
+ * The player here is kinematic (a fixed speed and turn rate), as in DogfightTest; the numbers are
+ * the brief's predictions at the designer's 320 m/s cruise.
+ */
+public class PursuerTest {
+    static final float DT = 1f / 60f, LIVE_CRUISE = 320f;
+    Tunables t;
+    SkyWorld world;
+    Dogfight df;
+    FlightModel b;
+    float turnDegPerS;
+
+    @Before public void setUp() {
+        t = new Tunables();
+        t.planetRadius = 0;
+        t.dogfight = true;
+        t.pursuit = true;
+        t.maxThrust = 400;   // the designer's: cruise 320 m/s
+        t.race = false;
+    }
+
+    /** An empty flat world (or one with the given pillars) and a pursuit dogfight. */
+    Dogfight arena(SkyWorld.Pillar... pillars) {
+        world = new SkyWorld(7L, new Planet().set(t.planetRadius));
+        world.pillars.clear();
+        for (SkyWorld.Pillar p : pillars) world.pillars.add(p);
+        df = new Dogfight(world, t);
+        return df;
+    }
+
+    FlightModel board(Vector3 p, Vector3 dir, float speed) {
+        b = new FlightModel();
+        b.reset(t);
+        b.pos.set(p);
+        b.planet.upAt(p, b.localUp);
+        Vector3 back = new Vector3(dir).nor().scl(-1f);
+        Vector3 helper = Math.abs(back.y) > 0.95f ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        Vector3 right = new Vector3(helper).crs(back).nor(), up = new Vector3(back).crs(right).nor();
+        b.rot.setFromMatrix(true, Basis.set(new Matrix4(), right, up, back, Vector3.Zero));
+        b.updateAxes();
+        b.vel.set(b.fwd).scl(speed);
+        b.speed = speed;
+        return b;
+    }
+
+    /** Move the kinematic player one step (straight, or turning at turnDegPerS) and step the dogfight. */
+    void step(boolean fire) {
+        if (turnDegPerS != 0f) {
+            float ang = -turnDegPerS * DT;
+            b.vel.rotate(b.localUp, ang);
+            b.rot.mulLeft(new Quaternion(b.localUp, ang));
+            b.updateAxes();
+        }
+        b.pos.mulAdd(b.vel, DT);
+        b.speed = b.vel.len();
+        df.step(b, fire, t, DT);
+        df.clearEvents();
+    }
+
+    /** The one pursuer of the first wave, put at p with nose along dir at speed. */
+    Dogfight.Target pursuerAt(Vector3 p, Vector3 dir, float speed) {
+        step(false);   // spawns wave 1
+        Dogfight.Target g = only();
+        g.body.spawn(t, p, dir, speed);
+        g.pos.set(p);
+        g.prevPos.set(p);
+        return g;
+    }
+
+    Dogfight.Target only() {
+        for (Dogfight.Target g : df.targets) if (g.kind == Dogfight.PURSUER && g.alive) return g;
+        throw new AssertionError("no live pursuer");
+    }
+
+    // ---- Speed and turn --------------------------------------------------------------------------
+
+    /** Brief: +10% thrust gives ~345 m/s against 320, so from 1 km behind it reaches gun range in ~16 s. */
+    @Test public void aStraightEscapeIsCaughtFromBehind() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 1000), new Vector3(0, 0, -1), 345f);
+        float time = 0;
+        while (g.pos.dst(b.pos) > t.pursuerFireRange && time < 60f) { step(false); time += DT; }
+        System.out.printf("straight escape: pursuer at %.0f m/s closes from 1000 to 600 m in %.1f s%n", g.body.body.speed, time);
+        assertEquals("cruise ~345", 345f, g.body.body.speed, 8f);
+        assertEquals("~16 s", 16f, time, 4f);
+    }
+
+    /**
+     * Brief: it holds its path's turn under 60 deg/s (~220 m/s, a 210 m radius), so a player in a
+     * steady 86 deg/s circle (183 m/s, 122 m) out-turns it: it has a firing solution under 20% of
+     * the time and does little damage.
+     */
+    @Test public void aHardCircleOutTurnsIt() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), 183f);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 500), new Vector3(0, 0, -1), 300f);
+        turnDegPerS = 86f;
+        int steps = 0, onTarget = 0, n = 0;
+        float maxTurn = 0, sumTurn = 0, hp0 = df.hp, window = 0;
+        float[] last = new float[60];   // its turn rate over the last second
+        for (float time = 0; time < 12f; time += DT) {
+            step(false);
+            Pursuer p = g.body;
+            window += p.turnRate - last[n % 60];
+            last[n++ % 60] = p.turnRate;
+            if (time < 2f) continue;   // settle into the fight
+            steps++;
+            if (p.leadOffDeg >= 0 && p.leadOffDeg <= t.pursuerFireCone && p.range <= t.pursuerFireRange) onTarget++;
+            if (p.state != Pursuer.AVOID) maxTurn = Math.max(maxTurn, window / 60f);
+            sumTurn += p.turnRate;
+        }
+        System.out.printf("86 deg/s circle: pursuer on a firing solution %.0f%% of 10 s, turn mean %.0f deg/s, highest 1 s mean %.0f, %.0f damage%n",
+                100f * onTarget / steps, sumTurn / steps, maxTurn, hp0 - df.hp);
+        assertTrue("on target under 20% of the time", onTarget < 0.2f * steps);
+        assertTrue("its sustained turn stays near 60 deg/s, highest 1 s mean " + maxTurn, maxTurn < 66f);
+    }
+
+    // ---- Its guns --------------------------------------------------------------------------------
+
+    /**
+     * Brief: 400 m behind a straight-flying player, 1 deg spread is 7 m wide against a 3 m hitbox:
+     * ~18% of 8 rounds/s, ~9 damage/s, more as it closes. Death in ~8-11 s.
+     */
+    @Test public void steadyFlightUnderItsGunsIsFatal() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        pursuerAt(new Vector3(0, 300, 400), new Vector3(0, 0, -1), LIVE_CRUISE);
+        float time = 0;
+        while (!df.dead && time < 30f) { step(false); time += DT; }
+        System.out.printf("straight flight with a pursuer 400 m behind: dead after %.1f s%n", time);
+        assertTrue("dies", df.dead);
+        assertEquals("~8-11 s", 9.5f, time, 4.5f);
+    }
+
+    /** With the nose on its lead, the player kills one in under 2 s (12 rounds/s, 12 HP, the assist). */
+    @Test public void theNoseOnAPursuerKillsItQuickly() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, -400), new Vector3(0, 0, -1), LIVE_CRUISE);
+        float time = 0, maxTurn = 0;
+        int fired = 0;
+        boolean broke = false;
+        while (g.alive && time < 6f) {
+            // Perfect tracking: the player's nose on where its rounds meet the pursuer.
+            Vector3 dir = new Vector3();
+            if (df.locked == g && df.haveLead) dir.set(df.lead).sub(b.pos).nor(); else dir.set(g.pos).sub(b.pos).nor();
+            Vector3 vel = new Vector3(dir).scl(LIVE_CRUISE);
+            Vector3 pos = new Vector3(b.pos);
+            board(pos, dir, LIVE_CRUISE);
+            b.vel.set(vel);
+            b.pos.mulAdd(b.vel, DT);
+            df.step(b, time > 0.3f, t, DT);
+            for (Dogfight.Event e : df.events) if (e.type == Dogfight.EV_FIRE) fired++;
+            df.clearEvents();
+            broke |= g.body.state == Pursuer.BREAK;
+            maxTurn = Math.max(maxTurn, g.body.turnRate);
+            time += DT;
+        }
+        System.out.printf("nose on a pursuer 400 m ahead: dead %.2f s after opening fire (%d rounds fired), broke %s, its turn up to %.0f deg/s%n",
+                time - 0.3f, fired, broke, maxTurn);
+        assertFalse(g.alive);
+        assertTrue("about 2 s of fire, got " + (time - 0.3f), time - 0.3f < 2.5f);
+    }
+
+    // ---- Perception and states -------------------------------------------------------------------
+
+    @Test public void itSeesInItsConeUntilAwareThenAllRoundAndNotThroughPillars() {
+        arena(DogfightTest.pillar(0, -200, 400));
+        board(new Vector3(0, 300, 800), new Vector3(0, 0, -1), LIVE_CRUISE);   // behind it
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), 300f);
+        g.body.aware = false;
+        g.body.state = Pursuer.PATROL;
+        step(false);
+        assertFalse("behind it, unaware: unseen", g.body.sees);
+        g.body.aware = true;
+        step(false);
+        assertTrue("aware: seen all round", g.body.sees);
+        // Put the player behind the pillar.
+        board(new Vector3(0, 300, -420), new Vector3(0, 0, -1), 0f);
+        g.body.body.resetTo(t, new Vector3(0, 300, 0), new Vector3(0, 0, -1), 0f);
+        for (int i = 0; i < 25; i++) step(false);   // past the reaction delay
+        assertFalse("pillar in the way", g.body.sees);
+    }
+
+    @Test public void itReadsThePlayerLate() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        for (int i = 0; i < 60; i++) step(false);
+        b.vel.set(LIVE_CRUISE, 0, 0);   // a sudden swerve
+        Vector3 pos = new Vector3(), vel = new Vector3();
+        int steps = 0;
+        do { step(false); steps++; df.percept(t.pursuerReaction, pos, vel); } while (vel.x < 1f && steps < 120);
+        assertEquals("the swerve reaches the pilot 0.35 s late", t.pursuerReaction, steps * DT, 1.5f * DT);
+    }
+
+    @Test public void sittingOnItsTailMakesItBreakAndAHeadOnPassMakesItExtend() {
+        arena();
+        board(new Vector3(0, 300, 300), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        int steps = 0;
+        while (g.body.state != Pursuer.BREAK && steps < 120) { step(false); steps++; }
+        assertEquals("breaks after half a second on its tail", Pursuer.BREAK, g.body.state);
+        assertEquals(Pursuer.TAIL_TIME, steps * DT, 0.1f);
+
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        g = pursuerAt(new Vector3(0, 300, -1200), new Vector3(0, 0, 1), LIVE_CRUISE);   // nose to nose
+        boolean extended = false;
+        for (int i = 0; i < 300 && !extended; i++) { step(false); extended = g.body.state == Pursuer.EXTEND; }
+        assertTrue("a head-on pass makes it extend", extended);
+    }
+
+    // ---- Waves -----------------------------------------------------------------------------------
+
+    @Test public void wavesOfOneTwoThreeThenCleared() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        for (int wave = 1; wave <= 3; wave++) {
+            int guard = 0;
+            while (df.pursuersAlive() == 0 && guard++ < 400) step(false);
+            assertEquals(wave, df.wave);
+            assertEquals("wave " + wave + " has " + wave, wave, df.pursuersAlive());
+            for (Dogfight.Target g : df.targets) {
+                if (g.kind != Dogfight.PURSUER) continue;
+                assertEquals("spawned 2 km out", t.pursuerSpawnDistance, g.pos.dst(new Vector3(b.pos.x, g.pos.y, b.pos.z)), 60f);
+                g.hp = 0; g.alive = false;   // as if shot
+            }
+            step(false);
+        }
+        assertTrue(df.cleared);
+    }
+
+    @Test public void dyingRestartsTheSameWave() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        step(false);
+        for (Dogfight.Target g : df.targets) { g.alive = false; }
+        for (int i = 0; i < 240 && df.wave < 2; i++) step(false);
+        for (int i = 0; i < 240 && df.pursuersAlive() < 2; i++) step(false);
+        assertEquals(2, df.wave);
+        df.die(b.pos);
+        for (int i = 0; i < 200 && !df.takeRespawn(); i++) step(false);
+        step(false);
+        assertEquals("same wave", 2, df.wave);
+        assertEquals("fresh pursuers", 2, df.pursuersAlive());
+        assertEquals(t.playerHp, df.hp, 1e-4f);
+    }
+
+    // ---- Avoid -----------------------------------------------------------------------------------
+
+    /**
+     * Brief: chases low through pillars end in a crash under 10% of the time. The player (who can't
+     * crash here) flies 40 m up through the game's own pillar field at cruise, weaving; the
+     * pursuer starts 600 m behind at 150 m.
+     */
+    @Test public void chasesThroughPillarsRarelyEndInACrash() {
+        int chases = 0, crashes = 0;
+        for (int seed = 0; seed < 30; seed++) {
+            world = new SkyWorld(7L, new Planet().set(0));
+            df = new Dogfight(world, t);
+            float az = seed * 12f;
+            Vector3 dir = new Vector3(0, 0, -1).rotate(new Vector3(0, 1, 0), az);
+            board(new Vector3(0, 40, 0), dir, LIVE_CRUISE);
+            Dogfight.Target g = pursuerAt(new Vector3(b.pos).mulAdd(dir, -600f).add(0, 110, 0), dir, LIVE_CRUISE);
+            chases++;
+            for (float time = 0; time < 20f && g.alive; time += DT) {
+                turnDegPerS = 40f * (float) Math.sin(time * 0.8f + seed);
+                step(false);
+                b.pos.y = 40f;
+                b.vel.y = 0f;
+            }
+            turnDegPerS = 0;
+            if (df.pursuerCrashes > 0) crashes++;
+        }
+        System.out.printf("low chases through pillars: %d of %d pursuers crashed%n", crashes, chases);
+        assertTrue("under 10%: " + crashes + "/" + chases, crashes < 0.1f * chases);
+    }
+}

@@ -31,6 +31,11 @@ left mouse to fire, shoot the red balloons down the spawn run, then the six flak
 tops (red dots on the HUD, orange while one is about to fire). The target nearest the nose locks
 (brackets; green when your rounds will hit, with a 5 deg aim assist). R restarts the wave.
 
+Pursuers mode (menu 4, or `dogfight` and `pursuit` true; dogfight-brief.md phase B): waves of 1, 2
+and 3 boards that hunt you (pink dots). They fly the same flight model a little faster in a
+straight line, but can't turn as hard: turn into them. A locked pursuer shows an amber diamond where
+your rounds meet it; put the pipper on it. Dying restarts the current wave.
+
 Tune while playing: edit `assets/tunables.json`, press F5.
 
 Mouse check (uses /dev/uinput; takes over the pointer ~15 s, hands off the mouse): launch the game

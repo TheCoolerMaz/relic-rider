@@ -16,7 +16,10 @@ public final class Gun {
     public boolean overheated() { return lockout > 0; }
 
     /** Rounds to fire this step. A fresh press fires at once; holding fires at gunRate. */
-    public int update(boolean trigger, Tunables t, float dt) {
+    public int update(boolean trigger, Tunables t, float dt) { return update(trigger, t.gunRate, t, dt); }
+
+    /** The same, at another rate (a pursuer's gun); heat and lockout as the player's. */
+    public int update(boolean trigger, float rate, Tunables t, float dt) {
         lockout = Math.max(0f, lockout - dt);
         if (!trigger || lockout > 0) {
             heat = Math.max(0f, heat - t.gunCoolRate * dt);
@@ -30,7 +33,7 @@ public final class Gun {
         }
         cooldown -= dt;
         int shots = 0;
-        float interval = 1f / Math.max(0.1f, t.gunRate);
+        float interval = 1f / Math.max(0.1f, rate);
         while (cooldown <= 0f) {
             shots++;
             cooldown += interval;

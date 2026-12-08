@@ -23,12 +23,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // free, race, dogfight, sensitivity
+        m.open(false, GameMode.FREE, false);   // free, race, dogfight, pursuit, sensitivity
         m.move(-1);
         assertEquals(MainMenu.Item.SENSITIVITY, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.FREE, m.current());
-        m.move(5);
+        m.move(6);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -37,12 +37,13 @@ public class MainMenuTest {
         m.open(true, GameMode.FREE, true);
         assertEquals(MainMenu.Item.DOGFIGHT, m.items.get(m.indexOfMode(3)));
         assertEquals(MainMenu.Item.FREE, m.items.get(m.indexOfMode(1)));
-        assertEquals(-1, m.indexOfMode(4));
+        assertEquals(MainMenu.Item.PURSUIT, m.items.get(m.indexOfMode(4)));
+        assertEquals(-1, m.indexOfMode(5));
     }
 
     @Test public void clicksLandOnTheRowUnderThemAndMissOutsideThePanel() {
         MainMenu m = new MainMenu();
-        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, sensitivity, quit
+        m.open(true, GameMode.FREE, true);   // resume, free, race, dogfight, pursuit, sensitivity, quit
         for (int[] size : new int[][] {{1280, 720}, {1920, 1080}, {3440, 1440}, {1280, 800}, {800, 400}}) {
             m.layout(size[0], size[1]);
             assertTrue("fits " + size[0] + "x" + size[1], m.panelY >= 15f && m.panelX >= 15f);
@@ -63,7 +64,10 @@ public class MainMenuTest {
         }
         t.race = true;
         t.dogfight = true;
+        t.pursuit = false;
         assertEquals("dogfight wins when both are on", GameMode.DOGFIGHT, GameMode.of(t));
+        t.pursuit = true;
+        assertEquals("pursuit is a kind of dogfight", GameMode.PURSUIT, GameMode.of(t));
         assertNull(MainMenu.modeOf(MainMenu.Item.RESUME));
     }
 

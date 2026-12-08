@@ -3,9 +3,9 @@ package skysurf;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 
-/** Pooled projectiles: the player's rounds and the turrets' flak shells. Plain data. */
+/** Pooled projectiles: the player's rounds, the turrets' flak shells and the pursuers' rounds. Plain data. */
 public final class Rounds {
-    public static final int PLAYER = 0, FLAK = 1;
+    public static final int PLAYER = 0, FLAK = 1, ENEMY = 2;
 
     public static final class Round {
         public final Vector3 pos = new Vector3(), prev = new Vector3(), vel = new Vector3();

@@ -58,6 +58,8 @@ project(':lwjgl3') {
         if (project.hasProperty('planet')) systemProperty 'skysurf.planetRadius', project.property('planet')
         // -Pdogfight=true|false: override dogfight mode for capture runs
         if (project.hasProperty('dogfight')) systemProperty 'skysurf.dogfight', project.property('dogfight')
+        // -Ppursuit=true: pursuers mode (dogfight phase B) for capture runs
+        if (project.hasProperty('pursuit')) systemProperty 'skysurf.pursuit', project.property('pursuit')
         // -PspawnHeading=<deg>: turn the free-flight/dogfight spawn (+ = right), for captures
         // -Pmenu=true: show the main menu in a capture run (they skip it otherwise)
         if (project.hasProperty('menu')) systemProperty 'skysurf.menu', project.property('menu')
