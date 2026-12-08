@@ -232,8 +232,11 @@ public final class FlightModel {
         if (t.carveRate <= 0f || t.edgeMax <= 0f || s <= 1f) { washout = 1f; return; }   // no carve: A/D is all skid
         washout = 0f;
         if (edge == 0f) return;
-        float lean = MathUtils.sin(edge) / MathUtils.sin(t.edgeMax * MathUtils.degRad);
+        // Math.sin, not MathUtils.sin: the lookup table gives exactly 0 for the tiny edge left as A and
+        // D switch through zero, and 0/0 below was NaN (it blacked out the view).
+        float lean = (float) (Math.sin(edge) / Math.sin(t.edgeMax * MathUtils.degRad));
         float want = t.carveRate * MathUtils.degRad * (float) Math.pow(100f / Math.max(s, 20f), t.carveWiden) * Math.abs(lean);
+        if (!(want > 1e-6f)) return;                               // no turn to make (and no 0/0)
         float hold = t.carveGrip * (s / 100f) * (s / 100f) / s;   // rad/s the rail's grip can turn the path at
         float rate = Math.min(want, hold);
         if (in.tail != 0) washout = 1f - rate / want;

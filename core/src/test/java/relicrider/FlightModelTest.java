@@ -308,6 +308,21 @@ public class FlightModelTest {
         assertEquals("letting go gives back the mouse's roll, not flat", 30f, m.rollDeg, 1f);
     }
 
+    /**
+     * Switching A and D tips the edge through zero without landing on it; MathUtils.sin (a lookup
+     * table) gave 0 for that tiny edge, the wanted rate was 0 and washout 0/0 = NaN, which blacked
+     * out the view (round 20 playtest).
+     */
+    @Test public void switchingBetweenAAndDStaysFinite() {
+        liveCruise();
+        for (int i = 0; i < 20; i++) {
+            in.tail = i % 2 == 0 ? 1 : -1;
+            run(0.1f);                            // run() fails on any NaN
+        }
+        assertFalse(Float.isNaN(m.washout));
+        assertTrue("still flying, speed " + m.speed, m.speed > 250f);
+    }
+
     @Test public void zeroCarveRateIsTheSkidAlone() {
         t.carveRate = 0;
         holdCarveAt(200, 1);
