@@ -23,7 +23,7 @@ import com.badlogic.gdx.utils.Array;
  * fire once the level is won.
  */
 public final class Dogfight {
-    public static final int BALLOON = 0, TURRET = 1, PURSUER = 2;
+    public static final int BALLOON = 0, TURRET = 1, PURSUER = 2, CORE = 3;
     public static final int IDLE = 0, WARN = 1, BURST = 2, RELOAD = 3;
 
     public static final class Target {
@@ -50,7 +50,7 @@ public final class Dogfight {
         public final Vector3 pos = new Vector3(), dir = new Vector3();
     }
     public static final int EV_FIRE = 0, EV_HIT = 1, EV_DOWN = 2, EV_BURST = 3, EV_PLAYER_HIT = 4,
-            EV_PLAYER_DOWN = 5, EV_STOP = 6, EV_FLAK_FIRE = 7, EV_CLEARED = 8, EV_ENEMY_FIRE = 9, EV_WAVE = 10;
+            EV_PLAYER_DOWN = 5, EV_STOP = 6, EV_FLAK_FIRE = 7, EV_CLEARED = 8, EV_ENEMY_FIRE = 9, EV_WAVE = 10, EV_SHIELD = 11;
 
     public final Array<Target> targets = new Array<>();
     public final Rounds rounds = new Rounds();
@@ -66,6 +66,10 @@ public final class Dogfight {
     public final Level level;
     /** Pursuit waves wait for releaseWaves() (the heist: they launch when the core is taken). */
     public boolean wavesHeld;
+    /** The level's relic (shot down to win, levels-brief.md), or null. Not counted as a turret or balloon. */
+    public Target core;
+    /** While true the core's shield (radius LevelRun.SHIELD_RADIUS) stops rounds; the level sets it each step. */
+    public boolean coreShield;
     private float deadTimer;
     private boolean respawn;
     private int restarts;
@@ -124,6 +128,14 @@ public final class Dogfight {
         }
         if (level != null) {
             for (float[] c : level.clusters) placeCluster((int) c[0], c[1], c[2] * MathUtils.degRad, t);
+            if (level.core != null) {
+                core = new Target();
+                core.kind = CORE;
+                core.radius = t.coreHitRadius;
+                planet.pointAtPolar(level.core[0], level.core[1] * MathUtils.degRad, level.core[2], core.pos);
+                planet.upAt(core.pos, core.up);
+                targets.add(core);
+            }
             return;
         }
         int n = Math.max(0, t.dogfightTurrets), first = (n + 1) / 2;
@@ -199,6 +211,7 @@ public final class Dogfight {
         time = 0;
         dead = cleared = ceaseFire = false;
         wavesHeld = level != null && level.relic == Level.Relic.HEIST;
+        coreShield = level != null && (level.relic == Level.Relic.RELAYS || level.relic == Level.Relic.GUARDED);
         locked = null;
         rounds.clear();
         gun.reset();
@@ -210,7 +223,7 @@ public final class Dogfight {
         if (t.pursuit) { wave = 1; startWave(); }
         for (Target g : targets) {
             g.alive = true;
-            g.hp = g.kind == TURRET ? t.turretHp : t.balloonHp;
+            g.hp = g.kind == TURRET ? t.turretHp : g.kind == CORE ? t.coreHp : t.balloonHp;
             g.hitFlash = 0;
             g.state = IDLE;
             g.timer = rng.nextFloat() * 0.5f;   // so the turrets don't all glow on the same step
@@ -495,12 +508,12 @@ public final class Dogfight {
     void updateLock(FlightModel board, Tunables t) {
         Vector3 path = pipper(board, t, 1f, a).sub(board.pos);   // unit direction the rounds fly
         float reach = reach(t, board.speed);
-        if (locked != null && (!locked.alive || dead || angleTo(locked, board, path) > t.lockKeep * MathUtils.degRad
+        if (locked != null && (!locked.alive || dead || (locked == core && coreShield) || angleTo(locked, board, path) > t.lockKeep * MathUtils.degRad
                 || locked.pos.dst(board.pos) > reach)) locked = null;
         if (locked == null && !dead) {
             float best = t.lockCone * MathUtils.degRad;
             for (Target g : targets) {
-                if (!g.alive || g.pos.dst(board.pos) > reach) continue;
+                if (!g.alive || g.pos.dst(board.pos) > reach || (g == core && coreShield)) continue;   // nothing to win on a shield
                 float ang = angleTo(g, board, path);
                 if (ang <= best) { best = ang; locked = g; }
             }
@@ -727,12 +740,16 @@ public final class Dogfight {
         d.set(r.pos).sub(r.prev);
         for (Target g : targets) {
             if (!g.alive) continue;
-            float f = closest(r, g.prevPos, g.pos);
-            if (f >= 0f && f < hitF && closestDist2 <= g.radius * g.radius) { hitF = f; hitT = g; }
+            float f = closest(r, g.prevPos, g.pos), rad = g == core && coreShield ? LevelRun.SHIELD_RADIUS : g.radius;
+            if (f >= 0f && f < hitF && closestDist2 <= rad * rad) { hitF = f; hitT = g; }
         }
         float pf = world.segmentHitsPillar(r.prev, r.pos, 0f);
         if (pf >= 0f && pf < hitF) {
             event(EV_STOP, e.set(r.prev).mulAdd(d, pf), Vector3.Zero);
+            return true;
+        }
+        if (hitT != null && hitT == core && coreShield) {   // the shield takes it: sparks, no damage
+            event(EV_SHIELD, e.set(r.prev).mulAdd(d, hitF), d);
             return true;
         }
         if (hitT != null) {

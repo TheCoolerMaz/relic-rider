@@ -6,7 +6,8 @@ import com.badlogic.gdx.utils.Array;
 
 /**
  * A level being flown (levels-brief.md): its healing rings, relay rings, relic (core) and home
- * beacon, the clock, and whether it is complete. Plain maths, no Gdx.* calls; the game wires it
+ * beacon, the clock, and whether it is complete. The core is a Dogfight target the gun destroys;
+ * this holds its shield (Dogfight.coreShield) and what its fall means. Plain maths, no Gdx.* calls; the game wires it
  * to the race or dogfight it runs alongside and draws what it holds.
  *
  * Healing rings are the answer to damage, placed inside the flak's reach so mending costs risk.
@@ -14,7 +15,7 @@ import com.badlogic.gdx.utils.Array;
  * the healing a level gives is fixed by its layout: no farming a ring between bursts.
  */
 public final class LevelRun {
-    public static final float HEAL_RADIUS = 14f, RELAY_RADIUS = 14f, CORE_RADIUS = 12f, HOME_RADIUS = 22f;
+    public static final float HEAL_RADIUS = 14f, RELAY_RADIUS = 14f, SHIELD_RADIUS = 12f, HOME_RADIUS = 22f;
 
     public static final class Ring {
         public final Vector3 centre = new Vector3(), up = new Vector3();
@@ -23,20 +24,20 @@ public final class LevelRun {
     }
 
     // What update() reports (bits).
-    public static final int EV_HEAL = 1, EV_HULL_FULL = 2, EV_RELAY = 4, EV_UNSEALED = 8, EV_TAKEN = 16,
-            EV_SEALED = 32, EV_COMPLETE = 64, EV_HOME_SHUT = 128;
+    public static final int EV_HEAL = 1, EV_HULL_FULL = 2, EV_RELAY = 4, EV_UNSEALED = 8, EV_DESTROYED = 16,
+            EV_COMPLETE = 64, EV_HOME_SHUT = 128;
 
     public final Level level;
     public final Array<Ring> heals = new Array<>(), relays = new Array<>();
     public final Ring home;             // the heist's beacon, else null
     public final Vector3 core = new Vector3(), coreUp = new Vector3();
     public final boolean hasCore;
-    public boolean coreTaken, complete;
+    public boolean coreDown, complete;
     public float time, result = -1f;    // result: the clock (or the lap) when completed
     /** Where the last heal or relay event happened, for the view's effects. */
     public final Vector3 eventAt = new Vector3();
     private boolean wasSealed;
-    private float sealedNote, homeNote;  // s until "sealed" / "beacon shut" may be reported again
+    private float homeNote;              // s until "beacon shut" may be reported again
 
     public LevelRun(Level level, SkyWorld world) {
         this.level = level;
@@ -53,9 +54,9 @@ public final class LevelRun {
         // Keep every ring and the core clear of pillars (a ring inside a pillar can't be flown).
         for (Ring r : heals) world.clearAround(r.centre, r.radius + 20f);
         for (Ring r : relays) world.clearAround(r.centre, r.radius + 20f);
-        if (hasCore) world.clearAround(core, CORE_RADIUS + 20f);
+        if (hasCore) world.clearAround(core, SHIELD_RADIUS + 20f);
         if (home != null) world.clearAround(home.centre, home.radius + 20f);
-        sealedNote = homeNote = 0f;
+        homeNote = 0f;
         restart();
     }
 
@@ -67,26 +68,31 @@ public final class LevelRun {
         return r;
     }
 
-    /** Everything back to the start: rings lit, relays dark, the core in place, the clock at zero. */
+    /** Everything back to the start: rings lit, relays dark, the core whole, the clock at zero. */
     public void restart() {
         for (Ring r : heals) r.taken = false;
         for (Ring r : relays) r.taken = false;
-        coreTaken = complete = false;
+        coreDown = complete = false;
         time = 0f;
         result = -1f;
         wasSealed = level.relic == Level.Relic.RELAYS || level.relic == Level.Relic.GUARDED;   // the heist's core has no shield
     }
 
     /**
-     * Shot down or crashed. Healing rings come back (the hull is full again). The heist's core
-     * goes back to its place; relays stay lit. A dogfight level restarts whole, so its clock does
-     * too; a pursuit level restarts only the wave, and its clock runs on.
+     * Shot down or crashed. Healing rings come back (the hull is full again). A dogfight level and
+     * the heist restart whole (the dogfight rebuilds the core and turrets), so their clock and relays
+     * do too: a lit relay kept across a reset clock would let a death buy a faster time. A pursuit
+     * level restarts only the wave, and its clock runs on.
      */
     public void onDeath() {
         if (complete) return;
         for (Ring r : heals) r.taken = false;
-        if (level.relic == Level.Relic.HEIST || level.relic == Level.Relic.GUARDED) coreTaken = false;
-        if (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST) time = 0f;
+        if (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST) {
+            for (Ring r : relays) r.taken = false;
+            coreDown = false;
+            time = 0f;
+            wasSealed = level.relic == Level.Relic.RELAYS || level.relic == Level.Relic.GUARDED;
+        }
     }
 
     public int relaysLit() {
@@ -103,13 +109,13 @@ public final class LevelRun {
 
     /** True while the core's shield is up. */
     public boolean sealed(Dogfight df) {
-        if (!hasCore || coreTaken) return false;
+        if (!hasCore || coreDown) return false;
         if (level.relic == Level.Relic.RELAYS) return relaysLit() < relays.size;
         if (level.relic == Level.Relic.GUARDED) return df == null || df.turretsAlive() > 0;
         return false;
     }
 
-    /** True while the home beacon takes the core: the heist's waves are all down. */
+    /** True while the home beacon lets the board in: the heist's waves are all down. */
     public boolean homeOpen(Dogfight df) { return home != null && df != null && df.cleared; }
 
     /**
@@ -118,7 +124,6 @@ public final class LevelRun {
      */
     public int update(Vector3 from, Vector3 to, Dogfight df, Race race, Tunables t, float dt) {
         int ev = 0;
-        sealedNote = Math.max(0f, sealedNote - dt);
         homeNote = Math.max(0f, homeNote - dt);
         if (complete) return 0;
         boolean dead = df != null && df.dead;
@@ -139,28 +144,25 @@ public final class LevelRun {
             ev |= EV_RELAY;
         }
         boolean sealed = sealed(df);
-        if (hasCore && !coreTaken) {
+        if (df != null) df.coreShield = sealed;
+        if (hasCore && !coreDown) {
             if (wasSealed && !sealed) ev |= EV_UNSEALED;
-            if (passes(core, CORE_RADIUS, from, to)) {
-                if (sealed) {
-                    if (sealedNote <= 0f) { ev |= EV_SEALED; sealedNote = 3f; }
-                } else {
-                    coreTaken = true;
-                    eventAt.set(core);
-                    ev |= EV_TAKEN;
-                    if (level.relic == Level.Relic.HEIST && df != null) df.releaseWaves();
-                }
+            if (df != null && df.core != null && !df.core.alive) {   // the gun brought it down
+                coreDown = true;
+                eventAt.set(core);
+                ev |= EV_DESTROYED;
+                if (level.relic == Level.Relic.HEIST) df.releaseWaves();
             }
         }
         wasSealed = sealed;
-        if (home != null && coreTaken && passes(home.centre, home.radius, from, to)) {
+        if (home != null && coreDown && passes(home.centre, home.radius, from, to)) {
             if (homeOpen(df)) {
                 ev |= finish(df, time);
             } else if (homeNote <= 0f) { ev |= EV_HOME_SHUT; homeNote = 3f; }
         }
         if (!complete) {
             switch (level.relic) {
-                case RELAYS: case GUARDED: if (coreTaken) ev |= finish(df, time); break;
+                case RELAYS: case GUARDED: if (coreDown) ev |= finish(df, time); break;
                 case HEIST: break;
                 default:
                     if (level.kind == Level.Kind.RACE) {

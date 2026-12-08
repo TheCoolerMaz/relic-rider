@@ -1373,12 +1373,22 @@ public final class SkySurfGame extends ApplicationAdapter {
                     break;
                 case Dogfight.EV_DOWN: {
                     Dogfight.Target g = downed(e.pos);
+                    if (g != null && g.kind == Dogfight.CORE) {   // the level's EV_DESTROYED adds the rest
+                        particles.explosion(e.pos, tmpV.setZero(), 1.8f);
+                        particles.pop(e.pos, LevelRun.SHIELD_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
+                        break;
+                    }
                     if (g != null && g.kind == Dogfight.BALLOON) particles.pop(e.pos, g.radius, BALLOON.r, BALLOON.g, BALLOON.b);
                     else particles.explosion(e.pos, g != null && g.kind == Dogfight.PURSUER ? tmpV.set(g.body.body.vel).scl(0.3f)
                             : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
                     if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
                     if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
                     flash(g != null && g.kind == Dogfight.PURSUER ? "Pursuer down" : g != null && g.kind == Dogfight.BALLOON ? "Balloon down" : "Target down");
+                    break;
+                }
+                case Dogfight.EV_SHIELD: {   // rounds on the sealed core: sparks on the shell, and why
+                    particles.sparks(e.pos);
+                    flash(level != null && level.relic == Level.Relic.RELAYS ? "Sealed: wake every relay first" : "Shielded: down every turret first");
                     break;
                 }
                 case Dogfight.EV_BURST:
@@ -1470,6 +1480,7 @@ public final class SkySurfGame extends ApplicationAdapter {
                 modelBatch.render(e, env);
                 continue;
             }
+            if (g.kind == Dogfight.CORE) continue;   // drawn with its level (renderLevel)
             ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
             Material mat = inst.materials.get(0);
             Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
@@ -1672,16 +1683,13 @@ public final class SkySurfGame extends ApplicationAdapter {
             if (wind != null) wind.boom(0.25f);
         }
         if ((ev & LevelRun.EV_UNSEALED) != 0) {
-            flash(level.relic == Level.Relic.RELAYS ? "The seal breaks: take the core" : "The shield is down: take the core");
+            flash(level.relic == Level.Relic.RELAYS ? "The seal breaks: destroy the core" : "The shield is down: destroy the core");
             if (wind != null) wind.boom(0.5f);
         }
-        if ((ev & LevelRun.EV_SEALED) != 0)
-            flash(level.relic == Level.Relic.RELAYS ? "Sealed: wake every relay first" : "Shielded: down every turret first");
-        if ((ev & LevelRun.EV_TAKEN) != 0) {
-            particles.pop(lr.eventAt, LevelRun.CORE_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
-            feel.add(0.25f);
-            if (wind != null) wind.boom(0.7f);
-            if (level.relic == Level.Relic.HEIST) flash("Core taken: the hunters are coming");
+        if ((ev & LevelRun.EV_DESTROYED) != 0) {
+            feel.add(MathUtils.clamp(0.45f - lr.core.dst(board.pos) / 1500f, 0.15f, 0.4f));
+            if (wind != null) wind.boom(1f);
+            flash(level.relic == Level.Relic.HEIST ? "Core destroyed: the hunters are coming" : "Core destroyed");
         }
         if ((ev & LevelRun.EV_HOME_SHUT) != 0) flash("The beacon stays shut while hunters fly");
         if ((ev & LevelRun.EV_COMPLETE) != 0) {
@@ -1712,43 +1720,36 @@ public final class SkySurfGame extends ApplicationAdapter {
             inst.transform.scale(r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER, r.radius / SkyWorld.RING_OUTER);
             modelBatch.render(inst, env);
         }
-        if (lr.home != null) {   // the beacon: gold while shut, green once it takes the core
+        if (lr.home != null) {   // the beacon: gold while shut, green once it lets the board in
             boolean open = lr.homeOpen(dogfight);
-            ringColour(homeInst, open ? HEAL : MENU_ACCENT, lr.coreTaken ? 0.7f : 0.25f);
+            ringColour(homeInst, open ? HEAL : MENU_ACCENT, lr.coreDown ? 0.7f : 0.25f);
             billboard(homeInst, lr.home.centre);
             float sc = lr.home.radius / SkyWorld.RING_OUTER;
             homeInst.transform.scale(sc, sc, sc);
             modelBatch.render(homeInst, env);
-            if (lr.coreTaken && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, open ? HEAL : MENU_ACCENT, 6f, 0.45f);
+            if (lr.coreDown && !lr.complete) beam(lr.home.centre, lr.home.up, lr.home.radius, open ? HEAL : MENU_ACCENT, 6f, 0.45f);
         }
-        if (!lr.hasCore) return;
-        if (!lr.coreTaken) {   // its column of light: thin and faint while sealed, bright once it can be taken
-            boolean sealed = lr.sealed(dogfight);
-            beam(lr.core, lr.coreUp, 9f, MENU_ACCENT, sealed ? 4f : 7f, sealed ? 0.3f : 0.5f);   // ~3 px wide at 2 km
-        }
-        // The core: a glowing sphere in a turning gyroscope; carried, it rides just behind the board.
-        Vector3 at = sp;
-        float size = 1f;
-        if (lr.coreTaken) {
-            hf.set(0, 0, -1).mul(drawRot);
-            by.set(0, 1, 0).mul(drawRot);
-            at.set(drawPos).mulAdd(hf, -2.6f).mulAdd(by, -0.3f);
-            size = 0.16f;
-        } else at.set(lr.core);
+        if (!lr.hasCore || lr.coreDown) return;
+        boolean sealed = lr.sealed(dogfight);
+        // Its column of light: thin and faint while sealed, bright once it can be shot.
+        beam(lr.core, lr.coreUp, 9f, MENU_ACCENT, sealed ? 4f : 7f, sealed ? 0.3f : 0.5f);   // ~3 px wide at 2 km
+        // The core: a glowing sphere in a turning gyroscope, white for a moment when a round lands.
+        Vector3 at = sp.set(lr.core);
         float pulse = 0.75f + 0.25f * MathUtils.sin(viewTime * 3f);
-        coreInst.transform.setToTranslationAndScaling(at, tmpV.set(4.5f, 4.5f, 4.5f).scl(size));
-        ringColour(coreInst, MENU_ACCENT, pulse);
+        coreInst.transform.setToTranslationAndScaling(at, tmpV.set(4.5f, 4.5f, 4.5f));
+        boolean hit = dogfight != null && dogfight.core != null && dogfight.core.hitFlash > 0f;
+        ringColour(coreInst, hit ? Color.WHITE : MENU_ACCENT, hit ? 1f : pulse);
         modelBatch.render(coreInst, env);
         for (int i = 0; i < gyro.length; i++) {
-            float sc = 0.8f * size;   // the gyroscope's rings: 8.4 m, inside the 12 m shield
+            float sc = 0.8f;   // the gyroscope's rings: 8.4 m, inside the 12 m shield
             gyro[i].transform.setToTranslation(at).rotate(lr.coreUp, viewTime * (i == 0 ? 70f : -45f))
                     .rotate(Vector3.X, 90f + i * 60f + viewTime * (i == 0 ? 25f : 40f)).scale(sc, sc, sc);
             ringColour(gyro[i], tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f), 0f);
             ((ColorAttribute) gyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.35f);
             modelBatch.render(gyro[i], env);
         }
-        if (lr.sealed(dogfight)) {   // the shield: a faint shell at the pickup radius
-            shieldInst.transform.setToTranslationAndScaling(lr.core, tmpV.set(1f, 1f, 1f).scl(LevelRun.CORE_RADIUS));
+        if (sealed) {   // the shield: a faint shell where it stops rounds
+            shieldInst.transform.setToTranslationAndScaling(lr.core, tmpV.set(1f, 1f, 1f).scl(LevelRun.SHIELD_RADIUS));
             ringColour(shieldInst, MENU_ACCENT, 0.3f);
             ((BlendingAttribute) shieldInst.materials.get(0).get(BlendingAttribute.Type)).opacity = 0.16f + 0.05f * MathUtils.sin(viewTime * 2f);
             modelBatch.render(shieldInst, env);
@@ -1780,16 +1781,16 @@ public final class SkySurfGame extends ApplicationAdapter {
         float pulse = 0.5f + 0.5f * MathUtils.sin(viewTime * 4f);
         for (LevelRun.Ring r : lr.heals)
             if (!r.taken) billboards.glow(r.centre, r.radius * 2.4f, HEAL.r, HEAL.g, HEAL.b, 0.07f + 0.04f * pulse);
-        if (lr.hasCore && !lr.coreTaken)
+        if (lr.hasCore && !lr.coreDown)
             billboards.glow(lr.core, lr.sealed(dogfight) ? 40f : 60f, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b, 0.2f + 0.1f * pulse);
-        if (lr.home != null && lr.coreTaken)
+        if (lr.home != null && lr.coreDown)
             billboards.glow(lr.home.centre, lr.home.radius * 2.6f, lr.homeOpen(dogfight) ? HEAL.r : MENU_ACCENT.r,
                     lr.homeOpen(dogfight) ? HEAL.g : MENU_ACCENT.g, lr.homeOpen(dogfight) ? HEAL.b : MENU_ACCENT.b, 0.12f + 0.06f * pulse);
     }
 
     /**
      * Where to go: dark relays and the core (pinned to the screen edge), the beacon while the core
-     * is carried, and healing rings once the hull is hurt (pinned only when it is low).
+     * is down, and healing rings once the hull is hurt (pinned only when it is low).
      */
     private void drawLevelMarkers() {
         LevelRun lr = levelRun;
@@ -1803,11 +1804,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         }
         for (LevelRun.Ring r : lr.relays) if (!r.taken) drawMarker(r.centre, MENU_ACCENT, 6f, 10f, true);
         // The core's marker leaves it once it is near and in view: the core and its beam show themselves.
-        if (lr.hasCore && !lr.coreTaken && !(lr.core.dst(board.pos) < 900f && inView(lr.core))) {
+        if (lr.hasCore && !lr.coreDown && !(lr.core.dst(board.pos) < 900f && inView(lr.core))) {
             boolean sealed = lr.sealed(dogfight);
             drawMarker(lr.core, sealed ? HUD_MUTED : MENU_ACCENT, sealed ? 5f : 8f, sealed ? 9f : 13f, true);
         }
-        if (lr.home != null && lr.coreTaken) drawMarker(lr.home.centre, lr.homeOpen(dogfight) ? HEAL : MENU_ACCENT, 8f, 13f, true);
+        if (lr.home != null && lr.coreDown) drawMarker(lr.home.centre, lr.homeOpen(dogfight) ? HEAL : MENU_ACCENT, 8f, 13f, true);
         shapes.end();
     }
 
@@ -1823,11 +1824,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         LevelRun lr = levelRun;
         String o;
         switch (level.relic) {
-            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay to break the seal" : "Take the core"; break;
-            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: take the core"; break;
+            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay to break the seal" : "Destroy the core" + coreLeft(); break;
+            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: destroy the core" + coreLeft(); break;
             case HEIST:
-                o = !lr.coreTaken ? "Take the core from among the turrets"
-                        : lr.homeOpen(dogfight) ? "Carry the core home through the beacon" : "Shoot down the hunters, then carry the core home";
+                o = !lr.coreDown ? "Destroy the core among the turrets" + coreLeft()
+                        : lr.homeOpen(dogfight) ? "Fly home through the beacon" : "Shoot down the hunters, then fly home";
                 break;
             default:
                 o = level.kind == Level.Kind.RACE ? "" : dogfight != null && dogfight.turretCount() > 0 ? "Down every turret"
@@ -1837,14 +1838,11 @@ public final class SkySurfGame extends ApplicationAdapter {
         return o;
     }
 
-    /** Relays or the core (the hero) and the clock: top left, for a level with no race or dogfight panel. */
-    private void drawExplorePanel(float x, float top, float k) {
-        LevelRun lr = levelRun;
-        boolean sealed = lr.sealed(dogfight);
-        String hero = lr.complete ? "Core taken" : sealed ? "Relays " + lr.relaysLit() + "/" + lr.relays.size : "Seal broken";
-        fonts.draw(batch, fonts.display, hero, x, top, 38f * k, lr.complete ? HUD_GOOD : HUD_TEXT, Align.left);
-        float best = levelBest[level.number - 1];
-        fonts.draw(batch, fonts.ui, clock(lr.complete ? lr.result : lr.time) + "     Best " + clock(best), x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+    /** ": 64% left" once the core has taken a round, else "". */
+    private String coreLeft() {
+        Dogfight.Target c = dogfight != null ? dogfight.core : null;
+        if (c == null || c.hp >= tunables.coreHp) return "";
+        return ": " + Math.max(1, Math.round(100f * c.hp / tunables.coreHp)) + "% left";
     }
 
     /** The level's name, the intro card while it is new, and the result card once it is complete. */
@@ -1958,7 +1956,6 @@ public final class SkySurfGame extends ApplicationAdapter {
         if (race != null) drawRacePanel(m, panelY, k);
         if (dogfight != null) drawDogfightPanel(m, panelY, k);
         if (levelRun != null) {
-            if (race == null && dogfight == null) drawExplorePanel(m, panelY, k);
             float oy = panelY - (race != null ? 128f : dogfight != null ? (showMeters() ? 152f : 76f) : 76f) * k;
             if (!levelRun.complete) {   // what to do (accent), then the rings left (green), each on its own short line
                 String o = objective();
@@ -2023,7 +2020,9 @@ public final class SkySurfGame extends ApplicationAdapter {
                     : dogfight.pursuersAlive() + (dogfight.pursuersAlive() == 1 ? " pursuer left" : " pursuers left");
         } else {
             boolean balloons = dogfight.turretCount() == 0 && dogfight.balloonCount() > 0;
-            hero = balloons ? "Balloons " + dogfight.balloonsAlive() + "/" + dogfight.balloonCount()
+            hero = level != null && level.relic == Level.Relic.RELAYS
+                    ? (levelRun.sealed(dogfight) ? "Relays " + levelRun.relaysLit() + "/" + levelRun.relays.size : "Seal broken")
+                    : balloons ? "Balloons " + dogfight.balloonsAlive() + "/" + dogfight.balloonCount()
                     : "Turrets " + dogfight.turretsAlive() + "/" + dogfight.turretCount();
             float best = level != null ? levelBest[level.number - 1] : dogfight.best;
             sub = clock(levelRun != null ? levelRun.time : dogfight.time) + "     Best " + clock(best);
