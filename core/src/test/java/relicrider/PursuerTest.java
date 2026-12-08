@@ -390,6 +390,101 @@ public class PursuerTest {
         assertEquals(t.playerHp, df.hp, 1e-4f);
     }
 
+    // ---- Hostility (round 5) --------------------------------------------------------------------
+
+    /** The pilot reads the player's turn from the same 0.35 s-late percept, and carries them along it. */
+    @Test public void itPerceivesThePlayersTurn() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        turnDegPerS = 50f;
+        for (int i = 0; i < 90; i++) step(false);
+        Vector3 pos = new Vector3(), vel = new Vector3(), turn = new Vector3();
+        df.percept(t.pursuerReaction, pos, vel, turn);
+        assertEquals("turn rate", 50f, turn.len() * MathUtils.radDeg, 0.5f);
+        assertEquals("carried along the turn to where they are now", 0f, pos.dst(b.pos), 2f);
+        assertEquals(0f, vel.dst(b.vel), 2f);
+    }
+
+    /**
+     * Designer (2026-12-08): pursuers should turn into you. Its lead follows the player's turn and
+     * its steering leads its own lag along it, so a gentle turn no longer spoils its aim: held 400 m
+     * behind a 30 deg/s circle it is on a firing solution most of the time, and hits. Before: its
+     * nose sat 7.5 deg behind the lead, a solution 0.4% of the time, no hits.
+     */
+    @Test public void aGentleTurnNoLongerSpoilsItsAim() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        turnDegPerS = 30f;
+        Dogfight.Target g = pursuerAt(new Vector3(b.pos).mulAdd(b.fwd, -400f), new Vector3(b.fwd), 275f);
+        int on = 0, n = 0;
+        float minRoll = 999f, maxRoll = -999f, damage = 0f;
+        for (int i = 0; i < 600; i++) {
+            step(false);
+            damage += t.playerHp - df.hp;
+            df.hp = t.playerHp;
+            if (i < 180) continue;   // settled into the turn
+            n++;
+            if (g.body.leadOffDeg >= 0f && g.body.leadOffDeg <= t.pursuerFireCone) on++;
+            float roll = g.body.body.rollAngle() * MathUtils.radDeg;
+            minRoll = Math.min(minRoll, roll);
+            maxRoll = Math.max(maxRoll, roll);
+        }
+        System.out.printf("30 deg/s circle, 400 m ahead of it: on a firing solution %.0f%% of 7 s, roll %.0f..%.0f deg, %.0f damage%n",
+                100f * on / n, minRoll, maxRoll, damage);
+        assertTrue("on a solution most of the time", on > 0.5f * n);
+        assertTrue("it hits", damage > 0f);
+        assertTrue("holds its bank (rolled right round before the damping)", minRoll > 50f && maxRoll < 130f);
+    }
+
+    /** After a head-on pass it extends only EXTEND_TIME (0.8 s, was 2) before turning back in. */
+    @Test public void itTurnsBackSoonAfterAPass() {
+        arena();
+        board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
+        Dogfight.Target g = pursuerAt(new Vector3(40, 300, -1200), new Vector3(0, 0, 1), 275f);
+        int extendSteps = 0;
+        boolean extended = false;
+        for (int i = 0; i < 600; i++) {
+            step(false);
+            if (g.body.state == Pursuer.EXTEND) { extended = true; extendSteps++; }
+            else if (extended) break;
+        }
+        assertTrue(extended);
+        assertEquals(Pursuer.EXTEND_TIME, extendSteps * DT, 2 * DT);
+    }
+
+    /**
+     * A player who turns into it (here: nose held on it, turning at up to 60 deg/s) makes a merge
+     * every ~8 s. Leading the player's turn puts it on a collision course, so it sidesteps to pass
+     * 25 m off, judging the miss along the player's turn: before the sidestep 11 of 20 such fights
+     * ended in a ram within 30 s, with it on straight-line paths 7.
+     */
+    @Test public void aPlayerTurningIntoItIsRarelyRammed() {
+        int rams = 0, merges = 0;
+        for (int seed = 0; seed < 20; seed++) {
+            setUp();
+            arena();
+            MathUtils.random.setSeed(seed);
+            board(new Vector3(0, 300, 0), new Vector3(MathUtils.random(-1f, 1f), 0, -1).nor(), LIVE_CRUISE);
+            float ang = MathUtils.random(360f);
+            Vector3 at = new Vector3(MathUtils.cosDeg(ang) * 1000, 300, MathUtils.sinDeg(ang) * 1000);
+            Dogfight.Target g = pursuerAt(at, new Vector3(b.pos).sub(at).nor(), 275f);
+            boolean close = false;
+            for (int i = 0; i < 60 * 30; i++) {
+                Vector3 d = new Vector3(g.body.body.pos).sub(b.pos).nor();
+                turnDegPerS = MathUtils.clamp(3f * MathUtils.atan2(d.dot(b.right), d.dot(b.fwd)) * MathUtils.radDeg, -60f, 60f);
+                step(false);
+                if (df.dead) { rams++; break; }
+                if (!g.alive) break;
+                df.hp = t.playerHp;   // only rams end it
+                float r = g.pos.dst(b.pos);
+                if (r < 150f && !close) { merges++; close = true; } else if (r > 400f) close = false;
+            }
+        }
+        System.out.printf("turning into it: %d rams in %d merges (20 fights of up to 30 s)%n", rams, merges);
+        assertTrue("merges happen", merges > 60);
+        assertTrue("rams are rare", rams <= 2);
+    }
+
     // ---- Ramming -------------------------------------------------------------------------------
 
     /**

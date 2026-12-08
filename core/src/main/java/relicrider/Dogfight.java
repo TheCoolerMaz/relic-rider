@@ -573,7 +573,11 @@ public final class Dogfight {
 
     // ---- Pursuers ------------------------------------------------------------------------------
 
-    private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), before = new Vector3(), ramFrom = new Vector3();
+    private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), seenTurn = new Vector3(),
+            before = new Vector3(), ramFrom = new Vector3();
+
+    /** Steps over which the pursuers read the player's turn (0.2 s at 60 Hz): long enough to steady it. */
+    static final int TURN_WINDOW = 12;
 
     /**
      * Where the pursuers believe the player is: position and velocity `delay` seconds ago,
@@ -586,8 +590,30 @@ public final class Dogfight {
         pos.set(histPos[i]).mulAdd(vel, k * lastDt);
     }
 
+    /**
+     * The same, with the turn the player was making then (rad/s about an axis, read over the
+     * TURN_WINDOW steps before it) left in `turn`, and position and velocity carried forward to
+     * now along that turn rather than straight.
+     */
+    public void percept(float delay, Vector3 pos, Vector3 vel, Vector3 turn) {
+        int k = Math.min(histCount - 1, Math.max(0, Math.round(delay / lastDt)));
+        int i = ((histHead - k) % HIST + HIST) % HIST;
+        int n = Math.min(TURN_WINDOW, histCount - 1 - k);
+        turn.setZero();
+        if (n > 0) {
+            Vector3 v0 = histVel[((histHead - k - n) % HIST + HIST) % HIST], v1 = histVel[i];
+            turn.set(v0).crs(v1);
+            float cross = turn.len(), ang = (float) Math.atan2(cross, v0.dot(v1));
+            if (cross > 1e-6f) turn.scl(ang / cross / (n * lastDt)); else turn.setZero();
+        }
+        float since = k * lastDt, w = turn.len();
+        predict(histPos[i], histVel[i], turn, 0f, since, pos);
+        vel.set(histVel[i]);
+        if (w > 1e-6f) vel.rotateRad(e.set(turn).scl(1f / w), w * since);
+    }
+
     private void updatePursuers(FlightModel board, Tunables t, float dt) {
-        percept(t.pursuerReaction, seenPos, seenVel);
+        percept(t.pursuerReaction, seenPos, seenVel, seenTurn);
         // Where the board swept from this step; a jump of over 50 m is a teleport (a respawn or a
         // test placing it), not flight, and sweeps nothing.
         ramFrom.set(boardPrev.dst2(board.pos) > 50f * 50f ? board.pos : boardPrev);
@@ -595,7 +621,7 @@ public final class Dogfight {
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
             boolean wasAware = p.aware;
-            boolean wantFire = p.think(seenPos, seenVel, this, world, t, dt) && !dead && !ceaseFire;
+            boolean wantFire = p.think(seenPos, seenVel, seenTurn, this, world, t, dt) && !dead && !ceaseFire;
             before.set(p.body.pos);
             p.fly(t, dt);
             g.pos.set(p.body.pos);

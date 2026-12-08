@@ -460,3 +460,41 @@ can just be like generic geometric enemies."
   its centre (was 0.6 m), so it can't sink half its body into one: low chases through pillars
   crash 2 of 30 (was 0; the test allows 3).
 
+
+### Ramming and more hostile pursuers (2026-12-08)
+
+Designer: "make the pursuers kill you on collision", then "the pursuers don't seem to try to turn
+into you, which they should even if they are just aiming right; a little more hostile".
+
+- **Collision** (`Dogfight.rams`): the drawn hunter as a capsule `Pursuer.BODY` 4 m round from
+  nose to tail, the board 1 m, swept over the step (head-on they close 10 m a step). Both go down;
+  the death message says "Rammed by a pursuer" (deaths now say shot down, crashed or rammed).
+
+Found (headless, scripted players: a hunter turning into it at up to 60 deg/s, circles at 30 and
+86 deg/s, a weave): after every pass it extended straight for 2 s, reached ~1.2 km with its nose
+170 deg off, and its 3 s turn back took it to ~1.9 km, out of its own sight; its lead ignored the
+player's turn and its steering (pull 4x the angle off) trailed a turn at w by w/4 (7.5 deg at
+30 deg/s), so a gentle turn left it on a firing solution 0.4% of the time; and a hunter was rammed
+in 11 of 20 fights (it extended straight into them).
+
+Changed:
+- **Extend 0.8 s** (was 2): it turns back in while close.
+- **It leads the player's turn**: the percept carries the turn the player was making 0.35 s ago
+  (`Dogfight.percept(..., turn)`, read over 0.2 s); the lead follows it, solved for rounds as fired
+  (from the nose after the step, inheriting the pursuer's turned velocity); and it steers at the
+  lead rotated 0.25 s (its steering lag) along the turn. Feeding the turn rate into the pull
+  instead rolled it right round; the roll control is now damped (it wobbled +-1.5 deg at ~1 Hz).
+- **It sidesteps**: on a collision course within 1.5 s (judged along the player's turn) it aims to
+  pass 25 m off.
+
+Measured (`PursuerTest`, before -> after):
+
+| Scripted player | Before | After |
+|---|---|---|
+| 30 deg/s circle, it 400 m behind: on a firing solution | 0.4%, no hits | ~100%, hits (18 damage in 10 s) |
+| 86 deg/s circle: on a firing solution | 0% | 0% (out-turning it still works) |
+| hard circling: time beyond 1 km / out of sight | 44% / 23% | 10% / 1% |
+| a hunter turning into it: rams | 11 of 20 fights | 1 in 69 merges |
+| straight flight with it 400 m behind | dead after 7.4 s | 7.4 s |
+
+Not checked: a fight played by hand.

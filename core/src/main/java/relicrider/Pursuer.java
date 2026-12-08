@@ -19,7 +19,7 @@ public final class Pursuer {
     public static final int PATROL = 0, ENGAGE = 1, EXTEND = 2, BREAK = 3, AVOID = 4, RETURN = 5;
     public static final String[] STATE_NAMES = {"patrol", "engage", "extend", "break", "avoid", "return"};
 
-    static final float EXTEND_TIME = 2f, BREAK_TIME = 2f, TAIL_TIME = 1f, TAIL_CONE = 30f, TAIL_RANGE = 600f;
+    static final float EXTEND_TIME = 0.8f, BREAK_TIME = 2f, TAIL_TIME = 1f, TAIL_CONE = 30f, TAIL_RANGE = 600f;
     /** s after a break before it can break again: the window to track it through its turn and shoot. */
     static final float BREAK_COOLDOWN = 4f;
     /**
@@ -28,6 +28,17 @@ public final class Pursuer {
      * would straddle the player's 3 m hitbox), and 4 m round for pillars.
      */
     public static final float NOSE = 9f, MUZZLE_SIDE = 0.45f, BODY = 4f;
+    /**
+     * On a collision course with the player (closest approach under PASS_CLEAR m within
+     * SIDESTEP_TIME s, along the player's turn) it aims to pass PASS_CLEAR m off them: it wants to
+     * shoot you, not ram you. At its 60 deg/s that sideways move is ~300 m in 1.5 s, so the pass
+     * stays close.
+     */
+    static final float SIDESTEP_TIME = 1.5f, PASS_CLEAR = 25f;
+    /** s: steer()'s lag (1 / its gain of 4 per second), led along the player's turn when engaging. */
+    static final float STEER_LAG = 0.25f;
+    /** s: steer()'s roll damping, on the rate the roll error changes (0.3-1 all measured steady). */
+    static final float ROLL_DAMP = 0.5f;
     static final float MERGE_RANGE = 150f, LOOK_AHEAD = 1.5f, FLOOR = 40f, HARD_DECK = 100f, AVOID_TURN = 1.5f;
 
     public final FlightModel body = new FlightModel();
@@ -50,10 +61,13 @@ public final class Pursuer {
     public float range;        // m to where it believes the player is
 
     private float turnSmooth, pullCap = 1f;   // deg/s; rad/s
+    private float prevRollErr;   // rad, for steer()'s damping
+    private boolean haveRollErr;
     private final Vector3 prevVel = new Vector3();
     private boolean havePrev;
     private final RandomXS128 rng;
-    private final Vector3 want = new Vector3(), lead = new Vector3(), a = new Vector3(), b = new Vector3();
+    private final Vector3 want = new Vector3(), lead = new Vector3(), a = new Vector3(), b = new Vector3(),
+            c = new Vector3(), aimPt = new Vector3(), shotVel = new Vector3();
 
     public Pursuer(long seed) { rng = new RandomXS128(seed); }
 
@@ -67,6 +81,7 @@ public final class Pursuer {
         stateTimer = tailTimer = unseen = breakCooldown = 0;
         havePrev = false;
         turnSmooth = 0;
+        haveRollErr = false;
         pullCap = t.pursuerMaxTurn * MathUtils.degRad;
         gun.reset();
         omega.setZero();
@@ -90,11 +105,12 @@ public final class Pursuer {
     }
 
     /**
-     * One step of the pilot. pp, pv: where it believes the player is and how fast they move (read
-     * pursuerReaction ago and carried forward to now). Writes `in`; returns true when it would fire
-     * (engaging, nose within pursuerFireCone of its lead, in range, nothing in the way).
+     * One step of the pilot. pp, pv, pTurn: where it believes the player is, how fast they move and
+     * the turn they were making (rad/s about an axis; read pursuerReaction ago and carried forward
+     * to now along that turn). Writes `in`; returns true when it would fire (engaging, nose within
+     * pursuerFireCone of its lead, in range, nothing in the way).
      */
-    public boolean think(Vector3 pp, Vector3 pv, Dogfight df, SkyWorld world, Tunables t, float dt) {
+    public boolean think(Vector3 pp, Vector3 pv, Vector3 pTurn, Dogfight df, SkyWorld world, Tunables t, float dt) {
         FlightModel m = body;
         this.dt = dt;
         measureTurn(dt);
@@ -107,8 +123,22 @@ public final class Pursuer {
                 && df.clearLine(m.pos, pp);
         if (sees) { aware = true; unseen = 0; } else unseen += dt;
 
-        // Lead: the direction its rounds must leave in to meet a player keeping their velocity.
-        boolean haveLead = Dogfight.hitDirection(pp, m.pos, b.set(m.vel).sub(pv), t.gunMuzzleSpeed, lead);
+        // Lead: the direction its rounds must leave in to meet a player keeping their turn, so in a
+        // turn its nose cuts inside it, toward where the player is going.
+        // Solved for rounds as they are fired: from the nose after this step's move, with its
+        // velocity after this step's turn (they inherit it), first moving next step. Solved from
+        // its centre before the step, in a 30 deg/s turn it led ~0.5 deg (4 m) inside and hit nothing.
+        Vector3 muzzle = c.set(m.pos).mulAdd(m.vel, dt).mulAdd(m.fwd, NOSE);
+        shotVel.set(m.vel);
+        float ow = omega.len();
+        if (ow > 1e-5f) shotVel.rotateRad(b.set(omega).scl(1f / ow), ow * dt);
+        boolean haveLead = false;
+        float tof = range / t.gunMuzzleSpeed;
+        for (int i = 0; i < 6; i++) {
+            Dogfight.predict(pp, pv, pTurn, 0f, tof, aimPt);
+            if (!(haveLead = Dogfight.hitDirection(aimPt, muzzle, shotVel, t.gunMuzzleSpeed, lead))) break;
+            tof = muzzle.dst(aimPt) / Math.max(1f, b.set(shotVel).mulAdd(lead, t.gunMuzzleSpeed).len());
+        }
         leadOffDeg = haveLead ? angle(m.fwd, lead) * MathUtils.radDeg : -1f;
 
         // On its tail: the player within TAIL_RANGE and TAIL_CONE of its six, seen.
@@ -125,11 +155,12 @@ public final class Pursuer {
             if (state == AVOID) { state = resume; stateTimer = 0; }
             switch (state) {
                 case PATROL:
-                    if (aware) { enter(ENGAGE); return thinkEngage(pp, pv, haveLead, t); }
+                    if (aware) { enter(ENGAGE); return thinkEngage(pp, pv, pTurn, haveLead, t); }
                     orbit(t);
                     break;
                 case EXTEND:
                     extendWant(t);
+                    sidestep(pp, pv, pTurn);
                     if (stateTimer >= EXTEND_TIME) enter(ENGAGE);
                     break;
                 case BREAK:
@@ -144,7 +175,7 @@ public final class Pursuer {
                     if (m.pos.dst(post) < 600f) { enter(PATROL); aware = false; }
                     break;
                 default:   // ENGAGE
-                    return thinkEngage(pp, pv, haveLead, t);
+                    return thinkEngage(pp, pv, pTurn, haveLead, t);
             }
         }
         steer(want, maxTurn, t);
@@ -153,7 +184,7 @@ public final class Pursuer {
 
     private float dt = 1f / 60f;
 
-    private boolean thinkEngage(Vector3 pp, Vector3 pv, boolean haveLead, Tunables t) {
+    private boolean thinkEngage(Vector3 pp, Vector3 pv, Vector3 pTurn, boolean haveLead, Tunables t) {
         FlightModel m = body;
         if (unseen > t.pursuerForget || (unseen > 1f && m.pos.dst(post) > t.pursuerLeash)) {
             enter(RETURN);
@@ -176,11 +207,18 @@ public final class Pursuer {
             holdAlt = m.altitude;
         }
         if (state != ENGAGE) {   // re-run the new state's steering on this step
-            if (state == BREAK) breakWant(); else extendWant(t);
+            if (state == BREAK) breakWant(); else { extendWant(t); sidestep(pp, pv, pTurn); }
             steer(want, t.pursuerMaxTurn, t);
             return false;
         }
         if (haveLead) want.set(lead); else want.set(a).nor();
+        // Its lead ahead: steer at it as it will be STEER_LAG s on along the player's turn. Steering
+        // pulls at 4x the angle off (a 0.25 s lag), so following a turn at w on the angle alone left
+        // the nose w/4 behind (7.5 deg at 30 deg/s, past its 3 deg fire cone); now the lag lands
+        // the nose on the lead. (Feeding the turn rate into the pull instead left no angle for the
+        // roll to follow and it rolled right round.)
+        float w = pTurn.len();
+        if (want.dot(m.fwd) > 0f && w > 1e-4f) want.rotateRad(c.set(pTurn).scl(1f / w), w * STEER_LAG);
         // A target in its rear half is reached with a level turn toward its side (and toward its
         // height), not a loop: pulling toward a point near its six from whatever roll it had sent
         // it climbing vertically or flipping as the player crossed a few metres either way.
@@ -189,12 +227,44 @@ public final class Pursuer {
             horizontal(m.fwd).nor().rotate(m.localUp, side);
             hold(m.planet.altitude(pp));
         }
+        sidestep(pp, pv, pTurn);
         // A hard deck: near the ground it won't point down, however low the player flies.
         float down = -want.dot(m.localUp);
         if (down > 0f && m.altitude < HARD_DECK)
             want.mulAdd(m.localUp, down * MathUtils.clamp((HARD_DECK - m.altitude) / (HARD_DECK - FLOOR), 0f, 1f)).nor();
         steer(want, t.pursuerMaxTurn, t);
         return sees && leadOffDeg >= 0f && leadOffDeg <= t.pursuerFireCone && range <= t.pursuerFireRange;
+    }
+
+    /**
+     * On a collision course with the player within SIDESTEP_TIME: `want` becomes the point PASS_CLEAR
+     * m off where the player will be at the closest approach, on the side it already misses on (or
+     * over the top when dead centre). The player's path follows their turn, as its aim does: a
+     * player turning into it closes a straight-line miss of 370 m to nothing in the last second.
+     * Returns true when it sidestepped.
+     */
+    private boolean sidestep(Vector3 pp, Vector3 pv, Vector3 pTurn) {
+        FlightModel m = body;
+        float w = pTurn.len(), best = Float.MAX_VALUE, bestT = -1f, h = 0.05f;
+        if (w > 1e-5f) b.set(pTurn).scl(1f / w);
+        a.set(pp);                  // the player along their turn
+        aimPt.set(pv);              // their velocity
+        for (float tt = h; tt <= SIDESTEP_TIME + 1e-4f; tt += h) {
+            a.mulAdd(aimPt, h * 0.5f);
+            if (w > 1e-5f) aimPt.rotateRad(b, w * h);
+            a.mulAdd(aimPt, h * 0.5f);
+            c.set(m.pos).mulAdd(m.vel, tt).sub(a).scl(-1f);   // the player relative to where it will be
+            float d2 = c.len2();
+            if (d2 < best) { best = d2; bestT = tt; shotVel.set(c); }
+        }
+        if (bestT >= SIDESTEP_TIME - 1e-3f || best >= PASS_CLEAR * PASS_CLEAR) return false;   // still closing past the window, or clear
+        float miss = (float) Math.sqrt(best);
+        c.set(shotVel);
+        if (miss < 1f) c.set(m.localUp).mulAdd(m.fwd, -m.localUp.dot(m.fwd)).scl(-1f);   // dead centre: go over
+        c.nor();
+        // Aim at the player's point then, moved PASS_CLEAR m to its own side.
+        want.set(m.pos).mulAdd(m.vel, bestT).add(shotVel).mulAdd(c, -PASS_CLEAR).sub(m.pos).nor();
+        return true;
     }
 
     /** A level hard turn to breakSide at the height it broke at. */
@@ -291,7 +361,17 @@ public final class Pursuer {
         float rollErr = push ? (float) Math.atan2(-dx, -dy) : (float) Math.atan2(dx, dy);   // + = roll right
         float w = MathUtils.clamp((off - 1f * MathUtils.degRad) / (5f * MathUtils.degRad), 0f, 1f);
         float rollMax = t.pursuerRollRate * MathUtils.degRad;
-        float rollCmd = MathUtils.clamp(4f * rollErr, -rollMax, rollMax) * w;
+        // Damped: the roll swings the nose sideways, which moves the roll's own target, an undamped
+        // loop that wobbled the nose +-1.5 deg at ~1 Hz (a 10 m miss at 400 m against a 3 m player).
+        float errRate = 0f;
+        if (haveRollErr && dt > 0f) {
+            float dErr = rollErr - prevRollErr;
+            if (dErr > MathUtils.PI) dErr -= MathUtils.PI2; else if (dErr < -MathUtils.PI) dErr += MathUtils.PI2;
+            errRate = MathUtils.clamp(dErr / dt, -rollMax, rollMax);
+        }
+        prevRollErr = rollErr;
+        haveRollErr = true;
+        float rollCmd = MathUtils.clamp(4f * rollErr + ROLL_DAMP * errRate, -rollMax, rollMax) * w;
         float pitchCmd = 4f * (float) Math.atan2(dy, dz);
         // The pull's cap follows the path's measured turn: it shrinks while banking and the
         // mouse's yaw already turn the path faster than maxTurn, and grows back when they don't.
