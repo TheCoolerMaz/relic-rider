@@ -126,4 +126,32 @@ public class BannedCallsTest {
         assertEquals(1, SourceScan.count(VECTOR3_Y, "com.badlogic.gdx.math.Vector3.Y.cpy()"));
         assertEquals(0, SourceScan.count(VECTOR3_Y, "x.set(Vector3.Z); y = Vector3.Zero; // Vector3.Y"));
     }
+
+    // ---- for-each over the shared target and pillar lists --------------------------------------
+
+    /**
+     * libGDX's Array hands out one cached iterator, and a second for-each over the same Array while
+     * the first is running throws "#iterator() cannot be used nested". The targets and pillars are
+     * walked from helpers (turretsAlive, hitsPillar, segmentHitsPillar, ...) that are called from
+     * inside other walks of the same list: a pursuer spotting the player on patrol crashed the game
+     * this way (fixed in d081fc7). Walk them by index.
+     */
+    static final String NESTED_ITERATION = "for-each over targets/pillars (a libGDX Array) throws when nested:"
+            + " walk it by index (for (int i = 0; i < targets.size; i++))";
+
+    static final SourceScan.Rule FOREACH_SHARED = SourceScan.regex(
+            Pattern.compile("\\bfor\\s*\\([^;()]*:\\s*[\\w.]*\\b(?:targets|pillars)\\s*\\)"));
+
+    @Test public void noForEachOverTargetsOrPillars() {
+        SourceScan.assertNone(NESTED_ITERATION, FOREACH_SHARED, SourceScan.MAIN_SOURCES);
+    }
+
+    @Test public void forEachRuleCatchesBothLists() {
+        assertEquals(1, SourceScan.count(FOREACH_SHARED, "for (Target g : targets) n++;"));
+        assertEquals(1, SourceScan.count(FOREACH_SHARED, "for (SkyWorld.Pillar p : world.pillars) {"));
+        assertEquals(1, SourceScan.count(FOREACH_SHARED, "if (d != null) for (Dogfight.Target g : dogfight.targets) {"));
+        assertEquals(0, SourceScan.count(FOREACH_SHARED, "for (int i = 0; i < targets.size; i++) {"));
+        assertEquals(0, SourceScan.count(FOREACH_SHARED, "for (Ring r : relays) r.taken = false;"));
+        assertEquals(0, SourceScan.count(FOREACH_SHARED, "// never for (Target g : targets) here"));
+    }
 }

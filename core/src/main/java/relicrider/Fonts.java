@@ -71,7 +71,14 @@ public final class Fonts implements Disposable {
     }
 
     /** Switch the batch to distance-field text. */
-    public void begin(SpriteBatch batch) { batch.setShader(shader); }
+    public void begin(SpriteBatch batch) {
+        batch.setShader(shader);
+        setSmooth = setWidth = Float.NaN;   // uniforms set afresh on the first draw
+    }
+
+    /** The uniforms last sent: strings that share them go out in one draw call instead of one each. */
+    private float setSmooth = Float.NaN, setWidth = Float.NaN;
+    private final Color setOutline = new Color();
 
     public void end(SpriteBatch batch) { batch.setShader(null); }
 
@@ -85,14 +92,21 @@ public final class Fonts implements Disposable {
     public float draw(SpriteBatch batch, BitmapFont font, CharSequence text, float x, float y, float size, Color c, int align) {
         float scale = size / font.getData().lineHeight;
         font.getData().setScale(scale);
-        batch.flush();
         float spread = font == display ? displaySpread : uiSpread;
         // One screen pixel is 1 / (2 spread scale) of the 0..1 distance range. The outline is ~1.3 px
         // (more on big text), and always ends inside the baked spread, or the glyph's box would show.
         float px = 1f / (2f * spread * scale), smooth = Math.min(0.2f, 0.55f * px);
-        shader.setUniformf("u_smoothing", smooth);
-        shader.setUniformf("u_outline", Math.min(0.45f - smooth, 1.3f * px + size * 0.0012f));
-        shader.setUniformf("u_outlineColor", outline);
+        float width = Math.min(0.45f - smooth, 1.3f * px + size * 0.0012f);
+        Color o = outline, so = setOutline;
+        if (smooth != setSmooth || width != setWidth || o.r != so.r || o.g != so.g || o.b != so.b || o.a != so.a) {
+            batch.flush();   // the text so far goes out with the uniforms it was drawn for
+            shader.setUniformf("u_smoothing", smooth);
+            shader.setUniformf("u_outline", width);
+            shader.setUniformf("u_outlineColor", outline);
+            setSmooth = smooth;
+            setWidth = width;
+            setOutline.set(outline);
+        }
         font.setColor(c);
         layout.setText(font, text);
         float w = layout.width;

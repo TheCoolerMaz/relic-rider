@@ -292,7 +292,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             @Override public boolean scrolled(float amountX, float amountY) {
                 if (menuOpen || amountY == 0f) return true;
                 chase.zoom = ChaseCamera.zoomed(chase.zoom, amountY);   // wheel toward you: further out
-                if (prefs != null) { prefs.putFloat("viewDistance", chase.zoom); prefs.flush(); }
+                if (prefs != null) { prefs.putFloat("viewDistance", chase.zoom); zoomUnsaved = ZOOM_SAVE; }
                 return true;
             }
             @Override public boolean mouseMoved(int x, int y) {
@@ -508,7 +508,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         // banded and mossy-topped by the world shader, each a slightly different stone.
         Model box = mb.createBox(1, 1, 1, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)), pn);
         worldModels.add(box);
-        for (SkyWorld.Pillar p : world.pillars) {
+        for (int pj = 0; pj < world.pillars.size; pj++) {
+            SkyWorld.Pillar p = world.pillars.get(pj);
             ModelInstance inst = new ModelInstance(box);
             p.transform(inst.transform);
             scenery.add(inst);
@@ -520,7 +521,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         barrelInsts.clear();
         particles.clear();
         clouds = new Clouds(23L, planet, theme.cloudDensity);
-        if (dogfight != null) for (Dogfight.Target g : dogfight.targets) {
+        if (dogfight != null) for (int ti = 0; ti < dogfight.targets.size; ti++) {
+            Dogfight.Target g = dogfight.targets.get(ti);
             ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
             targetInsts.add(inst);
             barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
@@ -544,7 +546,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         float[] out = WorldShader.pylons, best = pylonDist;
         java.util.Arrays.fill(best, Float.MAX_VALUE);
         java.util.Arrays.fill(out, 1e6f);
-        for (SkyWorld.Pillar p : world.pillars) {
+        for (int pj = 0; pj < world.pillars.size; pj++) {
+            SkyWorld.Pillar p = world.pillars.get(pj);
             if (p.kind == SkyWorld.LINTEL) continue;   // its base is in the air
             float d = p.base.dst2(at);
             if (d >= best[best.length - 1]) continue;
@@ -1239,8 +1242,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
         board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, 20f), g.forward, tunables.raceRespawnSpeed);
     }
 
+    /** Seconds until the view distance is written (a scroll's notches end in one write, not one each); 0 = saved. */
+    private float zoomUnsaved;
+    private static final float ZOOM_SAVE = 0.5f;
+
     @Override public void render() {
         float delta = Gdx.graphics.getDeltaTime();
+        if (zoomUnsaved > 0f && (zoomUnsaved -= delta) <= 0f) { zoomUnsaved = 0f; prefs.flush(); }
         if (menuOpen) {   // no polled keys, mouse motion dropped; a paused flight waits (the boot menu's demo flies on)
             mouse.takeX();
             mouse.takeY();
@@ -1510,7 +1518,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** The target an EV_DOWN event is about (it has just died where the event happened), or null. */
     private Dogfight.Target downed(Vector3 at) {
-        for (Dogfight.Target g : dogfight.targets) if (!g.alive && g.pos.dst2(at) < 1e-4f) return g;
+        for (int ti = 0; ti < dogfight.targets.size; ti++) { Dogfight.Target g = dogfight.targets.get(ti); if (!g.alive && g.pos.dst2(at) < 1e-4f) return g; }
         return null;
     }
 
@@ -1564,8 +1572,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
                     feel.add(1f);
                     if (wind != null) wind.boom(1f);
-                    flash((dogfight.downCause == Dogfight.DOWN_RAM ? "Rammed by a pursuer"
-                            : dogfight.downCause == Dogfight.DOWN_CRASH ? "Crashed" : "Shot down")
+                    flash(downWhy(true)
                             + (level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
                             ? " - the level restarts" : " - the wave restarts"));
                     break;
@@ -1717,14 +1724,14 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         // Live turrets: dark red dots, orange and bigger while one is about to fire.
-        for (Dogfight.Target g : dogfight.targets) {
+        for (int ti = 0; ti < dogfight.targets.size; ti++) {
+            Dogfight.Target g = dogfight.targets.get(ti);
             if (!g.alive || g.kind != Dogfight.TURRET) continue;
             boolean firing = g.state == Dogfight.WARN || g.state == Dogfight.BURST;
             drawMarker(g.pos, firing ? WARN : MARK, firing ? 7f : 5f, firing ? 12f : 9f);
         }
         // Pursuers: pink dots, pinned to the screen edge when off screen or behind.
-        for (Dogfight.Target g : dogfight.targets)
-            if (g.alive && g.kind == Dogfight.PURSUER) drawMarker(g.pos, ENEMY_MARK, 5f, 10f);
+        for (int ti = 0; ti < dogfight.targets.size; ti++) { Dogfight.Target g = dogfight.targets.get(ti); if (g.alive && g.kind == Dogfight.PURSUER) drawMarker(g.pos, ENEMY_MARK, 5f, 10f); }
         // Where the rounds meet a locked pursuer: put the pipper on this diamond.
         if (!dogfight.dead && dogfight.locked != null && dogfight.locked.kind == Dogfight.PURSUER && dogfight.haveLead
                 && marker.set(dogfight.lead).sub(chase.cam.position).dot(chase.cam.direction) > 0) {
@@ -2203,12 +2210,18 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 x, top - 100f * k, 16f * k, HUD_MUTED, Align.left);
     }
 
+    /** Why the player went down, as the banner (long) and the panel's headline say it. */
+    private String downWhy(boolean full) {
+        return dogfight.downCause == Dogfight.DOWN_RAM ? (full ? "Rammed by a pursuer" : "Rammed")
+                : dogfight.downCause == Dogfight.DOWN_CRASH ? "Crashed" : "Shot down";
+    }
+
     /** Wave or turret count (the hero), the clock, and the hull and gun meters: top left. */
     private void drawDogfightPanel(float x, float top, float k) {
         String hero, sub;
         Color heroC = HUD_TEXT;
         boolean whole = level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST);
-        if (dogfight.dead && !dogfight.ceaseFire) { hero = "Shot down"; sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
+        if (dogfight.dead && !dogfight.ceaseFire) { hero = downWhy(false); sub = whole ? "The level restarts" : "The wave restarts"; heroC = HUD_BAD; }
         else if (levelRun != null && levelRun.complete) {
             hero = "Complete";
             heroC = HUD_GOOD;
@@ -2441,6 +2454,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     @Override public void resize(int width, int height) { chase.resize(width, height); }
 
     @Override public void dispose() {
+        if (zoomUnsaved > 0f) prefs.flush();
         if (wind != null) wind.dispose();
         modelBatch.dispose();
         sky.dispose();

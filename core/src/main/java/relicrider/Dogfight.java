@@ -145,13 +145,13 @@ public final class Dogfight {
 
     public int balloonsAlive() {
         int n = 0;
-        for (Target g : targets) if (g.kind == BALLOON && g.alive) n++;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == BALLOON && g.alive) n++; }
         return n;
     }
 
     public int balloonCount() {
         int n = 0;
-        for (Target g : targets) if (g.kind == BALLOON) n++;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == BALLOON) n++; }
         return n;
     }
 
@@ -165,7 +165,7 @@ public final class Dogfight {
     /** Captures only (-PlevelStage=home): every wave down at once, nothing more to spawn. */
     void clearNow() {
         wavesHeld = spawnPending = false;
-        for (Target g : targets) if (g.kind == PURSUER) g.alive = false;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == PURSUER) g.alive = false; }
         cleared = true;
     }
 
@@ -181,7 +181,8 @@ public final class Dogfight {
         for (int k = 0; k < count; k++) {
             SkyWorld.Pillar bestP = null;
             float bestD = Float.MAX_VALUE;
-            for (SkyWorld.Pillar p : world.pillars) {
+            for (int pj = 0; pj < world.pillars.size; pj++) {
+                SkyWorld.Pillar p = world.pillars.get(pj);
                 if (!p.perch || p.height < 35f || p.height > 140f || taken.contains(p, true)) continue;
                 float dd = p.base.dst2(centre);
                 if (dd < bestD) { bestD = dd; bestP = p; }
@@ -199,13 +200,13 @@ public final class Dogfight {
 
     public int turretsAlive() {
         int n = 0;
-        for (Target g : targets) if (g.kind == TURRET && g.alive) n++;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == TURRET && g.alive) n++; }
         return n;
     }
 
     public int turretCount() {
         int n = 0;
-        for (Target g : targets) if (g.kind == TURRET) n++;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == TURRET) n++; }
         return n;
     }
 
@@ -228,7 +229,8 @@ public final class Dogfight {
         histCount = 0;
         pursuerCrashes = pursuerKills = 0;
         if (t.pursuit) { wave = 1; startWave(); }
-        for (Target g : targets) {
+        for (int ti = 0; ti < targets.size; ti++) {
+            Target g = targets.get(ti);
             g.alive = true;
             g.hp = g.kind == TURRET ? t.turretHp : g.kind == CORE ? t.coreHp : t.balloonHp;
             g.hitFlash = 0;
@@ -272,7 +274,7 @@ public final class Dogfight {
 
     public int pursuersAlive() {
         int n = 0;
-        for (Target g : targets) if (g.kind == PURSUER && g.alive) n++;
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); if (g.kind == PURSUER && g.alive) n++; }
         return n;
     }
 
@@ -366,7 +368,7 @@ public final class Dogfight {
         } else if (!cleared) {
             time += dt;
         }
-        for (Target g : targets) g.prevPos.set(g.pos);
+        for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); g.prevPos.set(g.pos); }
         if (t.pursuit && spawnPending && !dead && !wavesHeld) {
             waveTimer -= dt;
             if (waveTimer <= 0f) { spawnWave(board, t); spawnPending = false; }
@@ -379,7 +381,8 @@ public final class Dogfight {
         updateLock(board, t);
         int shots = dead ? 0 : gun.update(trigger, t, dt);   // the player may still shoot after a cease fire
         for (int i = 0; i < shots; i++) fireRound(board, t);
-        for (Target g : targets) {
+        for (int ti = 0; ti < targets.size; ti++) {
+            Target g = targets.get(ti);
             g.hitFlash = Math.max(0f, g.hitFlash - dt);
             if (g.kind == TURRET && g.alive) updateTurret(g, board, t, dt);
         }
@@ -539,7 +542,8 @@ public final class Dogfight {
                 || locked.pos.dst(board.pos) > reach)) locked = null;
         if (locked == null && !dead) {
             float best = t.lockCone * MathUtils.degRad;
-            for (Target g : targets) {
+            for (int ti = 0; ti < targets.size; ti++) {
+                Target g = targets.get(ti);
                 if (!g.alive || g.pos.dst(board.pos) > reach || (g == core && coreShield)) continue;   // nothing to win on a shield
                 float ang = angleTo(g, board, path);
                 if (ang <= best) { best = ang; locked = g; }
@@ -629,7 +633,8 @@ public final class Dogfight {
         // Where the board swept from this step; a jump of over 50 m is a teleport (a respawn or a
         // test placing it), not flight, and sweeps nothing.
         ramFrom.set(boardPrev.dst2(board.pos) > 50f * 50f ? board.pos : boardPrev);
-        for (Target g : targets) {
+        for (int ti = 0; ti < targets.size; ti++) {
+            Target g = targets.get(ti);
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
             boolean wasAware = p.aware;
@@ -851,7 +856,8 @@ public final class Dogfight {
         Target hitT = null;
         float hitF = 2f;
         d.set(r.pos).sub(r.prev);
-        for (Target g : targets) {
+        for (int ti = 0; ti < targets.size; ti++) {
+            Target g = targets.get(ti);
             if (!g.alive) continue;
             float f = closest(r, g.prevPos, g.pos), rad = g == core && coreShield ? LevelRun.SHIELD_RADIUS : g.radius;
             if (f >= 0f && f < hitF && closestDist2 <= rad * rad) { hitF = f; hitT = g; }

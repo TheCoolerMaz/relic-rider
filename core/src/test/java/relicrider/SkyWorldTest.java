@@ -18,6 +18,23 @@ public class SkyWorldTest {
         assertTrue(w.hitsPillarAlong(from, to, 0.6f));
     }
 
+    /** A needle between the old 2 m samples: the swept test is exact, so a step can't slip past it. */
+    @Test public void aStepCannotSlipPastANeedleBetweenSamples() {
+        SkyWorld w = new SkyWorld(7L, new Planet().set(0));
+        w.pillars.clear();
+        SkyWorld.Pillar p = new SkyWorld.Pillar();
+        p.base.set(1f, 0f, 0f);   // spans x 0.7..1.3: samples every 2 m from x -20 land on 0 and 2
+        p.up.set(0, 1, 0);
+        p.ax.set(1, 0, 0);
+        p.az.set(0, 0, 1);
+        p.halfW = p.halfD = 0.3f;
+        p.height = 50f;
+        w.pillars.add(p);
+        assertTrue(w.hitsPillarAlong(new Vector3(-20f, 10f, 0f), new Vector3(20f, 10f, 0f), 0f));
+        assertFalse("beside it", w.hitsPillarAlong(new Vector3(-20f, 10f, 2f), new Vector3(20f, 10f, 2f), 0f));
+        assertFalse("over it", w.hitsPillarAlong(new Vector3(-20f, 51f, 0f), new Vector3(20f, 51f, 0f), 0f));
+    }
+
     @Test public void pillarTransformDrawsThePillarAlongItsUp() {
         Planet planet = new Planet().set(5000);
         SkyWorld w = new SkyWorld(7L, planet);

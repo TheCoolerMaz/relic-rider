@@ -64,9 +64,35 @@ public class PursuerTest {
             b.updateAxes();
         }
         b.pos.mulAdd(b.vel, DT);
+        if (!Float.isNaN(holdAlt)) followGround();
         b.speed = b.vel.len();
         df.step(b, fire, t, DT);
         df.clearEvents();
+    }
+
+    /** Globe runs: the kinematic player holds this height above the hills (NaN: it flies straight). */
+    float holdAlt = Float.NaN;
+
+    /** Back onto holdAlt above the ground, heading carried over the curve (velocity and nose turned by the change of up). */
+    void followGround() {
+        Planet pl = world.planet;
+        Vector3 was = new Vector3(b.localUp);
+        pl.pointAbove(new Vector3(b.pos).sub(pl.centre).nor(), holdAlt, b.pos);
+        pl.upAt(b.pos, b.localUp);
+        Vector3 axis = new Vector3(was).crs(b.localUp);
+        float s = axis.len();
+        if (s < 1e-9f) return;
+        float deg = MathUtils.atan2(s, was.dot(b.localUp)) * MathUtils.radDeg;
+        axis.scl(1f / s);
+        b.vel.rotate(axis, deg);
+        b.rot.mulLeft(new Quaternion(axis, deg));
+        b.updateAxes();
+    }
+
+    /** The game's own world: the 5 km globe with 380 m hills (most tests here fly the flat plane). */
+    void onTheGlobe() {
+        t.planetRadius = 5000f;
+        t.terrainRelief = 380f;
     }
 
     /** The one pursuer of the first wave, put at p with nose along dir at speed. */
@@ -573,6 +599,59 @@ public class PursuerTest {
             if (df.pursuerCrashes > 0) crashes++;
         }
         System.out.printf("low chases through pillars: %d of %d pursuers crashed%n", crashes, chases);
+        assertTrue("under 10%: " + crashes + "/" + chases, crashes < 0.1f * chases);
+    }
+
+    // ---- On the game's globe -------------------------------------------------------------------
+
+    /** As aGentleTurnNoLongerSpoilsItsAim, 300 m over the globe's hills near the spawn. */
+    @Test public void onTheGlobeAGentleTurnIsStillUnderItsGuns() {
+        onTheGlobe();
+        arena();
+        holdAlt = 300f;
+        board(world.planet.pointAtPolar(0f, 0f, holdAlt, new Vector3()), new Vector3(0, 0, -1), LIVE_CRUISE);
+        turnDegPerS = 30f;
+        Vector3 behind = new Vector3(b.pos).mulAdd(b.fwd, -400f).sub(world.planet.centre).nor();
+        Dogfight.Target g = pursuerAt(world.planet.pointAbove(behind, holdAlt, new Vector3()), new Vector3(b.fwd), 275f);
+        int on = 0, n = 0;
+        float damage = 0f;
+        for (int i = 0; i < 600; i++) {
+            step(false);
+            damage += t.playerHp - df.hp;
+            df.hp = t.playerHp;
+            if (i < 180) continue;
+            n++;
+            if (g.body.leadOffDeg >= 0f && g.body.leadOffDeg <= t.pursuerFireCone) on++;
+        }
+        System.out.printf("globe, 30 deg/s circle, 400 m ahead of it: on a firing solution %.0f%% of 7 s, %.0f damage%n", 100f * on / n, damage);
+        assertTrue("on a solution most of the time", on > 0.5f * n);
+        assertTrue("it hits", damage > 0f);
+    }
+
+    /** As chasesThroughPillarsRarelyEndInACrash, through the globe's own pillars and over its hills. */
+    @Test public void onTheGlobeChasesThroughPillarsRarelyEndInACrash() {
+        int chases = 0, crashes = 0;
+        for (int seed = 0; seed < 30; seed++) {
+            setUp();
+            onTheGlobe();
+            world = new SkyWorld(7L, new Planet().set(t.planetRadius, t.terrainRelief));
+            df = new Dogfight(world, t);
+            holdAlt = 40f;
+            float az = seed * 12f * MathUtils.degRad;
+            Vector3 start = world.planet.pointAtPolar(0f, 0f, holdAlt, new Vector3());
+            Vector3 dir = world.planet.pointAtPolar(50f, az, holdAlt, new Vector3()).sub(start).nor();
+            board(start, dir, LIVE_CRUISE);
+            Vector3 behind = world.planet.pointAtPolar(-600f, az, 150f, new Vector3());
+            Dogfight.Target g = pursuerAt(behind, dir, LIVE_CRUISE);
+            chases++;
+            for (float time = 0; time < 20f && g.alive; time += DT) {
+                turnDegPerS = 40f * (float) Math.sin(time * 0.8f + seed);
+                step(false);
+            }
+            turnDegPerS = 0;
+            if (df.pursuerCrashes > 0) crashes++;
+        }
+        System.out.printf("globe, low chases through pillars: %d of %d pursuers crashed%n", crashes, chases);
         assertTrue("under 10%: " + crashes + "/" + chases, crashes < 0.1f * chases);
     }
 }

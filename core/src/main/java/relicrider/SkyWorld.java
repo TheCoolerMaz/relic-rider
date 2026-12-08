@@ -407,7 +407,8 @@ public final class SkyWorld {
     /** Remove every structure with a box standing within `r` of point `c` (across the ground), whole. */
     public void clearAround(Vector3 c, float r) {
         com.badlogic.gdx.utils.IntSet doomed = new com.badlogic.gdx.utils.IntSet();
-        for (Pillar p : pillars) {
+        for (int i = 0; i < pillars.size; i++) {   // indexed: callers may already be iterating pillars
+            Pillar p = pillars.get(i);
             sample.set(c).sub(p.base);
             sample.mulAdd(p.up, -sample.dot(p.up));
             if (sample.len() < r + Math.max(p.halfW, p.halfD) * 1.42f) doomed.add(p.group);
@@ -417,15 +418,12 @@ public final class SkyWorld {
     }
 
     /**
-     * True if the board touched a pillar anywhere on its way from `from` to `to` this step.
-     * Sampled every 2 m, so a fast board (46 m per step at 2.8 km/s) cannot pass through one.
+     * True if the board touched a pillar anywhere on its way from `from` to `to` this step: the exact
+     * swept test in one pass over the pillars (it sampled every 2 m before, a scan per sample, and a
+     * sample gap could clip a corner). Leaves lastHit alone.
      */
     public boolean hitsPillarAlong(Vector3 from, Vector3 to, float margin) {
-        int steps = Math.max(1, (int) Math.ceil(from.dst(to) / 2f));
-        for (int i = 1; i <= steps; i++) {
-            if (hitsPillar(sample.set(from).lerp(to, (float) i / steps), margin)) return true;
-        }
-        return false;
+        return firstHit(from, to, margin) >= 0f;
     }
 
     /**
@@ -434,10 +432,19 @@ public final class SkyWorld {
      * moving 15 m a step or a 900 m sight line cannot slip through.
      */
     public float segmentHitsPillar(Vector3 a, Vector3 b, float margin) {
-        lastHit = null;
+        float f = firstHit(a, b, margin);
+        lastHit = hitPillar;
+        return f;
+    }
+
+    private Pillar hitPillar;
+
+    private float firstHit(Vector3 a, Vector3 b, float margin) {
+        hitPillar = null;
         float mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2, half = a.dst(b) / 2;
         float best = -1f;
-        for (Pillar pl : pillars) {
+        for (int i = 0; i < pillars.size; i++) {   // indexed: callers may already be iterating pillars
+            Pillar pl = pillars.get(i);
             float h2 = pl.height / 2;
             float cx = pl.base.x + pl.up.x * h2 - mx, cy = pl.base.y + pl.up.y * h2 - my, cz = pl.base.z + pl.up.z * h2 - mz;
             float reach = h2 + pl.halfW + pl.halfD + margin + half;
@@ -460,7 +467,7 @@ public final class SkyWorld {
                 t0 = Math.max(t0, ta);
                 t1 = Math.min(t1, tb);
             }
-            if (t0 <= t1 && (best < 0 || t0 < best)) { best = t0; lastHit = pl; }
+            if (t0 <= t1 && (best < 0 || t0 < best)) { best = t0; hitPillar = pl; }
         }
         return best;
     }
@@ -470,7 +477,8 @@ public final class SkyWorld {
 
     /** True if a point (the board's centre, padded by margin) is inside a pillar. */
     public boolean hitsPillar(Vector3 p, float margin) {
-        for (Pillar pl : pillars) {
+        for (int i = 0; i < pillars.size; i++) {   // indexed: callers may already be iterating pillars
+            Pillar pl = pillars.get(i);
             float dx = p.x - pl.base.x, dy = p.y - pl.base.y, dz = p.z - pl.base.z;
             // Far away: skip quickly. Measured from the box's middle, so a 500 m monolith's top counts.
             float h2 = pl.height / 2, reach = h2 + pl.halfW + pl.halfD + margin;
