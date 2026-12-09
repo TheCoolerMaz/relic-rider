@@ -1817,7 +1817,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         trails.render(chase.cam, board.vel, boardShown ? board.speed : 0f);
         drawScreenFx(delta);
         if (menuOpen) drawMenu();
-        else {
+        else if (hudShown) {
             if (race != null) drawGateMarker();
             if (levelRun != null) drawLevelMarkers();
             if (dogfight != null) drawDogfightOverlay(delta);
@@ -2490,6 +2490,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             HUD_GOOD = new Color(0.45f, 0.95f, 0.5f, 1f), HUD_BAD = new Color(1f, 0.38f, 0.3f, 1f),
             HUD_TRACK = new Color(0.05f, 0.08f, 0.13f, 0.5f);
     private final Color tmpC = new Color();
+    /** Captures: -Phud=false leaves out the HUD and markers (cover art and screenshots for the store page). */
+    private final boolean hudShown = !"false".equals(System.getProperty("relicrider.hud"));
     private float hintTime = 9f;   // the controls strip shows for this long after a mode starts
     private boolean debugHud = Boolean.getBoolean("relicrider.debug");
 

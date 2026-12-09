@@ -78,6 +78,7 @@ Capture flags (for checking changes without playing):
   (+ = right), e.g. `-PspawnHeading=40` flies straight at a turret cluster.
 - `-Plevel=<1-9>` flies that campaign level; `-Pmenu=levels` captures the campaign page; `-PlevelStage=home`
   with `-Plevel=9` starts the heist's last leg (core down, hunters cleared).
+- `-Phud=false` leaves the HUD and markers out of the frame (store page art).
 - `-PikTest=true` shows the IK test row on the main menu (hidden in the released game).
 - `-Pmenu=ikfly@<yaw>@<rise>@<zoom>` flies with the IK test's close view on the surfer (e.g. `ikfly@60@5@0.32`
   with `-Pmoves="0-20:W"` shows her hair streaming at cruise).

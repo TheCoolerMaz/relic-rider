@@ -63,6 +63,8 @@ project(':lwjgl3') {
         // -PspawnHeading=<deg>: turn the free-flight/dogfight spawn (+ = right), for captures
         // -Pmenu=true: show the main menu in a capture run (they skip it otherwise)
         if (project.hasProperty('menu')) systemProperty 'relicrider.menu', project.property('menu')
+        // -Phud=false: no HUD or markers in the frame (store page art)
+        if (project.hasProperty('hud')) systemProperty 'relicrider.hud', project.property('hud')
         // -PikTest=true: the IK test row on the main menu (a dev page, hidden in the released game)
         if (project.hasProperty('ikTest')) systemProperty 'relicrider.ikTest', project.property('ikTest')
         // -Prace=true: race mode for capture runs; -Pdebug=true: show the F3 debug HUD (flight readout, tunables)
