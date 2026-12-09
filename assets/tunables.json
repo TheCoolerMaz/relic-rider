@@ -39,7 +39,7 @@
   "targetHitRadius": 6.0,
   "turretHp": 12.0,
   "balloonHp": 2.0,
-  "coreHp": 36.0,
+  "coreHp": 4.0,
   "coreHitRadius": 6.0,
   "flakRange": 900.0,
   "flakShellSpeed": 550.0,

@@ -66,7 +66,7 @@ public final class Tunables {
     public float targetHitRadius = 6f;   // m; balloons and turrets (fattened: hits within this of the centre)
     public float turretHp = 12f;         // a round does 1
     public float balloonHp = 2f;         // two rounds pop one (designer, 2026-12-07)
-    public float coreHp = 36f;           // the campaign's relic: 3 s of the gun's 12 rounds/s, inside its 4 s of heat
+    public float coreHp = 4f;            // the campaign's relic: four rounds (designer, 2026-12-09; was 36)
     public float coreHitRadius = 6f;     // m; the drawn core is 4.5 m with its gyroscope 4.2 m round it
     public float flakRange = 900f;       // m; beats the gun's reach so turrets can't be sniped
     public float flakShellSpeed = 550f;  // m/s; ~1.7x the board's 320 m/s cruise (maxThrust 400), as the brief's 350 was to 209

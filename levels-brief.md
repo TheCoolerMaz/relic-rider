@@ -50,7 +50,7 @@ The three relic levels share the looks brief's story (the pillars are the pylons
 machine, the rings its relays): the core is a glowing sphere in a turning gyroscope, in the
 look's accent colour; sealed, it sits in a faint shell that stops rounds (sparks, and a line
 saying why). Open, it is a `Dogfight` target like any other (`CORE`: lock, assist, hit flash):
-`coreHp` 36 rounds, 3 s of the gun's 12 rounds/s inside its 4 s of heat, hit radius 6 m round
+`coreHp` 4 rounds (designer, 2026-12-09: 36 had too much life), hit radius 6 m round
 the drawn 4.5 m sphere. Level 4 unseals it through its relays (the race's skill, low among
 pillars) and teaches shooting something big and still; level 6 behind turrets (the dogfight's);
 level 9 brings it down among turrets, then the player escapes home through pursuers (everything).
