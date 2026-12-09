@@ -15,8 +15,8 @@ They are in `assets/music`, encoded to OGG from the original WAVs.
 
 ## Art
 
-All 3D models, rigs, animations and textures are by Nick (TheCoolerMaz), built in
-[Blender](https://www.blender.org) (the build scripts are in `art/`).
+3D models by **Cansel Temizkan**. Rigs, animations and textures by Nick (TheCoolerMaz). Made in
+[Blender](https://www.blender.org); the build scripts are in `art/`.
 
 Some of the art started from images and meshes generated locally with [ComfyUI](https://www.comfy.org):
 
