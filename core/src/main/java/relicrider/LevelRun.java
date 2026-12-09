@@ -11,7 +11,7 @@ import com.badlogic.gdx.utils.Array;
  * to the race or dogfight it runs alongside and draws what it holds.
  *
  * Healing rings are the answer to damage, placed inside the flak's reach so mending costs risk.
- * Each mends once per life and only a damaged board takes it (a full-hull pass leaves it lit), so
+ * Each mends once per life and only a damaged board takes it (a full-health pass leaves it lit), so
  * the healing a level gives is fixed by its layout: no farming a ring between bursts.
  */
 public final class LevelRun {
@@ -24,7 +24,7 @@ public final class LevelRun {
     }
 
     // What update() reports (bits).
-    public static final int EV_HEAL = 1, EV_HULL_FULL = 2, EV_RELAY = 4, EV_UNSEALED = 8, EV_DESTROYED = 16,
+    public static final int EV_HEAL = 1, EV_HEALTH_FULL = 2, EV_RELAY = 4, EV_UNSEALED = 8, EV_DESTROYED = 16,
             EV_COMPLETE = 64, EV_HOME_SHUT = 128;
 
     public final Level level;
@@ -79,7 +79,7 @@ public final class LevelRun {
     }
 
     /**
-     * Shot down or crashed. Healing rings come back (the hull is full again). A dogfight level and
+     * Shot down or crashed. Healing rings come back (health is full again). A dogfight level and
      * the heist restart whole (the dogfight rebuilds the core and turrets), so their clock and relays
      * do too: a lit relay kept across a reset clock would let a death buy a faster time. A pursuit
      * level restarts only the wave, and its clock runs on.
@@ -131,7 +131,7 @@ public final class LevelRun {
         if (dead) return 0;
         for (Ring r : heals) {
             if (r.taken || !passes(r.centre, r.radius, from, to)) continue;
-            if (df == null || df.hp >= t.playerHp) { ev |= EV_HULL_FULL; continue; }
+            if (df == null || df.hp >= t.playerHp) { ev |= EV_HEALTH_FULL; continue; }
             df.heal(level.healAmount, t);
             r.taken = true;
             eventAt.set(r.centre);

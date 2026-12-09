@@ -55,7 +55,7 @@ public final class Level {
     // Extras: polar places {distance, azimuth deg, height}
     public float[][] heals = {}, relays = {};
     public float[] core;                // the relic, or null
-    public float healAmount = 30f;      // hull points a healing ring gives back
+    public float healAmount = 30f;      // health a healing ring gives back
 
     Level(int number, String name, String blurb, String intro, Kind kind, Relic relic, EnumSet<Mechanic> mechanics) {
         this.number = number;
@@ -138,7 +138,7 @@ public final class Level {
         l4.core = new float[] {2050, 0, 28};
 
         Level l5 = new Level(5, "Flak Alley", "Three flak turrets, and rings that mend",
-                "When a turret glows, change your turn. Green rings mend the hull.",
+                "When a turret glows, change your turn. Green rings restore health.",
                 Kind.DOGFIGHT, Relic.NONE, of(U, F));
         l5.clusters = new float[][] {{3, 1300, 20}};
         l5.look = Theme.EMBER;
@@ -160,7 +160,7 @@ public final class Level {
         l7.heals = new float[][] {{600, 90, 150}, {600, -90, 150}};
 
         Level l8 = new Level(8, "The Pack", "Waves of one, two, then three",
-                "They warn each other. Green rings mend the hull.", Kind.PURSUIT, Relic.NONE, of(U, P));
+                "They warn each other. Green rings restore health.", Kind.PURSUIT, Relic.NONE, of(U, P));
         l8.waves = 3;
         l8.look = Theme.BRONZE;
         l8.heals = new float[][] {{700, 45, 150}, {700, 135, 150}, {700, -45, 150}, {700, -135, 150}};

@@ -7,7 +7,7 @@ import com.badlogic.gdx.utils.Array;
 
 /**
  * Dogfight mode, phase A (dogfight-brief.md): the player's gun, target balloons and flak turrets
- * on pillar tops, hull points, the wave timer and restarts. Plain maths, no Gdx.* calls; the game
+ * on pillar tops, the player's health, the wave timer and restarts. Plain maths, no Gdx.* calls; the game
  * wires it in and draws what it reports in `events`.
  *
  * Turrets aim where the player will be if they keep doing what they are doing: the velocity,
@@ -159,7 +159,7 @@ public final class Dogfight {
         return n;
     }
 
-    /** Mend the hull by `amount`, up to full; false if it was already full (or the board is down). */
+    /** Heal the board by `amount`, up to full; false if it was already full (or the board is down). */
     public boolean heal(float amount, Tunables t) {
         if (dead || hp >= t.playerHp) return false;
         hp = Math.min(t.playerHp, hp + amount);
@@ -216,7 +216,7 @@ public final class Dogfight {
 
     // ---- Wave -----------------------------------------------------------------------------------
 
-    /** Everything back: full hull, every target, timer at zero. */
+    /** Everything back: full health, every target, timer at zero. */
     public void restart(Tunables t) {
         rng = new RandomXS128(1000L + restarts++);
         hp = t.playerHp;
@@ -253,7 +253,7 @@ public final class Dogfight {
         waveTimer = 0f;
     }
 
-    /** Down after the win (a crash, a ram): full hull again, the won level left as it is. */
+    /** Down after the win (a crash, a ram): full health again, the won level left as it is. */
     private void revive(Tunables t) {
         hp = t.playerHp;
         dead = false;
@@ -264,7 +264,7 @@ public final class Dogfight {
         histCount = 0;
     }
 
-    /** Shot down in pursuit: the same wave again, from full hull, with fresh pursuers. The clock runs on. */
+    /** Shot down in pursuit: the same wave again, from full health, with fresh pursuers. The clock runs on. */
     private void restartWave(Tunables t) {
         hp = t.playerHp;
         dead = false;

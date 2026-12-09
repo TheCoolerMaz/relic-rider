@@ -2211,9 +2211,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
         LevelRun lr = levelRun;
         if ((ev & LevelRun.EV_HEAL) != 0) {
             particles.pop(lr.eventAt, LevelRun.HEAL_RADIUS, HEAL.r, HEAL.g, HEAL.b);
-            flash("Hull +" + Math.round(level.healAmount));
+            flash("Health +" + Math.round(level.healAmount));
         }
-        if ((ev & LevelRun.EV_HULL_FULL) != 0) flash("Hull full");
+        if ((ev & LevelRun.EV_HEALTH_FULL) != 0) flash("Health full");
         if ((ev & LevelRun.EV_RELAY) != 0) {
             particles.pop(lr.eventAt, LevelRun.RELAY_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
             flash("Relay " + lr.relaysLit() + "/" + lr.relays.size + " awake");
@@ -2362,7 +2362,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /**
      * Where to go: dark relays and the core (pinned to the screen edge), the beacon while the core
-     * is down, and healing rings once the hull is hurt (pinned only when it is low).
+     * is down, and healing rings once the board is hurt (pinned only when it is low).
      */
     private void drawLevelMarkers() {
         LevelRun lr = levelRun;
@@ -2536,10 +2536,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
         meter(sx0, sy0, sw, 5f * k, speedFill, input.thrust ? MENU_ACCENT : HUD_MUTED);
         float panelY = h - m - (level != null ? 28f * k : 0f);   // a level's name sits above its panel
         if (dogfight != null && showMeters()) {
-            float hull = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
+            float health = MathUtils.clamp(dogfight.hp / Math.max(1f, tunables.playerHp), 0f, 1f);
             float heat = MathUtils.clamp(dogfight.gun.heat / Math.max(0.01f, tunables.gunHeatTime), 0f, 1f);
-            float bx = m + 52f * k, bw = 150f * k;
-            meter(bx, panelY - 104f * k, bw, 7f * k, hull, hull > 0.35f ? HUD_GOOD : HUD_BAD);
+            float bx = m + 64f * k, bw = 150f * k;   // clear of the widest label, "Health"
+            meter(bx, panelY - 104f * k, bw, 7f * k, health, health > 0.35f ? HUD_GOOD : HUD_BAD);
             meter(bx, panelY - 128f * k, bw, 7f * k, heat, dogfight.gun.overheated() ? HUD_BAD : MENU_ACCENT);
         }
         float hintA = MathUtils.clamp(hintTime / 1.5f, 0f, 1f);
@@ -2610,7 +2610,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 : dogfight.downCause == Dogfight.DOWN_CRASH ? "Crashed" : "Shot down";
     }
 
-    /** Wave or turret count (the hero), the clock, and the hull and gun meters: top left. */
+    /** Wave or turret count (the hero), the clock, and the health and gun meters: top left. */
     private void drawDogfightPanel(float x, float top, float k) {
         String hero, sub;
         Color heroC = HUD_TEXT;
@@ -2648,13 +2648,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (tunables.pursuit && !dogfight.dead && !dogfight.cleared && !dogfight.wavesHeld) sub += "     " + clock(levelRun != null ? levelRun.time : dogfight.time);
         fonts.draw(batch, fonts.ui, sub, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
         if (!showMeters()) return;
-        fonts.draw(batch, fonts.ui, "Hull", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, "Health", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
         boolean hot = dogfight.gun.overheated();
         fonts.draw(batch, fonts.ui, "Gun", x, top - 116f * k, 16f * k, hot ? HUD_BAD : HUD_MUTED, Align.left);
-        if (hot) fonts.draw(batch, fonts.ui, "Overheated", x + 214f * k, top - 116f * k, 16f * k, HUD_BAD, Align.left);
+        if (hot) fonts.draw(batch, fonts.ui, "Overheated", x + 226f * k, top - 116f * k, 16f * k, HUD_BAD, Align.left);
     }
 
-    /** Hull and gun meters show while there is fighting to do (a heist keeps them until the core is home). */
+    /** Health and gun meters show while there is fighting to do (a heist keeps them until the core is home). */
     private boolean showMeters() {
         if (dogfight == null || dogfight.dead) return false;
         if (levelRun != null) return !levelRun.complete;

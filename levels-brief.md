@@ -69,7 +69,7 @@ that, so it is destroyed, and the first relic level moved from 3 to after the gu
 
 | Rule | Exploit it caps |
 |---|---|
-| A healing ring mends 30 hull once per life; a board at full hull passes through without taking it (it stays lit) | Farming a ring between bursts; wasting rings by accident |
+| A healing ring gives back 30 health once per life; a board at full health passes through without taking it (it stays lit) | Farming a ring between bursts; wasting rings by accident |
 | Healing rings in turret levels lie inside some turret's flak range (test) | Mending in safety |
 | Rings and the core are cleared of pillars at 20 m past their radius; turrets find their pillars first after that | A ring or core that can't be flown |
 | The core's shield checks the relays' or turrets' state; while it is up rounds stop at its 12 m shell and nothing locks onto it | Wearing the core down before the shield drops |

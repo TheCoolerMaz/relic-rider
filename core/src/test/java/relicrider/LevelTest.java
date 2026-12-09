@@ -250,7 +250,7 @@ public class LevelTest {
         Built g = new Built(level(5));
         LevelRun.Ring r = g.run.heals.first();
         int ev = g.through(r.centre);
-        assertEquals("full hull: nothing taken", LevelRun.EV_HULL_FULL, ev & (LevelRun.EV_HULL_FULL | LevelRun.EV_HEAL));
+        assertEquals("full health: nothing taken", LevelRun.EV_HEALTH_FULL, ev & (LevelRun.EV_HEALTH_FULL | LevelRun.EV_HEAL));
         assertFalse(r.taken);
         g.df.hp = 50f;
         ev = g.through(r.centre);
@@ -348,7 +348,7 @@ public class LevelTest {
         assertTrue(respawned);
         g.run.onDeath();
         assertFalse(g.df.dead);
-        assertEquals("full hull", g.t.playerHp, g.df.hp, 1e-4f);
+        assertEquals("full health", g.t.playerHp, g.df.hp, 1e-4f);
         assertTrue("still won and quiet", g.run.complete && g.df.ceaseFire && g.df.cleared);
         for (Dogfight.Target tg : g.df.targets) assertFalse("nothing rebuilt", tg.alive);
     }

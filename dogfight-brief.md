@@ -130,7 +130,7 @@ because going in is pointless, or they win only by flying straight in and soakin
 
 ### Phase A as built (2026-12-07)
 
-`Dogfight` (targets, flak, hull, wave), `Gun` (rate, heat), `Rounds` (pool), tested in
+`Dogfight` (targets, flak, health, wave), `Gun` (rate, heat), `Rounds` (pool), tested in
 `DogfightTest`; `RelicRiderGame` draws it. Turn it on with `dogfight` true (F5), or
 `-Pdogfight=true` for a capture run.
 
@@ -157,7 +157,7 @@ Measured (headless, `DogfightTest`), against the predictions:
 |---|---|
 | ~32 damage from a burst on steady flight | 40 (all five shells) at 320 m/s and at 209; 40 in a steady 20 deg/s turn |
 | a turn-rate change of ≥ 1.6 deg/s after the glow dodges | 1 deg/s: 32 taken, 2 deg/s: 8, 5 and 20 deg/s: 0; rolling out of a 20 deg/s turn: 0 |
-| a clean pass kills a 12 HP turret | yes, with perfect aim: a straight dive from 700 m at 320 m/s kills it after 1.2 s of fire, and the pass costs one burst (40 hull) |
+| a clean pass kills a 12 HP turret | yes, with perfect aim: a straight dive from 700 m at 320 m/s kills it after 1.2 s of fire, and the pass costs one burst (40 health) |
 | gun reach 818 m at 209 m/s | 818 m; capped at 850 m from 320 m/s up |
 
 Open for the playtest: at 320 m/s the firing window from 600 m to 100 m is 1.6 s, ~19 rounds, so a
@@ -166,7 +166,7 @@ levers are `turretHp`, `gunAssistDeg`, or flying the pass slower (off W).
 
 Frames checked with `-Pshot` (globe, `-PspawnHeading=34/40` straight at a cluster): tracers
 from both rails, flak streaks, turret markers turning orange before a burst, the hit wedge
-pointing at the shooter, dust where rounds hit a pillar, the hull and heat bars. Not yet seen
+pointing at the shooter, dust where rounds hit a pillar, the health and heat bars. Not yet seen
 up close: the turret model and its barrel, a turret explosion. The web build compiles (checked
 2026-12-07); its pointer-lock fire path and the gun sound (desktop only) were not tried in a browser.
 
@@ -213,7 +213,7 @@ Measured (`DogfightTest`, mean of 40 spread draws per case):
 | turn-rate change of ≥ 5 deg/s after the glow | 0 | 0 |
 | nose 4 deg off a balloon at 400 m, 0.5 s of fire | 0 of 6 | 6 of 6 (8 deg off: 0) |
 | strafing pass, nose wandering 4 deg round the turret | 3 of 19 at 2 deg | 19 of 19 with assist, 1 without |
-| straight dive from 700 m, hull lost to the one burst | 40 | 32 (a head-on dive is met close) |
+| straight dive from 700 m, health lost to the one burst | 40 | 32 (a head-on dive is met close) |
 
 So a pass still costs something up close, and long crossings mostly don't. If flak now feels
 toothless at range, the lever is `flakSpread` alone (0.9 gives 1.8x the hits at 640 m).
@@ -401,7 +401,7 @@ Measured:
 Unchanged and rechecked: straight escape caught in 15.9 s, a 86 deg/s circle out-turns it (0%
 firing solution), straight flight under its guns fatal in 8.0 s, 0 of 30 low pillar chases crash.
 Not checked: a wave flown by hand (the chaser is a script, not a person), head-on jousting
-(the scripted chaser kills it head-on in 2.1 s for 24 hull, as before).
+(the scripted chaser kills it head-on in 2.1 s for 24 health, as before).
 
 ## Code layout (both phases)
 

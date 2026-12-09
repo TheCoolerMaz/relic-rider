@@ -111,7 +111,7 @@ final class Meshes {
      */
     static Model hunter(ModelBuilder mb, long attrs, Material body, Material glow) {
         mb.begin();
-        MeshPartBuilder b = mb.part("hull", GL20.GL_TRIANGLES, attrs, body);
+        MeshPartBuilder b = mb.part("body", GL20.GL_TRIANGLES, attrs, body);
         diamond(b, new Vector3(0, 0, -Pursuer.HULL_AHEAD), Pursuer.NOSE - Pursuer.HULL_AHEAD, Pursuer.TAIL + Pursuer.HULL_AHEAD,
                 Pursuer.HULL_W, Pursuer.HULL_H);
         MeshPartBuilder g = mb.part("glow", GL20.GL_TRIANGLES, attrs, glow);
