@@ -105,6 +105,11 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   skins on the CPU; `SurferView` draws it in the theme's suit/skin colours. In flight: lean = the old rider's
   lean / 20, pitch = the nose's climb rate / 40 deg/s. The menu's IK test page plays one clip, framed close;
   captures: `-Pmenu=ik<n>[@<s>]` (clip n of `Surfer.CLIPS`, s seconds in; the capture adds ~1 s).
+  Her skin (2026-12-08): the high poly's colour baked onto UVs (`bake_skin.py`, then `fill_texture.py` to fill
+  the gutters), `assets/models/surfer_skin.png`; the file (SRF2) carries UVs, split at seams, and `SurferView` draws
+  it with material id "painted" (`WorldShader.PAINTED`: the texture is the colour, not a detail map), ignoring the
+  theme's suit/skin. Weights come from the posing file: `take_skin_from.py <pose file>` into `surfer_rigged.blend`,
+  then `export_surfer.py` (which copies the texture). Preserve Volume and Corrective Smooth there are Blender only.
 - Sound (2026-12-07): every sound is one synthesised mono stream, `WindSynth` (wind bed, gun, thumps,
   booms, whoosh; pure, measured offline in `WindSynthTest`), played by `WindAudio` (desktop only).
   The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the

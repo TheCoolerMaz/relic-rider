@@ -117,7 +117,7 @@ img.filepath_raw = path
 img.file_format = "PNG"
 img.save()
 img.filepath = "//textures/surfer_skin.png"
-print("[bake] wrote", path, flush=True)
+print("[bake] wrote", path, "(run fill_texture.py on it before exporting)", flush=True)
 
 # ---------------------------------------------------------------- tidy: drop the high poly, back to the pose
 mesh = high.data
