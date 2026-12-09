@@ -45,12 +45,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, look, volume, music, effects
+        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, volume, music, effects
         m.move(-1);
         assertEquals(MainMenu.Item.EFFECTS, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.CAMPAIGN, m.current());
-        m.move(8);
+        m.move(7);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -58,7 +58,7 @@ public class MainMenuTest {
     @Test public void theMainPageIsTheCampaignFreeFlightAndTheSettings() {
         MainMenu m = new MainMenu();
         m.open(true, GameMode.RACE, true);
-        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
+        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
         assertEquals("Free flight", GameMode.RACE.label);
         assertEquals("shake runs at half strength", 0.5f, MainMenu.SHAKE, 0f);
         assertEquals("number keys pick levels only", -1, m.indexOfLevel(1));
@@ -104,16 +104,25 @@ public class MainMenuTest {
 
     /**
      * Designer, 2026-12-07: "the look shouldn't be available in the main menu, only in the free flight"; 2026-12-09:
-     * Esc ends a flight at the title (no pause menu to reach it from), so the title offers it too, never a level.
+     * "the 'look' cycle applied to the free flight menu option": no Look row, the Free flight row carries it, on every page.
      */
-    @Test public void lookIsOfferedAtTheTitleAndInFreeFlightOnly() {
+    @Test public void theFreeFlightRowCarriesTheLook() {
         MainMenu m = new MainMenu();
         m.open(false, GameMode.RACE, true);
-        assertEquals("boot: CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
+        assertEquals("boot: CAMPAIGN, RACE, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
+        assertTrue(MainMenu.carriesLook(MainMenu.Item.RACE));
+        assertFalse(MainMenu.carriesLook(MainMenu.Item.CAMPAIGN));
+        assertEquals("Day", m.valueLabel(MainMenu.Item.RACE));
+        m.layout(1280, 720);
+        int row = m.items.indexOf(MainMenu.Item.RACE, true);
+        float right = m.panelX + m.panelW - 30f;
+        assertTrue("a click on its value steps the look", m.onLookValue(row, right));
+        assertFalse("... and doesn't grab the pointer on the web", m.startsFlight(row, right));
+        assertFalse(m.onLookValue(row, m.panelX + 30f));
+        assertTrue("a click on its name flies", m.startsFlight(row, m.panelX + 30f));
+        assertFalse("no other row has the value", m.onLookValue(m.items.indexOf(MainMenu.Item.CAMPAIGN, true), right));
         m.open(true, GameMode.RACE, 2, true);
-        assertFalse("a level flies in its own look", m.items.contains(MainMenu.Item.LOOK, true));
-        m.open(true, GameMode.RACE, -1, true);
-        assertTrue("Free flight's pause menu", m.items.contains(MainMenu.Item.LOOK, true));
+        assertTrue("a level's pause menu still offers Free flight's look", m.items.contains(MainMenu.Item.RACE, true));
     }
 
     /** The boot menu leaves the right of the screen to the demo flight; over a paused flight it is centred. */
@@ -201,16 +210,14 @@ public class MainMenuTest {
     @Test public void lookCyclesThroughEveryThemeAndWraps() {
         MainMenu m = new MainMenu();
         m.open(true, GameMode.FREE, true);
-        assertTrue(m.items.contains(MainMenu.Item.LOOK, true));
-        assertTrue(MainMenu.isChoice(MainMenu.Item.LOOK));
-        assertFalse(MainMenu.isSlider(MainMenu.Item.LOOK));
-        assertEquals("Day", m.valueLabel(MainMenu.Item.LOOK));
+        assertFalse(MainMenu.isSlider(MainMenu.Item.RACE));
+        assertEquals("Day", m.valueLabel(MainMenu.Item.RACE));
         for (int i = 1; i <= Theme.ALL.length; i++) {
             assertTrue(m.cycleLook(1));
-            assertEquals(Theme.ALL[i % Theme.ALL.length].label, m.valueLabel(MainMenu.Item.LOOK));
+            assertEquals(Theme.ALL[i % Theme.ALL.length].label, m.valueLabel(MainMenu.Item.RACE));
         }
         assertTrue(m.cycleLook(-1));
-        assertEquals(Theme.ALL[Theme.ALL.length - 1].label, m.valueLabel(MainMenu.Item.LOOK));
+        assertEquals(Theme.ALL[Theme.ALL.length - 1].label, m.valueLabel(MainMenu.Item.RACE));
     }
 
     @Test public void volumeSlidersRunOffToFullInTenEvenSteps() {

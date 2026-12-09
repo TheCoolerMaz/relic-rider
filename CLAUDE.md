@@ -75,7 +75,8 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   2026-12-09) ends the flight or level and returns to that boot menu (`toTitle`, a fresh run of the file's mode behind
   the demo); a lost focus (desktop `pause`, web pointer lock lost without Esc: `MouseMotion.lockLostToEsc`) still pauses
   with Resume. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
-  "Open sky", file only), IK test (dev only since the itch release, 2026-12-09: `-PikTest=true`, and only when the surfer loads), Mouse sensitivity, Look (at the title and in Free flight's pause menu, never in a level; in Free flight L / Shift+L step it, the music following the look), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
+  "Open sky", file only; its row carries the look, 2026-12-09: Left/Right or a click on `< Day >` steps it, the title's
+  demo previews it, Enter flies in it with its music; a level keeps its own), IK test (dev only since the itch release, 2026-12-09: `-PikTest=true`, and only when the surfer loads), Mouse sensitivity, Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
   the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
 - Demo flight (`DemoFlight`, `DemoFlightTest`; designer 2026-12-08: "a guy flying stably in like the

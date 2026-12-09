@@ -13,7 +13,7 @@ public final class MainMenu {
      * The main page offers the campaign and one mode, RACE (labelled "Free flight": the gates at the
      * player's own pace). The other modes stay in GameMode for tunables.json, captures and the levels.
      */
-    public enum Item { RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL, CLIP, ORBIT, IK_FLY }
+    public enum Item { RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL, CLIP, ORBIT, IK_FLY }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -30,9 +30,9 @@ public final class MainMenu {
     public static final float SHAKE = 0.5f;
 
     /**
-     * The visual type, an index into {@link Theme#ALL}: the player's own, like the sliders. Its row
-     * shows only in Free flight's pause menu (designer, 2026-12-07): the boot menu flies the demo
-     * and a level flies in its own look.
+     * The visual type Free flight flies in, an index into {@link Theme#ALL}: the player's own, like the sliders.
+     * The Free flight row carries it (designer, 2026-12-09: "the look cycle applied to the free flight menu
+     * option"): Left/Right or a click on its value steps it, Enter flies in it with its music; a level flies in its own look.
      */
     public int look;
 
@@ -45,7 +45,15 @@ public final class MainMenu {
     }
 
     /** True for rows that pick one of a few values (Left/Right, Enter or a click steps through them). */
-    public static boolean isChoice(Item item) { return item == Item.LOOK || item == Item.ORBIT; }
+    public static boolean isChoice(Item item) { return item == Item.ORBIT; }
+
+    /** The Free flight row: Enter flies, Left/Right (or a click on its value, {@link #onLookValue}) steps the look. */
+    public static boolean carriesLook(Item item) { return item == Item.RACE; }
+
+    /** True if x (pixels) is on a look-carrying row's value, where a click steps the look instead of flying. */
+    public boolean onLookValue(int i, float x) {
+        return i >= 0 && i < items.size && carriesLook(items.get(i)) && x >= valueX0 && x <= panelX + panelW;
+    }
 
     /** The IK test's 360 view: the camera circles the surfer (designer, 2026-12-08). */
     public boolean orbit;
@@ -91,7 +99,7 @@ public final class MainMenu {
     public String sliderLabel(Item item) { return item == Item.SENSITIVITY ? label(sensStep) : Mix.label(step(item)); }
 
     /** A choice row's value as the menu shows it. */
-    public String valueLabel(Item item) { return item == Item.ORBIT ? (orbit ? "On" : "Off") : Theme.ALL[look].label; }
+    public String valueLabel(Item item) { return item == Item.ORBIT ? (orbit ? "On" : "Off") : carriesLook(item) ? Theme.ALL[look].label : ""; }
 
     public final Array<Item> items = new Array<>();
     /** Per row: the index into Level.ALL of a LEVEL row, else -1. */
@@ -136,8 +144,8 @@ public final class MainMenu {
 
     /**
      * The main page. At boot the Campaign is selected (the way in for a new player); in flight,
-     * Resume. `level` is the level being flown, or -1. Look is offered at the title and in Free
-     * flight's pause menu (a level flies in its own look).
+     * Resume. `level` is the level being flown, or -1. Free flight's row carries the look
+     * (see {@link #look}).
      */
     public void open(boolean inGame, GameMode current, int level, boolean canQuit) {
         levelsPage = false;
@@ -150,7 +158,6 @@ public final class MainMenu {
         items.addAll(Item.CAMPAIGN, Item.RACE);
         if (ikTest) items.add(Item.IK_TEST);
         items.add(Item.SENSITIVITY);
-        if (level < 0) items.add(Item.LOOK);   // the title and Free flight; a level flies in its own look
         items.addAll(Item.VOLUME, Item.MUSIC, Item.EFFECTS);
         if (canQuit) items.add(Item.QUIT);
         for (int i = 0; i < items.size; i++) { levelOf.add(-1); clipOf.add(-1); }
@@ -268,10 +275,13 @@ public final class MainMenu {
         float pad = 24f * scale;
         trackX0 = panelX + panelW * 0.52f;
         trackX1 = panelX + panelW - pad - 64f * scale;   // room for "283%" to its right
+        valueX0 = panelX + panelW * 0.6f;
     }
 
     // The sliders' track, from the last layout() call (x in pixels; y is each slider row's middle).
     public float trackX0, trackX1;
+    /** Left edge of the Free flight row's look value ("<   Day   >", drawn right-aligned in the panel). */
+    public float valueX0;
 
     /** Where a slider row's step sits on the track. */
     public float stepX(Item item, int step) {
@@ -293,7 +303,13 @@ public final class MainMenu {
     public float rowY(int i) { return panelY + panelH - headerH - (i + 1) * rowH; }
 
     /** The row under a point (y up), or -1. */
-    /** True if clicking row i starts or resumes a flight (the web build grabs the pointer only on such a click). */
+    /**
+     * True if a click at x on row i starts or resumes a flight (the web build grabs the pointer only on such a click);
+     * on Free flight's look value it steps the look instead.
+     */
+    public boolean startsFlight(int i, float x) { return !onLookValue(i, x) && startsFlight(i); }
+
+    /** Whether row i flies when picked by key, or by a click anywhere off a look value. */
     public boolean startsFlight(int i) {
         if (i < 0 || i >= items.size) return false;
         Item item = items.get(i);
