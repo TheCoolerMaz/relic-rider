@@ -1091,10 +1091,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
      * of the spawn run), e.g. to fly straight at a turret cluster.
      */
     private void spawnBoard() {
-        spawnBoardAt();
-    }
-
-    private void spawnBoardAt() {
         board.reset(tunables);
         if (spawnAtSunHeight()) return;
         String at = System.getProperty("relicrider.spawnAt");   // capture runs: -PspawnAt=<metres>,<bearing deg>
