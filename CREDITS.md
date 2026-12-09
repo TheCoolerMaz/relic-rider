@@ -1,5 +1,9 @@
 # Credits
 
+The code is licensed under the GNU General Public License v3.0 (`LICENSE`): the flight model is adapted from
+Do a Barrel Roll, which is GPL-3.0. The art (models, rigs, animations, textures) and the music are not covered
+by it; they belong to their authors (below), all rights reserved.
+
 ## Music
 
 All five tracks are by Nick (TheCoolerMaz), generated with [Suno](https://suno.com), 2026.

@@ -100,3 +100,9 @@ Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla ely
 pure, tested in `DogfightTest`), `RelicRiderGame` (fixed step, render, HUD, capture). The look: `WorldShader`,
 `SkyDome`, `Billboards` (`Clouds`, `Particles`), `Trails`, `Feel`, `Meshes`, `Fonts`, `Textures`, `Look`
 (tested in `LookTest`). F3 toggles the debug HUD.
+
+## License
+
+The code is licensed under the GNU General Public License v3.0 (`LICENSE`): the flight model is adapted from
+Do a Barrel Roll, which is GPL-3.0. The art (models, rigs, animations, textures) and the music are not covered
+by it; they belong to their authors (see `CREDITS.md`), all rights reserved.
