@@ -779,7 +779,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (!inGame) startMode(MainMenu.modeOf(MainMenu.Item.RACE));
         ikFly = true;
         closeMenu();
-        flash("Close view: arrows turn it, wheel zooms, Esc back to the IK test");
+        flash("Close view: arrows turn, wheel zooms");
     }
 
     /** Back from the close view to the IK test page (the flight paused behind it), its row selected. */
@@ -1638,9 +1638,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     snapshot();
                     chase.snap();
                     clearEffects();
-                    if (!dogfight.ceaseFire)   // after the win nothing restarts
-                        flash(level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
-                                ? "level restarted" : "wave restarted");
                 }
                 accumulator -= STEP;
                 continue;
@@ -1650,7 +1647,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (dogfight != null) {
                 if (crash || pillar) dogfight.die(board.pos, Dogfight.DOWN_CRASH);
                 else dogfight.step(board, input.fire, tunables, STEP);
-            } else if (crash || pillar) startCrash(crash ? "Crashed into the ground" : "Hit a pillar", crash);
+            } else if (crash || pillar) startCrash(crash ? "Crashed" : "Hit a pillar", crash);
             else if (race != null) {
                 int gate = race.next;
                 String msg = race.update(prevPos, board.pos, board.rot, stepCount * STEP);
@@ -1927,7 +1924,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 }
                 case Dogfight.EV_SHIELD: {   // rounds on the sealed core: sparks on the shell, and why
                     particles.sparks(e.pos);
-                    flash(level != null && level.relic == Level.Relic.RELAYS ? "Sealed: wake every relay first" : "Shielded: down every turret first");
+                    flash(level != null && level.relic == Level.Relic.RELAYS ? "Sealed: wake the relays" : "Shielded: down the turrets");
                     break;
                 }
                 case Dogfight.EV_BURST:
@@ -1948,9 +1945,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     particles.explosion(e.pos, tmpV.set(board.vel).scl(0.3f), 1.1f);
                     feel.add(1f);
                     if (wind != null) wind.boom(1f);
-                    flash(downWhy(true)
-                            + (level != null && (level.kind == Level.Kind.DOGFIGHT || level.relic == Level.Relic.HEIST)
-                            ? " - the level restarts" : " - the wave restarts"));
+                    flash(downWhy(true));   // the panel says what restarts
                     break;
                 case Dogfight.EV_STOP:
                     if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, lu), 1.5f), 2.5f);
@@ -1960,18 +1955,17 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     if (wind != null && dist < 900f) wind.enemyShot(0.8f * (1f - dist / 900f));
                     break;
                 case Dogfight.EV_WAVE:
-                    flash("Wave " + dogfight.wave + ": " + dogfight.wave + (dogfight.wave == 1 ? " pursuer" : " pursuers") + " incoming");
+                    flash("Wave " + dogfight.wave);
                     break;
                 case Dogfight.EV_FLAK_FIRE:
                     particles.muzzle(e.pos, tmpV.setZero(), FIRE.r, FIRE.g, FIRE.b, 3f);
                     break;
                 case Dogfight.EV_CLEARED:
                     if (level != null) {   // the level says what clearing means
-                        if (level.relic == Level.Relic.HEIST) flash("Hunters down: the beacon is open");
+                        if (level.relic == Level.Relic.HEIST) flash("Hunters down: beacon open");
                         break;
                     }
-                    flash("Wave cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  -  best" : "")
-                            + "   R to fly it again");
+                    flash("Cleared in " + clock(dogfight.lastTime) + (dogfight.best == dogfight.lastTime ? "  -  best" : ""));
                     break;
                 default:
                     break;
@@ -2217,24 +2211,24 @@ public final class RelicRiderGame extends ApplicationAdapter {
         LevelRun lr = levelRun;
         if ((ev & LevelRun.EV_HEAL) != 0) {
             particles.pop(lr.eventAt, LevelRun.HEAL_RADIUS, HEAL.r, HEAL.g, HEAL.b);
-            flash("Hull mended +" + Math.round(level.healAmount));
+            flash("Hull +" + Math.round(level.healAmount));
         }
-        if ((ev & LevelRun.EV_HULL_FULL) != 0) flash("Hull full: the ring keeps its charge");
+        if ((ev & LevelRun.EV_HULL_FULL) != 0) flash("Hull full");
         if ((ev & LevelRun.EV_RELAY) != 0) {
             particles.pop(lr.eventAt, LevelRun.RELAY_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
             flash("Relay " + lr.relaysLit() + "/" + lr.relays.size + " awake");
             if (wind != null) wind.boom(0.25f);
         }
         if ((ev & LevelRun.EV_UNSEALED) != 0) {
-            flash(level.relic == Level.Relic.RELAYS ? "The seal breaks: destroy the core" : "The shield is down: destroy the core");
+            flash(level.relic == Level.Relic.RELAYS ? "Seal broken" : "Shield down");
             if (wind != null) wind.boom(0.5f);
         }
         if ((ev & LevelRun.EV_DESTROYED) != 0) {
             feel.add(MathUtils.clamp(0.45f - lr.core.dst(board.pos) / 1500f, 0.15f, 0.4f));
             if (wind != null) wind.boom(1f);
-            flash(level.relic == Level.Relic.HEIST ? "Core destroyed: the hunters are coming" : "Core destroyed");
+            flash(level.relic == Level.Relic.HEIST ? "Core destroyed: hunters incoming" : "Core destroyed");
         }
-        if ((ev & LevelRun.EV_HOME_SHUT) != 0) flash("The beacon stays shut while hunters fly");
+        if ((ev & LevelRun.EV_HOME_SHUT) != 0) flash("Beacon shut: hunters still flying");
         if ((ev & LevelRun.EV_COMPLETE) != 0) {
             saveLevel();
             introTime = 0f;
@@ -2423,11 +2417,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
         LevelRun lr = levelRun;
         String o;
         switch (level.relic) {
-            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay to break the seal" : "Destroy the core" + coreLeft(); break;
-            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret to break the core's shield" : "Shield down: destroy the core" + coreLeft(); break;
+            case RELAYS: o = lr.sealed(dogfight) ? "Fly through every relay" : "Destroy the core" + coreLeft(); break;
+            case GUARDED: o = lr.sealed(dogfight) ? "Down every turret" : "Destroy the core" + coreLeft(); break;
             case HEIST:
-                o = !lr.coreDown ? "Destroy the core among the turrets" + coreLeft()
-                        : lr.homeOpen(dogfight) ? "Fly home through the beacon: " + distance(lr.home.centre) : "Shoot down the hunters, then fly home";
+                o = !lr.coreDown ? "Destroy the core" + coreLeft()
+                        : lr.homeOpen(dogfight) ? "Fly home through the beacon" /* its marker gives the distance */ : "Shoot down the hunters, then fly home";
                 break;
             default:
                 o = level.kind == Level.Kind.RACE ? "" : dogfight != null && dogfight.turretCount() > 0 ? "Down every turret"
@@ -2578,7 +2572,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 String o = objective();
                 if (!o.isEmpty()) { fonts.draw(batch, fonts.ui, o, m, oy, 16f * k, MENU_ACCENT, Align.left); oy -= 22f * k; }
                 if (levelRun.heals.size > 0)
-                    fonts.draw(batch, fonts.ui, "Green rings mend the hull: " + levelRun.healsLeft() + " left", m, oy, 16f * k, HUD_GOOD, Align.left);
+                    fonts.draw(batch, fonts.ui, "Mending rings: " + levelRun.healsLeft() + " left", m, oy, 16f * k, HUD_GOOD, Align.left);
             }
             drawLevelText(w, h, k, m, delta);
         }
@@ -2829,7 +2823,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 : MainMenu.isChoice(menu.current()) ? "Left/Right to change"
                 : MainMenu.carriesLook(menu.current()) ? "Enter to fly     Left/Right: look"
                 : menu.levelsPage ? "1-9 or Enter to fly     Esc back"
-                : menu.ikPage ? "Up/Down to pick (it fades across), Enter to replay     Esc back"
+                : menu.ikPage ? "Up/Down to pick, Enter to replay     Esc back"
                 : "Enter to fly";
         fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage && !menu.ikPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);
