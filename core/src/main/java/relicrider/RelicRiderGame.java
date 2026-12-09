@@ -353,6 +353,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 if (menuOpen) return menuKey(key);
                 if (key == Input.Keys.ESCAPE && ikFly) { endIkFly(); return true; }
                 if (key == Input.Keys.ESCAPE) toTitle();
+                if (key == Input.Keys.L && level == null) {   // Free flight's look, now Esc leaves for the title (designer, 2026-12-09)
+                    boolean back = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+                    setLook(back ? -1 : 1);   // the music follows: updateMusic wants the new look's track
+                    flash(theme.label);
+                }
                 if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
                 return true;
             }
@@ -2669,9 +2674,20 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private static final String[][] KEYS_DOGFIGHT = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"Click", "Fire"}, {"R", "Restart"}, {"Esc", "Menu"}},
             KEYS_RESTART = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", "Restart"}, {"Esc", "Menu"}},
             KEYS_RESET = {{"W", "Thrust"}, {"Mouse", "Roll and pitch"}, {"A D", "Carve"}, {"Wheel", "View"}, {"R", "Reset"}, {"Esc", "Menu"}};
+    /** Outside the campaign, L steps the look: the same strips with its chip before Esc. */
+    private static final String[][] KEYS_DOGFIGHT_LOOK = withLookKey(KEYS_DOGFIGHT), KEYS_RESTART_LOOK = withLookKey(KEYS_RESTART),
+            KEYS_RESET_LOOK = withLookKey(KEYS_RESET);
+
+    private static String[][] withLookKey(String[][] keys) {
+        String[][] out = java.util.Arrays.copyOf(keys, keys.length + 1);
+        out[keys.length] = out[keys.length - 1];
+        out[keys.length - 1] = new String[] {"L", "Look"};
+        return out;
+    }
 
     private void keyChips(int w, float k, float alpha, boolean caps) {
-        String[][] keys = dogfight != null ? KEYS_DOGFIGHT : race != null || level != null ? KEYS_RESTART : KEYS_RESET;
+        String[][] keys = level != null ? (dogfight != null ? KEYS_DOGFIGHT : KEYS_RESTART)
+                : dogfight != null ? KEYS_DOGFIGHT_LOOK : race != null ? KEYS_RESTART_LOOK : KEYS_RESET_LOOK;
         float total = 0f;   // shrink the strip to fit a narrow window
         for (String[] kv : keys)
             total += fonts.width(fonts.ui, kv[0], 15f * k) + 23f * k + fonts.width(fonts.ui, kv[1], 16f * k) + 18f * k;
