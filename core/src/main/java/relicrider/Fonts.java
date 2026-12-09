@@ -116,6 +116,20 @@ public final class Fonts implements Disposable {
         return w;
     }
 
+    /**
+     * The y to pass to draw so the text's baseline lands on `baseline`: texts of different sizes on one line share it.
+     * libGDX's cap height counts the glyph box, which carries the distance field's spread above and below.
+     */
+    public float onBaseline(BitmapFont font, float baseline, float size) {
+        return baseline + font.getData().capHeight * size / font.getData().lineHeight;
+    }
+
+    /** Height of the capitals as drawn at `size` (the glyph box less the spread): what centring a line should use. */
+    public float capHeight(BitmapFont font, float size) {
+        float spread = font == display ? displaySpread : uiSpread;
+        return (font.getData().capHeight - 2f * spread) * size / font.getData().lineHeight;
+    }
+
     /** Width `text` would take at `size`. */
     public float width(BitmapFont font, CharSequence text, float size) {
         font.getData().setScale(size / font.getData().lineHeight);

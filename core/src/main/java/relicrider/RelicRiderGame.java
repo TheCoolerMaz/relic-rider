@@ -2776,16 +2776,27 @@ public final class RelicRiderGame extends ApplicationAdapter {
         int doneCount = 0;
         for (boolean d : menu.done) if (d) doneCount++;
         fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : menu.ikPage ? "IK test" : "Relic Rider", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
+        // Every row's texts share one baseline (sizes differ, so each is drawn at baseline + its cap height); a level's
+        // name and blurb are one block centred in the row. Levels hang their number left of a column the name and blurb
+        // share, and right-align the status (best, new, locked) at the edge with the look left-aligned in a column before it.
+        float nameS = 22f * k, smallS = 15f * k, valueS = 18f * k, lineStep = 23f * k, right = menu.panelX + menu.panelW - pad;
+        float capName = fonts.capHeight(fonts.ui, nameS);
+        float numW = 0f, statusW = 0f, lookW = 0f;
+        for (int li = 0; li < Level.ALL.length; li++) {
+            numW = Math.max(numW, fonts.width(fonts.ui, Integer.toString(Level.ALL[li].number), nameS));
+            statusW = Math.max(statusW, fonts.width(fonts.ui, levelStatus(li), smallS));
+            lookW = Math.max(lookW, fonts.width(fonts.ui, Level.ALL[li].look.label, smallS));
+        }
+        float nameX = left + numW + 12f * k, lookX = right - statusW - 18f * k - lookW;
         for (int i = 0; i < menu.items.size; i++) {
             MainMenu.Item item = menu.items.get(i);
             GameMode md = MainMenu.modeOf(item);
             int li = menu.levelAt(i);
             Level lv = li >= 0 ? Level.ALL[li] : null;
             boolean locked = lv != null && !menu.isUnlocked(li);
-            float ry = menu.rowY(i) + menu.rowH;
             boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
             int ci = menu.clipAt(i);
-            String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label
+            String name = lv != null ? lv.name : md != null ? md.label
                     : ci >= 0 ? (menu.isSequence(ci) ? "All, with transitions" : Surfer.LABELS[ci])
                     : item == MainMenu.Item.ORBIT ? "360 view"
                     : item == MainMenu.Item.IK_FLY ? "Fly, close view"
@@ -2796,28 +2807,33 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     : item == MainMenu.Item.MUSIC ? "Music" : item == MainMenu.Item.EFFECTS ? "Effects" : "Quit";
             String blurb = lv != null ? lv.blurb : null;   // only levels say what they are; settings speak for themselves
             float mid = menu.rowY(i) + menu.rowH / 2f;
+            float base = blurb != null ? mid + (lineStep - capName) / 2f : mid - capName / 2f;   // the name's baseline
             Color nameC = locked ? MENU_MUTED : sel ? MENU_ACCENT : MENU_TEXT;
-            fonts.draw(batch, fonts.ui, name, left, blurb != null ? ry - 10f * k : mid + 12f * k, 22f * k, nameC, Align.left);
-            if (blurb != null) fonts.draw(batch, fonts.ui, blurb, left, ry - 37f * k, 15f * k, MENU_MUTED, Align.left);
+            if (lv != null) fonts.draw(batch, fonts.ui, Integer.toString(lv.number), left + numW, fonts.onBaseline(fonts.ui, base, nameS), nameS, nameC, Align.right);
+            fonts.draw(batch, fonts.ui, name, lv != null ? nameX : left, fonts.onBaseline(fonts.ui, base, nameS), nameS, nameC, Align.left);
+            if (blurb != null) fonts.draw(batch, fonts.ui, blurb, nameX, fonts.onBaseline(fonts.ui, base - lineStep, smallS), smallS, MENU_MUTED, Align.left);
             if (slider) fonts.draw(batch, fonts.ui, menu.sliderLabel(item), menu.trackX1 + 16f * k,
-                    menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
+                    fonts.onBaseline(fonts.ui, base, valueS), valueS, sel ? MENU_ACCENT : MENU_TEXT, Align.left);
             float valueW = 0f;   // a choice's "<   value   >" at the right; a tag sits left of it
             if (MainMenu.isChoice(item) || MainMenu.carriesLook(item)) {
                 String v = "<   " + menu.valueLabel(item) + "   >";
-                fonts.draw(batch, fonts.ui, v, menu.panelX + menu.panelW - pad,
-                        menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
-                valueW = fonts.width(fonts.ui, v, 18f * k) + 20f * k;
+                fonts.draw(batch, fonts.ui, v, right, fonts.onBaseline(fonts.ui, base, valueS), valueS, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
+                valueW = fonts.width(fonts.ui, v, valueS) + 20f * k;
+            }
+            if (lv != null) {
+                Color tagC = !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED;
+                fonts.draw(batch, fonts.ui, levelStatus(li), right, fonts.onBaseline(fonts.ui, base, smallS), smallS, tagC, Align.right);
+                fonts.draw(batch, fonts.ui, lv.look.label, lookX, fonts.onBaseline(fonts.ui, base, smallS), smallS, tagC, Align.left);
+                if (li == menu.playingLevel) fonts.draw(batch, fonts.ui, "flying now", lookX - 18f * k, fonts.onBaseline(fonts.ui, base, smallS), smallS, tagC, Align.right);
+                continue;
             }
             String tag = md != null ? (md == menu.playing ? "flying now" : "")
                     : item == MainMenu.Item.CAMPAIGN ? (menu.playingLevel >= 0 ? "flying now     " : "") + doneCount + "/" + Level.ALL.length + " done"
                     : ci >= 0 ? (ci == ikClip ? "playing     " : "") + (surfer == null ? ""
                             : menu.isSequence(ci) ? (ci == ikClip ? Surfer.LABELS[ikPlay].toLowerCase(java.util.Locale.ROOT) : "loop")
                             : surfer.loops(ci) || ci == Surfer.FLIP ? String.format(java.util.Locale.ROOT, "%.1f s loop", surfer.duration(ci)) : "pose")
-                    : lv == null ? ""
-                    : locked ? lv.look.label + "     locked"
-                    : (li == menu.playingLevel ? "flying now     " : "") + lv.look.label + "     " + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
-            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, menu.panelX + menu.panelW - pad - valueW, blurb != null ? ry - 13f * k : mid + 9f * k, 15f * k,
-                    lv != null && !locked && !menu.done[li] ? MENU_ACCENT : MENU_MUTED, Align.right);
+                    : "";
+            if (!tag.isEmpty()) fonts.draw(batch, fonts.ui, tag, right - valueW, fonts.onBaseline(fonts.ui, base, smallS), smallS, MENU_MUTED, Align.right);
         }
         String keys = MainMenu.isSlider(menu.current()) ? "Left/Right to set"
                 : MainMenu.isChoice(menu.current()) ? "Left/Right to change"
@@ -2830,6 +2846,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
         fonts.end(batch);
         batch.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** A level's status on the campaign page: its best time, "new" once unlocked, else "locked". */
+    private String levelStatus(int li) {
+        return !menu.isUnlocked(li) ? "locked" : menu.done[li] ? "best " + clock(levelBest[li]) : "new";
     }
 
     private static final StringBuilder clockText = new StringBuilder(12);
