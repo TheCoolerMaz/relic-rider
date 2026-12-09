@@ -103,8 +103,11 @@ public final class MainMenu {
      * selected row plays on the surfer, framed close, right of the panel.
      */
     public boolean ikPage;
-    /** Whether the IK test row is offered (the surfer's file loaded). */
-    public boolean ikTest = true;
+    /**
+     * Whether the IK test row is offered: a dev page, hidden in the released game (itch submission, 2026-12-09);
+     * the game turns it on with -PikTest=true when the surfer's file loaded.
+     */
+    public boolean ikTest;
     public int selected;
     /** The mode being flown, shown on its row; null before the first pick. */
     public GameMode playing;
@@ -133,8 +136,8 @@ public final class MainMenu {
 
     /**
      * The main page. At boot the Campaign is selected (the way in for a new player); in flight,
-     * Resume. `level` is the level being flown, or -1. Look is offered only while flying outside
-     * the campaign (Free flight).
+     * Resume. `level` is the level being flown, or -1. Look is offered at the title and in Free
+     * flight's pause menu (a level flies in its own look).
      */
     public void open(boolean inGame, GameMode current, int level, boolean canQuit) {
         levelsPage = false;
@@ -147,7 +150,7 @@ public final class MainMenu {
         items.addAll(Item.CAMPAIGN, Item.RACE);
         if (ikTest) items.add(Item.IK_TEST);
         items.add(Item.SENSITIVITY);
-        if (inGame && level < 0) items.add(Item.LOOK);
+        if (level < 0) items.add(Item.LOOK);   // the title and Free flight; a level flies in its own look
         items.addAll(Item.VOLUME, Item.MUSIC, Item.EFFECTS);
         if (canQuit) items.add(Item.QUIT);
         for (int i = 0; i < items.size; i++) { levelOf.add(-1); clipOf.add(-1); }

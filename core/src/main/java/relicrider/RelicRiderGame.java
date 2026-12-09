@@ -352,7 +352,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             @Override public boolean keyDown(int key) {
                 if (menuOpen) return menuKey(key);
                 if (key == Input.Keys.ESCAPE && ikFly) { endIkFly(); return true; }
-                if (key == Input.Keys.ESCAPE) openMenu();
+                if (key == Input.Keys.ESCAPE) toTitle();
                 if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
                 return true;
             }
@@ -679,7 +679,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             surfer = null;
             surferView = null;
         }
-        menu.ikTest = surfer != null;
+        menu.ikTest = surfer != null && "true".equals(System.getProperty("relicrider.ikTest"));   // dev only: -PikTest=true
     }
 
     private void loadHair() {
@@ -1283,7 +1283,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void setLook(int d) {
         if (!menu.cycleLook(d)) return;
         chosenLook = Theme.ALL[menu.look];
-        applyTheme(chosenLook);   // the row is offered only in Free flight, so this is always the look it flies in
+        applyTheme(chosenLook);   // the row is offered only at the title and in Free flight: the look Free flight flies in
+        if (demoing()) startDemo();   // the demo circles the new look's sun
         if (prefs == null) return;
         prefs.putString("look", theme.label);
         prefs.flush();
@@ -1320,10 +1321,31 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private void backToMain() {
         boolean fromIk = menu.ikPage;
         menu.open(inGame, mode, levelIndex(), canQuit());
-        menu.selected = menu.items.indexOf(fromIk ? MainMenu.Item.IK_TEST : MainMenu.Item.CAMPAIGN, true);
+        int row = fromIk ? menu.items.indexOf(MainMenu.Item.IK_TEST, true) : -1;   // the row is hidden unless -PikTest
+        menu.selected = row >= 0 ? row : menu.items.indexOf(MainMenu.Item.CAMPAIGN, true);
     }
 
     private int levelIndex() { return level != null ? level.number - 1 : -1; }
+
+    /**
+     * Esc in flight (designer, 2026-12-09: "escape takes you to a main menu instead of just pausing"): the flight
+     * or level ends and the boot menu returns, the demo flying behind it over a fresh run of the file's mode (no
+     * turrets, rounds or pursuers left from the flight). Losing focus still only pauses (openMenu).
+     */
+    private void toTitle() {
+        if (script != null || (shotPath != null && System.getProperty("relicrider.menu") == null)) return;
+        ikFly = false;
+        level = null;
+        mode = fileMode;
+        showLook(chosenLook);
+        retune();
+        beginRun();
+        inGame = false;
+        menuOpen = true;
+        menu.open(false, mode, -1, canQuit());
+        Gdx.input.setCursorCatched(false);
+        startDemo();
+    }
 
     /** Pause and show the menu, with the mouse freed. */
     private void openMenu() {
@@ -1579,9 +1601,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
             mouse.takeY();
             if (paused()) accumulator = 0;
         } else gatherInput();
-        // The browser drops pointer lock on Esc or a tab switch: treat that as opening the menu.
+        // The browser drops pointer lock on Esc (the key never reaches the page) or a tab switch: Esc ends the
+        // flight like the desktop's Esc, a lost focus only pauses.
         boolean caught = Gdx.input.isCursorCatched();
-        if (!menuOpen && inGame && wasCaught && !caught) openMenu();
+        if (!menuOpen && inGame && wasCaught && !caught) { if (mouse.lockLostToEsc()) toTitle(); else openMenu(); }
         wasCaught = caught;
 
         accumulator += Math.min(delta, 0.25f);

@@ -45,7 +45,7 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // campaign, free flight, IK test, sensitivity, volume, music, effects
+        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, look, volume, music, effects
         m.move(-1);
         assertEquals(MainMenu.Item.EFFECTS, m.current());
         m.move(1);
@@ -58,7 +58,7 @@ public class MainMenuTest {
     @Test public void theMainPageIsTheCampaignFreeFlightAndTheSettings() {
         MainMenu m = new MainMenu();
         m.open(true, GameMode.RACE, true);
-        assertEquals("RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
+        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
         assertEquals("Free flight", GameMode.RACE.label);
         assertEquals("shake runs at half strength", 0.5f, MainMenu.SHAKE, 0f);
         assertEquals("number keys pick levels only", -1, m.indexOfLevel(1));
@@ -70,6 +70,9 @@ public class MainMenuTest {
      */
     @Test public void theIkTestPageListsTheSurfersClips() {
         MainMenu m = new MainMenu();
+        m.open(false, GameMode.RACE, true);
+        assertFalse("hidden from players (itch release, 2026-12-09)", m.items.contains(MainMenu.Item.IK_TEST, true));
+        m.ikTest = true;   // -PikTest=true
         m.open(false, GameMode.RACE, true);
         assertEquals(MainMenu.Item.IK_TEST, m.items.get(2));
         m.openIkTest(Surfer.CLIPS.length);
@@ -99,11 +102,14 @@ public class MainMenuTest {
         assertFalse(m.items.contains(MainMenu.Item.IK_TEST, true));
     }
 
-    /** Designer, 2026-12-07: "the look shouldn't be available in the main menu, only in the free flight". */
-    @Test public void lookIsOfferedOnlyInFreeFlight() {
+    /**
+     * Designer, 2026-12-07: "the look shouldn't be available in the main menu, only in the free flight"; 2026-12-09:
+     * Esc ends a flight at the title (no pause menu to reach it from), so the title offers it too, never a level.
+     */
+    @Test public void lookIsOfferedAtTheTitleAndInFreeFlightOnly() {
         MainMenu m = new MainMenu();
         m.open(false, GameMode.RACE, true);
-        assertEquals("boot: CAMPAIGN, RACE, IK_TEST, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
+        assertEquals("boot: CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
         m.open(true, GameMode.RACE, 2, true);
         assertFalse("a level flies in its own look", m.items.contains(MainMenu.Item.LOOK, true));
         m.open(true, GameMode.RACE, -1, true);

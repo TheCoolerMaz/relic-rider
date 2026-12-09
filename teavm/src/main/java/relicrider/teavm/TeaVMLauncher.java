@@ -51,6 +51,7 @@ public class TeaVMLauncher {
             @Override public String mode() { return "web pointer lock: " + lockMode(); }
             @Override public void toggleRaw() { toggleWantRaw(); }
             @Override public void allowGrab(boolean allowed) { setGrabAllowed(allowed); }
+            @Override public boolean lockLostToEsc() { return lostToEsc(); }
             @Override public void report(String line) {
                 sendReport("[RelicRider] " + line + ", mousemove events " + events[0]);
                 events[0] = 0;
@@ -108,11 +109,20 @@ public class TeaVMLauncher {
     @JSBody(params = "allowed", script = "window.relicriderGrabOk = allowed;")
     private static native void setGrabAllowed(boolean allowed);
 
+    /**
+     * Read a frame after the lock went: a tab switch or alt-tab has taken the focus by then, Esc leaves it on the
+     * page. F8's own release (toggleWantRaw) is not an Esc.
+     */
+    @JSBody(script = "var f8 = window.relicriderF8Release; window.relicriderF8Release = false;"
+            + "return !f8 && document.hasFocus() && !document.hidden;")
+    private static native boolean lostToEsc();
+
     @JSBody(script = "return '' + window.relicriderLock;")
     private static native String lockMode();
 
     @JSBody(script = "window.relicriderWantRaw = !window.relicriderWantRaw;"
             + "window.relicriderLock = 'none: click to grab ' + (window.relicriderWantRaw ? 'raw' : 'plain');"
+            + "window.relicriderF8Release = true;"
             + "if (document.exitPointerLock) document.exitPointerLock();")
     private static native void toggleWantRaw();
 

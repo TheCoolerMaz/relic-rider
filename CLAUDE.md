@@ -71,9 +71,11 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Pursuers are drawn as geometric hunters (`Meshes.hunter`, 15 m, hitbox 18 m) and cruise ~275 m/s, under the player's 320. Flying into one kills the player and downs it (`Dogfight.rams`: the drawn hunter exactly, hull, halo and eye, sizes shared with `Meshes.hunter` via `Pursuer.HULL_*`; board 1 m, swept per step; `downCause` picks the death message). Its pilot leads the player's turn (read from the same 0.35 s-late percept) and rams: once its body can meet the player within 3 s it flies its path at that point (`Pursuer.ram`), reading the player `pursuerRamReaction` 0.1 s late while committed (so a slow player lining up a shot is hit), unless the player out-turns it (over 1.2 x its 60 deg/s); a late break (~0.9 s out) slips it. It extends 0.8 s after a pass it missed (rounds in `dogfight-brief.md`).
   Capture them with `-Pdogfight=true` / `-Ppursuit=true` and `-PspawnHeading=<deg>`. Size its numbers against the cruise the game actually flies (the
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
-- Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the demo flight, Esc
-  reopens it over the paused flight. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
-  "Open sky", file only), IK test (2026-12-08, only when the surfer loads), Mouse sensitivity, Look (only in Free flight's pause menu, never at boot or in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
+- Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the demo flight. Esc in flight (designer,
+  2026-12-09) ends the flight or level and returns to that boot menu (`toTitle`, a fresh run of the file's mode behind
+  the demo); a lost focus (desktop `pause`, web pointer lock lost without Esc: `MouseMotion.lockLostToEsc`) still pauses
+  with Resume. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
+  "Open sky", file only), IK test (dev only since the itch release, 2026-12-09: `-PikTest=true`, and only when the surfer loads), Mouse sensitivity, Look (at the title and in Free flight's pause menu, never in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
   the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
 - Demo flight (`DemoFlight`, `DemoFlightTest`; designer 2026-12-08: "a guy flying stably in like the
@@ -162,6 +164,9 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   libGDX's desktop backend AND gdx-teavm keep only the last cursor event's delta per frame (1000 Hz
   mouse at 60 fps: ~7% got through), so both launchers feed `MotionAccumulator` themselves (desktop:
   a GLFW cursor callback chained in front of libGDX's, raw motion on; web: every `mousemove`).
+  Web smoke run: `node scripts/web_smoke.mjs <url> <out> [steps]` (headless Chromium over DevTools in real time,
+  SwiftShader WebGL; prints the console, saves shots, sends keys); the extension-driven Chrome can't open local
+  servers from agent sessions. gdx-teavm finds `scripts/` from the page URL: serve the page as `/` or `index.html`.
   Chromium 158 on Linux/Wayland refuses `unadjustedMovement` (NotSupportedError) and reports exactly
   2x the device counts at every speed, on a bare page too, so the web build multiplies by
   `webMouseScale` 0.5 only when raw lock was refused. Result: 600/6000 counts in -> desktop 600/6000,

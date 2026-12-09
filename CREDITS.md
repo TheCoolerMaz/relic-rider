@@ -13,6 +13,26 @@ They are in `assets/music`, encoded to OGG from the original WAVs.
 | `concrete-jungle.ogg` | Concrete Jungle |
 | `dark-minimal-techno.ogg` | Dark Minimal Techno |
 
+## Art
+
+All 3D models, rigs, animations and textures are by Nick (TheCoolerMaz), built in
+[Blender](https://www.blender.org) (the build scripts are in `art/`).
+
+Some of the art started from images and meshes generated locally with [ComfyUI](https://www.comfy.org):
+
+- **The surfer** (`assets/models/surfer.skin`, `surfer_skin.png`): her concept image was refined with
+  FLUX.2 (Black Forest Labs) and turned into a textured high-poly mesh with Pixal3D and TRELLIS.2 (Microsoft).
+  The game mesh is a hand retopology of it, rigged and animated by hand (her left hand is adapted from Nick's
+  own soldier model); her skin texture is baked from the generated mesh's colours, the jumpsuit painted over it.
+- **Her hair** (`surfer.hair`, `surfer_hair.png`): hair cards rendered procedurally in Blender
+  (`art/surfer/make_hair_cards.py`), shaped after Nick's sketch.
+- **Props** (turret, balloon, core and their `*_detail.png`, `ring.png`): modelled in Blender after FLUX.2
+  refines of renders of the blockouts; the detail maps are FLUX.2 texture swatches made seamless
+  (`art/props/tile.py`) and bakes from Pixal3D + TRELLIS.2 meshes of the same images (`art/props/bake.py`).
+- **Scenery** (spires, needles, arches, mesas and the rest): modelled procedurally in Blender (`art/pillars`).
+
+The sky, terrain, clouds, rings and effects are drawn by the game's own shaders and code.
+
 ## Flight model
 
 The thrust and banking formulas (and the optional righting) in `FlightModel` are adapted from

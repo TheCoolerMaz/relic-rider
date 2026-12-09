@@ -98,6 +98,30 @@ public class BannedCallsTest {
         assertEquals(0, SourceScan.count(ACOS_CALL, "float a = (float) Math.atan2(s, c); String n = \"acos(\";"));
     }
 
+    // ---- typed views of byte buffers ------------------------------------------------------------
+
+    /**
+     * On the web (TeaVM) a ByteBuffer's asFloatBuffer/asIntBuffer/asShortBuffer is a JavaScript typed array over
+     * the same bytes, which must start at a multiple of its element size; the surfer's file has strings before
+     * its floats, so the view threw a RangeError in the browser and the surfer never loaded there (2026-12-09),
+     * while the desktop read it fine. Read with getFloat()/getInt()/getShort() in a loop.
+     */
+    static final String TYPED_VIEW = "asFloatBuffer/asIntBuffer/asShortBuffer throw on the web at an unaligned position:"
+            + " read with getFloat()/getInt()/getShort() in a loop";
+
+    static final SourceScan.Rule TYPED_VIEW_CALL = SourceScan.regex(
+            Pattern.compile("\\.\\s*as(?:Float|Int|Short|Long|Double|Char)Buffer\\s*\\("));
+
+    @Test public void noTypedViewsOfByteBuffers() {
+        SourceScan.assertNone(TYPED_VIEW, TYPED_VIEW_CALL, SourceScan.MAIN_SOURCES);
+    }
+
+    @Test public void typedViewRuleCatchesEveryView() {
+        assertEquals(1, SourceScan.count(TYPED_VIEW_CALL, "b.asFloatBuffer().get(f);"));
+        assertEquals(1, SourceScan.count(TYPED_VIEW_CALL, "bytes.order(o).asShortBuffer ()"));
+        assertEquals(0, SourceScan.count(TYPED_VIEW_CALL, "f[i] = b.getFloat(); // not asFloatBuffer()"));
+    }
+
     // ---- world +Y as up ------------------------------------------------------------------------
 
     /**

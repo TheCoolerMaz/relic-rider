@@ -503,8 +503,7 @@ public final class Surfer {
 
     private static float[] floats(ByteBuffer b, int n) {
         float[] f = new float[n];
-        b.asFloatBuffer().get(f);
-        b.position(b.position() + n * 4);
+        for (int i = 0; i < n; i++) f[i] = b.getFloat();   // not asFloatBuffer(): BannedCallsTest.TYPED_VIEW
         return f;
     }
 

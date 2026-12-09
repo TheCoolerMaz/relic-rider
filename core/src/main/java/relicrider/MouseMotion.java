@@ -17,6 +17,12 @@ public interface MouseMotion {
     /** True when the deltas are raw device counts; the web build reports false if raw lock was refused. */
     default boolean isRaw() { return true; }
 
+    /**
+     * Called once the pointer grab was lost in flight: true when the player let it go with Esc (web: the browser
+     * keeps the Esc key from the page and just drops the lock), false for a lost focus (a tab switch, alt-tab).
+     */
+    default boolean lockLostToEsc() { return false; }
+
     /** F8: switch between raw and accelerated motion, to compare the two on the HUD readout. */
     default void toggleRaw() { }
 
