@@ -73,7 +73,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   designer's `maxThrust` in tunables.json, 320 m/s at 400), not the code default's 209.
 - Main menu (`MainMenu`, `GameMode`, tested in `MainMenuTest`): boots over the demo flight, Esc
   reopens it over the paused flight. Rows (designer, 2026-12-07): Campaign, Free flight (`GameMode.RACE`, relabelled; `FREE` is
-  "Open sky", file only), Mouse sensitivity, Look (only in Free flight's pause menu, never at boot or in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
+  "Open sky", file only), IK test (2026-12-08, only when the surfer loads), Mouse sensitivity, Look (only in Free flight's pause menu, never at boot or in a level), Volume, Music, Effects, Quit; Dogfight and Pursuers are flown only through
   the campaign or the file's keys, and screen shake is fixed at `MainMenu.SHAKE` 0.5 (no row). The mode it picks is held in memory and applied over `race`/`dogfight` after every
   F5, unless the file's own keys changed; the menu never writes tunables.json. Its mouse sensitivity row is the player's own (Preferences `relic-rider`; `PlayerPrefs` copies the pre-rename `sky-surf` store into an empty one), not a tunable.
 - Demo flight (`DemoFlight`, `DemoFlightTest`; designer 2026-12-08: "a guy flying stably in like the
@@ -97,6 +97,14 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Eclipse), applied on `startLevel`; Free flight returns to the player's Look pick. `LevelTest` holds
   that the ladder shows every look (four in the first four levels) and that every objective lies in its
   look's daylight (>= 0.95): Bronze's sun is behind the spawn and sets over levels 2-6.
+- The surfer (2026-12-08): `assets/models/surfer.skin` replaces Meshes' code-built rider (and the ghost's) when it
+  loads. Built in Blender: `art/surfer/surfer_rigged.blend` (`rig_surfer.py` rig + jiggle, `add_walk.py`,
+  `surf_anims.py` board bone, leg IK and the clips surf_stance/right/left/up/down/flip), baked by
+  `export_surfer.py` (rerun it after changing a clip). `Surfer` (pure, `SurferTest`) blends the clips additively,
+  re-pins the feet with two-bone IK, swings the JIG- bones on springs driven by the board's acceleration and
+  skins on the CPU; `SurferView` draws it in the theme's suit/skin colours. In flight: lean = the old rider's
+  lean / 20, pitch = the nose's climb rate / 40 deg/s. The menu's IK test page plays one clip, framed close;
+  captures: `-Pmenu=ik<n>[@<s>]` (clip n of `Surfer.CLIPS`, s seconds in; the capture adds ~1 s).
 - Sound (2026-12-07): every sound is one synthesised mono stream, `WindSynth` (wind bed, gun, thumps,
   booms, whoosh; pure, measured offline in `WindSynthTest`), played by `WindAudio` (desktop only).
   The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the

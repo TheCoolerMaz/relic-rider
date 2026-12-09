@@ -2,3 +2,16 @@ build/
 .gradle/
 shots/
 reference/
+
+# Blender: backups, autosaves and caches stay local
+*.blend1
+*_AutoSave.blend
+__pycache__/
+art/backup/
+# Rebuilt by art/showcase.py (105 MB: over GitHub's 100 MB file limit)
+art/showcase.blend
+# The surfer's large work files (9-49 MB each), kept local; the game uses assets/models/surfer.skin,
+# built from art/surfer/surfer_rigged.blend
+art/surfer/surfer_ai*.blend
+art/surfer/surfer_base_wip.blend
+art/surfer/wip/

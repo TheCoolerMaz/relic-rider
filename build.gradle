@@ -70,6 +70,10 @@ project(':lwjgl3') {
         if (project.hasProperty('levelDone')) systemProperty 'relicrider.levelDone', project.property('levelDone')
         if (project.hasProperty('levelStage')) systemProperty 'relicrider.levelStage', project.property('levelStage')   // -PlevelStage=home: the heist's last leg
         if (project.hasProperty('debug')) systemProperty 'relicrider.debug', project.property('debug')
+        // -Pbench=<s>: hidden window, vsync off, logs frame time / draw calls / triangles after s seconds, quits
+        if (project.hasProperty('bench')) systemProperty 'relicrider.bench', project.property('bench')
+        // -Pkit=false: every pillar a plain box again (before/after captures and benches of the art pass)
+        if (project.hasProperty('kit')) systemProperty 'relicrider.kit', project.property('kit')
         // -Plook=ember: capture in a visual type other than Day (Theme.ALL)
         if (project.hasProperty('look')) systemProperty 'relicrider.look', project.property('look')
         // -PspawnSun=<deg>: start on the globe where the fixed sun stands that high (negative: night), facing it

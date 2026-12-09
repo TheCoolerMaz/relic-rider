@@ -24,6 +24,10 @@ import com.badlogic.gdx.utils.Array;
  */
 public final class Dogfight {
     public static final int BALLOON = 0, TURRET = 1, PURSUER = 2, CORE = 3;
+    /** A balloon's hit sphere over its drawn size (targetHitRadius): the designer's long gem hangs 1.29
+     *  of it below the centre (2026-12-08, they chose a bigger hit area over shrinking the balloon), so a
+     *  balloon is hit within targetHitRadius x this; PropsTest holds the model inside it. */
+    public static final float BALLOON_REACH = 1.31f;
     public static final int IDLE = 0, WARN = 1, BURST = 2, RELOAD = 3;
 
     public static final class Target {
@@ -119,7 +123,7 @@ public final class Dogfight {
         for (int i = 0; i < t.dogfightBalloons; i++) {
             Target g = new Target();
             g.kind = BALLOON;
-            g.radius = t.targetHitRadius;
+            g.radius = t.targetHitRadius * BALLOON_REACH;   // drawn at targetHitRadius, its gem hanging below
             float az = (i % 2 == 0 ? 1 : -1) * 0.1f;
             planet.pointAtPolar(550f + i * 140f, az, 50f + (i % 3) * 20f, g.pos);
             planet.upAt(g.pos, g.up);

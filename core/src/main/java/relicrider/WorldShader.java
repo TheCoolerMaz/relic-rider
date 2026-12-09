@@ -158,6 +158,20 @@ public final class WorldShader {
             + "#ifdef kindRock\n"
             + "varying float v_hb;\n"
             + "#endif\n"
+            + "#ifdef kitFlag\n"
+            + "attribute vec4 a_mask;\n"
+            + "attribute vec3 a_kit;\n"
+            + "#endif\n"
+            + "#ifdef kitFlag\n"
+            + "varying vec4 v_mask;\n"
+            + "varying float v_under;\n"
+            + "varying float v_top;\n"
+            + "#endif\n"
+            // A toon prop's per-vertex tint (art/props/build.py: the copper's rust, the gem's facets).
+            + "#if defined(colorFlag) && defined(kindToon)\n"
+            + "attribute vec4 a_color;\n"
+            + "varying vec4 v_tint;\n"
+            + "#endif\n"
             + "#ifdef diffuseTextureFlag\n"
             + "attribute vec2 a_texCoord0;\n"
             + "uniform vec4 u_diffuseUVTransform;\n"
@@ -170,10 +184,21 @@ public final class WorldShader {
             // Height above the box's own base (unit box, y -0.5..0.5, scaled by its height): the
             // foot darkens and glows there wherever the box stands, on a hill or a mesa top.
             + "#ifdef kindRock\n"
+            + "#ifdef kitFlag\n"
+            // Kit pillars (KitScenery): merged world-space meshes, so the height and masks come per vertex.
+            + "    v_hb = a_kit.x;\n"
+            + "    v_mask = a_mask;\n"
+            + "    v_under = a_kit.y;\n"
+            + "    v_top = step(a_kit.z - 0.05, a_kit.x);\n"
+            + "#else\n"
             + "    v_hb = (a_position.y + 0.5) * length(u_worldTrans[1].xyz);\n"
+            + "#endif\n"
             + "#endif\n"
             + "#ifdef diffuseTextureFlag\n"
             + "    v_uv = u_diffuseUVTransform.xy + a_texCoord0 * u_diffuseUVTransform.zw;\n"
+            + "#endif\n"
+            + "#if defined(colorFlag) && defined(kindToon)\n"
+            + "    v_tint = a_color;\n"
             + "#endif\n"
             + "    gl_Position = u_projViewTrans * p;\n"
             + "}\n";
@@ -194,6 +219,8 @@ public final class WorldShader {
             + constant("CIRCUIT", t.circuit) + constant("CIRCUIT_BASE", t.circuitBase) + constant("CIRCUIT_NEAR", t.circuitNear)
             + constant("BAND_AVG", bandCoverage(t)) + constant("GLINT", t.glint)
             + constant("SPEC_ROCK", t.specRock) + constant("SPEC_PLAIN", t.specPlain) + constant("SPEC_POW", t.specPow)
+            + constant("S0", t.stones[0]) + constant("S1", t.stones[1]) + constant("S2", t.stones[2]) + constant("S3", t.stones[3])
+            + constant("KIT_BAND_AVG", 0.16f + 0.384f * t.runes) + constant("KIT_SIDE_AVG", 0.11f * (0.16f + 0.384f * t.runes))
             + (t.lava ? "#define themeLava\n" : "")
             + (t.cracks > 0f ? "#define themeCracks\n" : "")
             + (t.bandSpacing > 0f ? "#define themeBands\n" : "")
@@ -204,6 +231,11 @@ public final class WorldShader {
             + "#ifdef kindRock\n"
             + "varying float v_hb;\n"
             + "#endif\n"
+            + "#ifdef kitFlag\n"
+            + "varying vec4 v_mask;\n"
+            + "varying float v_under;\n"
+            + "varying float v_top;\n"
+            + "#endif\n"
             + "uniform vec4 u_cameraPosition;\n"
             + "uniform float u_fogDensity;\n"
             + "uniform float u_time;\n"
@@ -212,6 +244,9 @@ public final class WorldShader {
             + "#endif\n"
             + "#ifdef diffuseColorFlag\n"
             + "uniform vec4 u_diffuseColor;\n"
+            + "#endif\n"
+            + "#if defined(colorFlag) && defined(kindToon)\n"
+            + "varying vec4 v_tint;\n"
             + "#endif\n"
             + "#ifdef diffuseTextureFlag\n"
             + "uniform sampler2D u_diffuseTexture;\n"
@@ -239,6 +274,11 @@ public final class WorldShader {
             + "    float d = mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), u.x);\n"
             + "    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n"
             + "}\n"
+            // A kit pillar's stone: one of the theme's four, a little lighter or darker (KitScenery).
+            + "vec3 stone(float h) {\n"
+            + "    float v = 0.84 + 0.16 * fract(h * 4.0);\n"   // Kit.stoneCode: pick and shade in one
+            + "    return v * (h < 0.25 ? S0 : h < 0.5 ? S1 : h < 0.75 ? S2 : S3);\n"
+            + "}\n"
             + "float fbm(vec3 p) {\n"
             + "    return 0.5 * noise3(p) + 0.3 * noise3(p * 2.03 + 17.0) + 0.2 * noise3(p * 4.01 + 41.0);\n"
             + "}\n"
@@ -253,6 +293,27 @@ public final class WorldShader {
             + "    base = u_diffuseColor;\n"
             + "#endif\n"
             + "    vec3 albedo = base.rgb;\n"
+            // A prop's detail map (art/props/tile.py): grey, base at 0.5, so 2 x the texel keeps the colour.
+            // It darkens the glow too, so a lit gyro ring still shows its slabs and cracks.
+            + "    float detailMap = 1.0;\n"
+            + "#if defined(diffuseTextureFlag) && !defined(kindGround)\n"
+            + "    vec4 texel = texture2D(u_diffuseTexture, v_uv);\n"
+            // A painted material (the surfer's baked skin): the texture is the colour itself, not a detail map.
+            + "#ifdef kindPainted\n"
+            + "    albedo *= texel.rgb;\n"
+            + "#else\n"
+            + "    detailMap = 2.0 * texel.r;\n"
+            // Toon (the designer, 2026-12-08): the map's lines are a darker shade of the colour, never black;
+            // its G is a shade on top (the balloon's dark crown and neck, bake.py paper; 0.5 = none).
+            + "#ifdef kindToon\n"
+            + "    detailMap = max(detailMap, TOON_LINE) * 2.0 * texel.g;\n"
+            + "#endif\n"
+            + "    albedo *= detailMap;\n"
+            + "#endif\n"
+            + "#endif\n"
+            + "#if defined(colorFlag) && defined(kindToon)\n"
+            + "    albedo *= v_tint.rgb;\n"   // the copper's rust toward the envelope, the gem's orange facets
+            + "#endif\n"
             + "    vec3 glow = vec3(0.0);\n"
             + "    float water = 0.0;\n"
             + "    float vein = 0.0;\n"
@@ -289,10 +350,20 @@ public final class WorldShader {
             + "#endif\n"
             + "#ifdef kindRock\n"
             + "    float hg = u_planet.w > 0.0 ? length(v_pos - u_planet.xyz) - u_planet.w : v_pos.y;\n"
+            + "#ifdef kitFlag\n"
+            // Stone per pillar; worn edges (mask b) lighter, metal and panel floors (mask g) darker.
+            // Stone per pillar; worn edges (mask b) lighter, metal and panel floors (mask g) darker.
+            + "    albedo = stone(v_mask.w) * (1.0 + 0.14 * v_mask.z) * (1.0 - 0.32 * v_mask.y);\n"
+            + "#endif\n"
             + "    float band = noise3(vec3(hg * 0.07, 0.0, 0.0) + v_pos * 0.003);\n"
             + "    float fine = noise3(v_pos * 0.25);\n"
             + "    albedo *= (0.7 + 0.45 * band) * (0.94 + 0.12 * fine) * mix(0.68, 1.0, smoothstep(0.0, 35.0, v_hb));\n"
-            + "    albedo = mix(albedo, MOSS * (0.85 + 0.3 * band), smoothstep(0.7, 0.9, dot(N, up)));\n"
+            + "    float mossy = smoothstep(0.7, 0.9, dot(N, up));\n"
+            + "#ifdef kitFlag\n"
+            // Ledges and lips are a few tenths of a metre: mossed, they break into green dashes at range.
+            + "    mossy *= max(1.0 - smoothstep(80.0, 250.0, dist), v_top);\n"
+            + "#endif\n"
+            + "    albedo = mix(albedo, MOSS * (0.85 + 0.3 * band), mossy);\n"
             + "    glow += ROCK_GLOW * (1.0 - smoothstep(0.0, 7.0, v_hb)) * (0.6 + 0.8 * fine);\n"
             + "#ifdef themeBands\n"
             // Bands every BAND_SPACING m of height on the sides: glowing edge lines with blocky
@@ -301,22 +372,43 @@ public final class WorldShader {
             + "    float side = step(0.5, 1.0 - abs(dot(N, up)));\n"
             + "    vec3 tg = cross(N, up);\n"
             + "    float along = dot(v_pos, tg / max(length(tg), 0.001));\n"
+            + "    float cu = along * 1.6;\n"
+            + "#ifdef kitFlag\n"
+            // Kit pillars: the bands are the collars' band faces (mask r 0.5..1 across the band, bottom
+            // to top), so they land on the collars at any height; runes vary per pillar.
+            + "    float bt = clamp(v_mask.x * 2.0 - 1.0, 0.0, 1.0);\n"
+            + "    float inBand = step(0.25, v_mask.x) * side;\n"
+            + "    float eb = min(bt, 1.0 - bt);\n"
+            + "    float edgeLine = (1.0 - smoothstep(0.05, 0.11, eb)) * inBand;\n"
+            + "    float rune = step(1.0 - RUNES, hash3(vec3(floor(cu), floor(bt * 2.0), v_mask.w * 97.0)))\n"
+            + "        * step(0.18, fract(cu)) * step(fract(cu), 0.82) * step(0.2, eb) * inBand;\n"
+            + "    float farBox = step(0.05, v_mask.x) * (1.0 - step(0.25, v_mask.x));\n"
+            + "#else\n"
             + "    float dB = abs(fract(hg / BAND_SPACING + 0.5) - 0.5) * BAND_SPACING;\n"
             + "    float hw = BAND_WIDTH * 0.5;\n"
             + "    float inBand = (1.0 - smoothstep(hw - 0.04, hw, dB)) * side;\n"
             + "    float edgeLine = smoothstep(hw - 0.14, hw - 0.05, dB) * inBand;\n"
-            + "    float cu = along * 1.6;\n"
             + "    float rune = step(1.0 - RUNES, hash3(vec3(floor(cu), floor((hg + hw) / max(hw * 0.67, 0.01)), 3.0)))\n"
             + "        * step(0.18, fract(cu)) * step(fract(cu), 0.82) * (1.0 - smoothstep(hw - 0.22, hw - 0.14, dB)) * inBand;\n"
+            + "#endif\n"
             + "    float beat = PULSE > 0.0 ? 0.75 + 0.25 * sin(u_time * 6.2831853 / max(PULSE, 0.001) - hg * 0.08) : 1.0;\n"
             + "    albedo *= mix(1.0, BAND_ALBEDO, inBand) * (1.0 - SEAM * edgeLine);\n"
+            + "#ifdef kitFlag\n"
+            + "    float under = v_under;\n"
+            + "#else\n"
             + "    float under = max(BAND_SPACING * (1.0 - fract(hg / BAND_SPACING)) - hw, 0.0);\n"
+            + "#endif\n"
             + "    vec3 sp = v_pos * 0.9;\n"
             + "    sp -= up * dot(sp, up) * 0.96;\n"
             + "    float streak = smoothstep(0.4, 0.7, noise3(sp));\n"
             + "    albedo = mix(albedo, MOSS, PATINA * streak * exp(-under / 6.0) * side * (1.0 - inBand));\n"
             // Far away the thin lines would break into sparkling dots: blend to their average glow.
+            + "#ifdef kitFlag\n"
+            // Far: the band faces' average glow; the far box (no collars, mask r 0.1) its sides' share.
+            + "    glow += BAND_GLOW * beat * (mix(edgeLine + rune, KIT_BAND_AVG * inBand, smoothstep(220.0, 600.0, dist)) + KIT_SIDE_AVG * side * farBox);\n"
+            + "#else\n"
             + "    glow += BAND_GLOW * beat * mix(edgeLine + rune, BAND_AVG * side, smoothstep(220.0, 600.0, dist));\n"
+            + "#endif\n"
             + "#endif\n"
             + "#endif\n"
             // The sun stands still in the world: here it may be low, set (the planet in the way:
@@ -327,6 +419,11 @@ public final class WorldShader {
             + "    float sun = max(dot(N, u_sunDir), 0.0) * lit;\n"
             + "    vec3 ambient = mix(mix(N_AMBIENT_DOWN, AMBIENT_DOWN, dayHere), mix(N_AMBIENT_UP, AMBIENT_UP, dayHere), dot(N, up) * 0.5 + 0.5);\n"
             + "    vec3 sunCol = sunColor(sunUp);\n"
+            + "#ifdef kindToon\n"
+            // Toon: the sun in three flat bands (shade, half, full) and one ambient for every facing.
+            + "    sun = (0.55 * smoothstep(0.0, 0.04, sun) + 0.45 * smoothstep(0.42, 0.46, sun)) * lit;\n"
+            + "    ambient = mix(mix(N_AMBIENT_DOWN, AMBIENT_DOWN, dayHere), mix(N_AMBIENT_UP, AMBIENT_UP, dayHere), 0.6);\n"
+            + "#endif\n"
             + "    vec3 c = albedo * (sunCol * SUN_STRENGTH * sun + ambient) + glow;\n"
             + "#ifdef kindGround\n"
             + "    c = mix(c, CRACK_COLOR, vein * CRACK_GLOW);\n"
@@ -365,6 +462,18 @@ public final class WorldShader {
             + "    c = mix(c, wc, water);\n"
             + "#endif\n"
             + "#else\n"
+            + "#ifdef kindGem\n"
+            // The balloon's gem: the sky mirrored in its facets (more at grazing angles, tinted by the
+            // gem) and a facet that flashes white when it catches the sun.
+            + "    vec3 Rg = reflect(-V, N);\n"
+            + "    float fr = 0.4 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 2.0);\n"
+            // Facets mirroring the open sky above are bright, those mirroring the ground dark: a toon mirror.
+            + "    float skyward = step(0.25, dot(Rg, up));\n"
+            + "    vec3 mirror = palette(Rg, dot(Rg, up), sunUp, dayHere) * albedo * (0.35 + 1.1 * skyward);\n"
+            + "    c = mix(c, mirror * 1.4, fr);\n"
+            + "    c += sunCol * SUN_STRENGTH * step(0.9, dot(N, normalize(V + u_sunDir))) * lit;\n"
+            + "#endif\n"
+            + "#ifndef kindToon\n"   // toon parts stay flat: no rim, no highlight
             // Rim: a cool edge of sky light, and in a backlit theme the sun's colour round the silhouette.
             + "    float edge = pow(1.0 - max(dot(N, V), 0.0), 4.0);\n"
             + "    c += RIM * edge * RIM_AMOUNT + sunCol * edge * RIM_SUN * lit * pow(max(dot(-V, u_sunDir), 0.0), 2.0);\n"
@@ -372,14 +481,19 @@ public final class WorldShader {
             // A sharp sun highlight for metal and glass.
             + "    float spec = pow(max(dot(N, normalize(V + u_sunDir)), 0.0), SPEC_POW) * step(0.0, dot(N, u_sunDir)) * lit;\n"
             + "#ifdef kindRock\n"
+            + "#ifdef kitFlag\n"
+            + "    c += sunCol * SUN_STRENGTH * spec * SPEC_ROCK * (0.4 + 1.6 * v_mask.y);\n"   // the metal shines
+            + "#else\n"
             + "    c += sunCol * SUN_STRENGTH * spec * SPEC_ROCK;\n"
+            + "#endif\n"
             + "#else\n"
             + "    c += sunCol * SUN_STRENGTH * spec * SPEC_PLAIN;\n"
             + "#endif\n"
             + "#endif\n"
             + "#endif\n"
+            + "#endif\n"
             + "#ifdef emissiveColorFlag\n"
-            + "    c += u_emissiveColor.rgb;\n"
+            + "    c += u_emissiveColor.rgb * min(detailMap, 1.0);\n"
             + "#endif\n"
             // Fog by the air between here and the eye: on the globe, thin air from high up leaves
             // the ground below clear while the horizon still fades into the haze.
@@ -398,6 +512,9 @@ public final class WorldShader {
             + "    float alpha = 1.0;\n"
             + "#ifdef blendedFlag\n"
             + "    alpha = u_opacity * base.a;\n"
+            + "#if defined(colorFlag) && defined(kindToon)\n"
+            + "    alpha *= v_tint.a;\n"   // the shield's cells: clearer in the middle, solid at the edge
+            + "#endif\n"
             + "#endif\n"
             + "    gl_FragColor = vec4(grade(c), alpha);\n"
             + "}\n";
@@ -412,12 +529,32 @@ public final class WorldShader {
         return (0.18f + t.runes * 0.64f * Math.max(0f, t.bandWidth - 0.44f)) / t.bandSpacing;
     }
 
-    static final int PLAIN = 0, GROUND = 1, ROCK = 2;
-    private static final String[] DEFINES = {"", "#define kindGround\n", "#define kindRock\n"};
+    static final int PLAIN = 0, GROUND = 1, ROCK = 2, KIT = 3, TOON = 4, GEM = 5, PAINTED = 6;
+    /** The darkest a toon detail map takes its colour to (its lines: a darker shade, not black). */
+    static final float TOON_LINE = 0.42f;
+    private static final String[] DEFINES = {"", "#define kindGround\n", "#define kindRock\n", "#define kindRock\n#define kitFlag\n",
+        "#define kindToon\n#define TOON_LINE " + TOON_LINE + "\n",
+        "#define kindToon\n#define kindGem\n#define TOON_LINE " + TOON_LINE + "\n",
+        "#define kindPainted\n"};
 
+    /** Toon-shaded materials (the balloon, 2026-12-08): its envelope, its copper, its silver decor, the core's shield, and every outline
+     *  shell ("...Line", art/props/build.py); the gem is toon with a mirror and a glint. */
+    static boolean toon(String id) {
+        return id.equals("balloon") || id.startsWith("copper") || id.equals("silver") || id.equals("shield") || id.endsWith("Line");
+    }
+
+    /** By material id; "rock" on a kit mesh (one with the a_mask attribute, KitScenery) is KIT. */
     static int kindOf(Renderable r) {
         String id = r.material == null ? "" : r.material.id;
-        return "ground".equals(id) ? GROUND : "rock".equals(id) ? ROCK : PLAIN;
+        if ("rock".equals(id)) {
+            com.badlogic.gdx.graphics.VertexAttributes va = r.meshPart.mesh.getVertexAttributes();
+            for (int i = 0; i < va.size(); i++) if ("a_mask".equals(va.get(i).alias)) return KIT;
+            return ROCK;
+        }
+        if ("balloonSeed".equals(id)) return GEM;
+        if ("painted".equals(id)) return PAINTED;   // a colour texture (the surfer's skin, SurferView)
+        if (toon(id)) return TOON;
+        return "ground".equals(id) ? GROUND : PLAIN;
     }
 
     /** DefaultShader with this file's GLSL and the per-frame uniforms above. */

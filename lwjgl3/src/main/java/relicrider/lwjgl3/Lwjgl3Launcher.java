@@ -17,11 +17,11 @@ public class Lwjgl3Launcher {
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("Relic Rider (prototype)");
         config.setWindowedMode(1280, 720);
-        config.useVsync(true);
+        config.useVsync(System.getProperty("relicrider.bench") == null);   // the bench times uncapped frames
         config.setForegroundFPS(0);
         config.setSamples(4);
         config.setPauseWhenLostFocus(true);   // alt-tab pauses into the menu (RelicRiderGame.pause)
-        if (System.getProperty("relicrider.shot") != null) config.setInitialVisible(false);
+        if (System.getProperty("relicrider.shot") != null || System.getProperty("relicrider.bench") != null) config.setInitialVisible(false);
         // Raw (unaccelerated) mouse motion while the cursor is grabbed, as the web build requests
         // from the browser. F8 switches to accelerated motion to compare on the HUD readout.
         final long[] handle = new long[1];
