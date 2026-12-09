@@ -288,7 +288,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         fonts = new Fonts();
         // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
         String menuShot = System.getProperty("relicrider.menu", "false");   // -Pmenu=true, or -Pmenu=levels for the campaign page
-        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || menuShot.startsWith("ik") || (shotPath == null && script == null);
+        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (menuShot.startsWith("ik") && !menuShot.startsWith("ikfly"))
+                || (shotPath == null && script == null);
         inGame = !menuOpen;
         if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
         // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
@@ -310,6 +311,14 @@ public final class RelicRiderGame extends ApplicationAdapter {
             String[] a = menuShot.substring(2).split("@");
             if (!a[0].isEmpty()) menu.selected = 1 + Integer.parseInt(a[0]);
             if (a.length > 1) ikShotTime = Float.parseFloat(a[1]);
+            if (a.length > 2) ikOrbit = Float.parseFloat(a[2]);   // ik<n>@<s>@<deg>: the view swung round the rider
+        }
+        if (menuShot.startsWith("ikfly") && surfer != null) {   // -Pmenu=ikfly[@yaw[@rise[@zoom]]]: in flight, the IK test's close view
+            ikFly = true;
+            String[] a = menuShot.split("@");
+            if (a.length > 1) ikFlyYaw = Float.parseFloat(a[1]);
+            if (a.length > 2) ikFlyRise = Float.parseFloat(a[2]);
+            if (a.length > 3) ikFlyDist = Float.parseFloat(a[3]);
         }
         if (menuOpen && menuShot.equals("levels")) {   // the page as a player three levels in sees it
             menu.unlocked = 4;
@@ -642,7 +651,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private final float[] pylonDist = new float[WorldShader.PYLONS];
 
     /** The surfer's baked skin texture (models/surfer_skin.png), or null. */
-    private com.badlogic.gdx.graphics.Texture surferSkin;
+    private com.badlogic.gdx.graphics.Texture surferSkin, hairAtlas;
+    /** Her hair (models/surfer.hair, art/surfer/export_hair.py): the pigtails on chains in the airflow. Null without the file. */
+    private Hair hair;
+    private HairView hairView;
+    private final Vector3 hairGravity = new Vector3(), hairAir = new Vector3();
 
     /** The surfer's file, if there is one: it replaces the code-built rider on the board (not the pursuers: they are hunters). */
     private void loadSurfer() {
@@ -660,12 +673,29 @@ public final class RelicRiderGame extends ApplicationAdapter {
             surferView = new SurferView(surfer, surferSkin);
             surferView.paint(theme.suit, theme.skin);
             hideOldRider(boardInst);
+            loadHair();
         } catch (RuntimeException e) {
             Gdx.app.log("RelicRider", "surfer not loaded, the old rider stays: " + e.getMessage());
             surfer = null;
             surferView = null;
         }
         menu.ikTest = surfer != null;
+    }
+
+    private void loadHair() {
+        com.badlogic.gdx.files.FileHandle f = Gdx.files.internal("models/surfer.hair"), t = Gdx.files.internal("models/surfer_hair.png");
+        if (!f.exists() || !t.exists()) return;
+        try {
+            hair = new Hair(f.readBytes());
+            hairAtlas = new com.badlogic.gdx.graphics.Texture(t, true);
+            hairAtlas.setFilter(com.badlogic.gdx.graphics.Texture.TextureFilter.MipMapLinearLinear,
+                    com.badlogic.gdx.graphics.Texture.TextureFilter.Linear);
+            hairView = new HairView(hair, surfer, hairAtlas);
+        } catch (RuntimeException e) {
+            Gdx.app.log("RelicRider", "hair not loaded: " + e.getMessage());
+            hair = null;
+            hairView = null;
+        }
     }
 
     private static void hideOldRider(ModelInstance inst) {
@@ -683,7 +713,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (ik) {
             int row = menu.clipAt(menu.selected);
             boolean first = ikClip < 0;   // the page just opened: no fade in, the jiggle at rest
-            if (first) { surfer.settle(); ikIdle = 0f; ikPlay = Surfer.STANCE; if (row < 0) row = Surfer.STANCE; }
+            if (first) { surfer.settle(); if (hair != null) hair.reset(surfer); ikIdle = 0f; ikPlay = Surfer.STANCE; if (row < 0) row = Surfer.STANCE; }
             if (row >= 0 && row != ikClip) {
                 ikClip = row;
                 ikStep = 0;
@@ -701,8 +731,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (ikFrom >= 0 && ikFade < IK_FADE) surfer.poseBlend(ikFrom, ikFromTime, ikPlay, tb, ikFade / IK_FADE, ikIdle);
             else surfer.poseClip(ikPlay, tb, ikIdle);
             surfer.jiggle(delta, boardAccel.setZero());
+            if (hair != null) hair.update(surfer, delta, hairGravity.setZero(), boardAccel, hairAir.setZero(), tunables);
         } else {
-            if (ikClip >= 0) { ikClip = -1; surfer.settle(); }
+            if (ikClip >= 0) { ikClip = -1; surfer.settle(); if (hair != null) hair.reset(surfer); }
             if (paused()) return;
             surferTime += delta;
             noseV.set(0, 0, -1).mul(drawRot);
@@ -717,8 +748,16 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (delta > 0f) boardAccel.set(board.vel).sub(lastVel).scl(1f / delta).mul(invRot.set(drawRot).conjugate());
             lastVel.set(board.vel);
             surfer.jiggle(delta, boardAccel);
+            if (hair != null) {
+                // in board space: gravity as it differs from the rest pose's, and the air streaming past (minus the board's velocity)
+                invRot.set(drawRot).conjugate();
+                hairGravity.set(lu).scl(-9.81f).mul(invRot).add(0f, 9.81f, 0f);
+                hairAir.set(board.vel).scl(-1f).mul(invRot);
+                hair.update(surfer, delta, hairGravity, boardAccel, hairAir, tunables);
+            }
         }
         surferView.upload();
+        if (hairView != null) hairView.upload();
     }
 
     /** Cross-fade from what is on screen into clip c, from its start. */
@@ -1052,6 +1091,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
      * of the spawn run), e.g. to fly straight at a turret cluster.
      */
     private void spawnBoard() {
+        spawnBoardAt();
+    }
+
+    private void spawnBoardAt() {
         board.reset(tunables);
         if (spawnAtSunHeight()) return;
         String at = System.getProperty("relicrider.spawnAt");   // capture runs: -PspawnAt=<metres>,<bearing deg>
@@ -1657,6 +1700,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         updateSurfer(delta);
         if (surferView != null) {
             surferView.inst.transform.set(boardInst.transform);
+            if (hairView != null) hairView.inst.transform.set(boardInst.transform);
             if (ikClip >= 0) boardInst.transform.mul(surfer.skin[0]);   // the IK test's flip carries the board (the board bone's move from rest)
         }
         // Shadow on the ground straight below, along local up, facing the board's heading.
@@ -1702,6 +1746,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         }
         if (boardShown) modelBatch.render(boardInst, env);
         if (boardShown && surferView != null) modelBatch.render(surferView.inst, env);
+        if (boardShown && hairView != null) modelBatch.render(hairView.inst, env);
         if (dogfight != null) renderDogfight(delta, alpha);
         if (levelRun != null) renderLevel();
         if (race != null) {
@@ -2808,6 +2853,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (kitScenery != null) kitScenery.dispose();
         if (surferView != null) surferView.dispose();
         if (surferSkin != null) surferSkin.dispose();
+        if (hairView != null) hairView.dispose();
+        if (hairAtlas != null) hairAtlas.dispose();
         for (Model m : ringModels) m.dispose();
         checker.dispose();
         batch.dispose();

@@ -116,5 +116,9 @@
   "camLevelPull": 0.0,
   "fovBase": 70.0,
   "fovSpeedGain": 0.06,
-  "fovMaxExtra": 12.0
+  "fovMaxExtra": 12.0,
+  "hairDrag": 0.0013,
+  "hairFlutter": 0.25,
+  "hairDamping": 6.0,
+  "hairShape": 1.0
 }

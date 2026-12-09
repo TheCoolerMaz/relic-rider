@@ -288,6 +288,9 @@ public final class WorldShader {
             + "    float dist = length(toCam);\n"
             + "    vec3 V = toCam / max(dist, 0.001);\n"
             + "    vec3 N = normalize(v_normal);\n"
+            + "#ifdef kindHair\n"
+            + "    if (!gl_FrontFacing) N = -N;\n"   // cards are drawn from both sides
+            + "#endif\n"
             + "    vec4 base = vec4(1.0);\n"
             + "#ifdef diffuseColorFlag\n"
             + "    base = u_diffuseColor;\n"
@@ -301,6 +304,10 @@ public final class WorldShader {
             // A painted material (the surfer's baked skin): the texture is the colour itself, not a detail map.
             + "#ifdef kindPainted\n"
             + "    albedo *= texel.rgb;\n"
+            // Hair cards (HairView): the strand atlas's alpha cuts them out; no blending, so no sorting and MSAA stays.
+            + "#ifdef kindHair\n"
+            + "    if (texel.a < 0.5) discard;\n"
+            + "#endif\n"
             + "#else\n"
             + "    detailMap = 2.0 * texel.r;\n"
             // Toon (the designer, 2026-12-08): the map's lines are a darker shade of the colour, never black;
@@ -529,13 +536,14 @@ public final class WorldShader {
         return (0.18f + t.runes * 0.64f * Math.max(0f, t.bandWidth - 0.44f)) / t.bandSpacing;
     }
 
-    static final int PLAIN = 0, GROUND = 1, ROCK = 2, KIT = 3, TOON = 4, GEM = 5, PAINTED = 6;
+    static final int PLAIN = 0, GROUND = 1, ROCK = 2, KIT = 3, TOON = 4, GEM = 5, PAINTED = 6, HAIR = 7, TOON_PAINTED = 8;
     /** The darkest a toon detail map takes its colour to (its lines: a darker shade, not black). */
     static final float TOON_LINE = 0.42f;
     private static final String[] DEFINES = {"", "#define kindGround\n", "#define kindRock\n", "#define kindRock\n#define kitFlag\n",
         "#define kindToon\n#define TOON_LINE " + TOON_LINE + "\n",
         "#define kindToon\n#define kindGem\n#define TOON_LINE " + TOON_LINE + "\n",
-        "#define kindPainted\n"};
+        "#define kindPainted\n", "#define kindPainted\n#define kindHair\n",
+        "#define kindToon\n#define kindPainted\n#define TOON_LINE " + TOON_LINE + "\n"};
 
     /** Toon-shaded materials (the balloon, 2026-12-08): its envelope, its copper, its silver decor, the core's shield, and every outline
      *  shell ("...Line", art/props/build.py); the gem is toon with a mirror and a glint. */
@@ -552,7 +560,9 @@ public final class WorldShader {
             return ROCK;
         }
         if ("balloonSeed".equals(id)) return GEM;
-        if ("painted".equals(id)) return PAINTED;   // a colour texture (the surfer's skin, SurferView)
+        if ("painted".equals(id) || id.startsWith("painted_")) return PAINTED;   // a colour texture (the surfer's skin, SurferView)
+        if (id.startsWith("toonPainted_") && !id.endsWith("Line")) return TOON_PAINTED;   // toon bands on a colour texture (no game model uses it now)
+        if ("hair".equals(id)) return HAIR;         // the strand atlas, tinted, cut out by its alpha (HairView)
         if (toon(id)) return TOON;
         return "ground".equals(id) ? GROUND : PLAIN;
     }

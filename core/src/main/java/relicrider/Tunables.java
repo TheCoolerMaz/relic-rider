@@ -193,4 +193,10 @@ public final class Tunables {
     public float fovBase = 70f;
     public float fovSpeedGain = 0.06f;   // extra degrees per m/s (reaches the cap near top speed)
     public float fovMaxExtra = 12f;      // degrees; wider stretches the curved planet at the screen edges
+
+    // Her pigtails (HairChain): hang still, stream back in the airflow at speed (HairTest holds the angles)
+    public float hairDrag = 1.3e-3f;     // airflow pull per (m/s)^2 of airspeed: ~45 deg back at 100 m/s, near flat at 320
+    public float hairFlutter = 0.25f;    // the tips' flutter, a share of the airflow's pull
+    public float hairDamping = 6f;       // 1/s; a jolt dies out in ~1.5 s
+    public float hairShape = 1f;         // how hard each segment is pulled back to its rest shape (x the chain's own)
 }

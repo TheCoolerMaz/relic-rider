@@ -1,6 +1,6 @@
 """Reads the designer's key poses out of a posing file, IK solved, as plain bone transforms.
 
-Usage: blender -b surfer_pose_rig_skin_v4.blend -P read_poses.py -- <poses.json>
+Usage: blender -b surfer_poses.blend -P read_poses.py -- <poses.json>   (or any posing file with the rig)
 For the first marker of each name on key_poses (stance, turn_right, turn_left, up, down, flip_crouch, flip_apex,
 walk_contact) every bone's visual transform (constraints applied) relative to its parent and its rest, as
 location xyz + rotation quaternion wxyz + uniform scale (the designer
@@ -9,7 +9,7 @@ rest; the posing file's arm IK bones are left out).
 """
 import bpy, json, sys
 out = sys.argv[sys.argv.index("--") + 1]
-rig = bpy.data.objects["surfer_rig"]
+rig = next(o for o in bpy.data.objects if o.name == "surfer_rig" and o.library is None)   # the local rig (or the override of the master's)
 sc = bpy.context.scene
 rig.animation_data.action = bpy.data.actions["key_poses"]
 rig["jiggle"] = 0.0

@@ -101,7 +101,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   loads. Built in Blender: `art/surfer/surfer_rigged.blend` (`rig_surfer.py` rig + jiggle, `add_walk.py`,
   `surf_anims.py` board bone, leg IK and the first clips), baked by `export_surfer.py` (rerun it after changing
   a clip). The clips now come from the designer's key poses (2026-12-09): `read_poses.py` reads the markers of
-  `surfer_pose_rig_skin_v4.blend` (IK solved) into `poses.json`, `pose_loops.py -- poses.json` rebuilds the clips
+  `surfer_poses.blend` (IK solved) into `poses.json`, `pose_loops.py -- poses.json` rebuilds the clips
   in `surfer_rigged.blend`: stance and the four leans as 2 s loops in step (a breath; the leans pulse 8% deeper and
   shallower), the flip through flip_crouch and flip_apex; `Surfer.add` takes (lean clip - stance) at the same time.
   The designer shortens fingers by bone scale, so SRF3 carries a uniform scale per bone and frame. `Surfer` (pure, `SurferTest`) blends the clips additively,
@@ -117,6 +117,28 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   it with material id "painted" (`WorldShader.PAINTED`: the texture is the colour, not a detail map), ignoring the
   theme's suit/skin. Weights come from the posing file: `take_skin_from.py <pose file>` into `surfer_rigged.blend`,
   then `export_surfer.py` (which copies the texture). Preserve Volume and Corrective Smooth there are Blender only.
+  The master character file (designer, 2026-12-09): `art/surfer/surfer_master.blend` is the character in T-pose and
+  nothing else: no actions, no markers (`make_master.py` made it from `surfer_pose_rig_skin_v4.blend`, `master_tpose.py`
+  stripped it). Hair, equipment and changes to the body or rig go there first, under one collection `surfer` (character,
+  hair, equipment, jiggle_springs, WGT_surfer). Animation files pull the rig from it: `surfer_poses.blend`
+  (`make_poses_file.py`) links `surfer` as a library override and holds the designer's key poses and actions (copied
+  from v4, which is now history); edit poses there, the character in the master. Her hair: `build_hair.py` builds into
+  the master in place (only its HAIR- objects, the JIG-pigtail bones and their springs; backs the file up to backup/
+  first): hair cards on `hair_cards.png` (`make_hair_cards.py`), bronze relic cuffs on the pigtails' bases, each pigtail
+  on a 4-bone swing chain, collision shapes on the chest and neck bones (not the body: the body as collider is a
+  dependency cycle through the jiggle bones). In the game (2026-12-09): `export_hair.py` (on the master) writes
+  `assets/models/surfer.hair` + `surfer_hair.png`; `Hair` rides the head bone and runs each pigtail as a `HairChain`
+  (pure, `HairTest`): a rope in board space pulled to its rest shape, gravity as it differs from the rest pose's, the
+  board's acceleration, and airflow drag ~ airspeed^2 (`hairDrag`/`hairFlutter`/`hairDamping`/`hairShape`): hangs at
+  30 m/s, ~45 deg back at 100, near flat at 320, a jolt gone in 1.5 s, out of the colliders. `HairView` draws it
+  (material "hair": `WorldShader.HAIR` cuts the cards out by alpha, both sides). Capture: `-Pmenu=ikfly[@yaw[@rise[@zoom]]]`
+  flies with the close view on her. Her mask (2026-12-09, the designer's sketch and ComfyUI concept relic_s1): `build_mask.py` builds it into the
+  master's `equipment` collection in place (only EQUIP-mask objects, backs up first), bone-parented to DEF-head: a bronze
+  shell fitted 9 mm off her face (a height field from ray casts, smoothed), engraved glyph bands, glowing seams, the
+  crystal lens in a broken ring, the three-port disc, bridge and clamps. Blender only so far; not exported to the game.
+- Proto art (2026-12-09, art/proto_1209/README.md): the designer's picked pillar and needle were flown in free flight,
+  then taken out of the game (2026-12-09); `export_game.py` still exports them from `art/showcase.blend`. The shader
+  keeps their materials: "painted_*" (PAINTED) and "toonPainted_*" (`WorldShader.TOON_PAINTED`: toon bands on a colour texture).
 - Sound (2026-12-07): every sound is one synthesised mono stream, `WindSynth` (wind bed, gun, thumps,
   booms, whoosh; pure, measured offline in `WindSynthTest`), played by `WindAudio` (desktop only).
   The wind bed sits at `windDb` -24 (at 0 it was -1 LUFS and clipped, 19 dB over the gun); the
