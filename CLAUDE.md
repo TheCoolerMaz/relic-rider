@@ -99,11 +99,18 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   look's daylight (>= 0.95): Bronze's sun is behind the spawn and sets over levels 2-6.
 - The surfer (2026-12-08): `assets/models/surfer.skin` replaces Meshes' code-built rider (and the ghost's) when it
   loads. Built in Blender: `art/surfer/surfer_rigged.blend` (`rig_surfer.py` rig + jiggle, `add_walk.py`,
-  `surf_anims.py` board bone, leg IK and the clips surf_stance/right/left/up/down/flip), baked by
-  `export_surfer.py` (rerun it after changing a clip). `Surfer` (pure, `SurferTest`) blends the clips additively,
+  `surf_anims.py` board bone, leg IK and the first clips), baked by `export_surfer.py` (rerun it after changing
+  a clip). The clips now come from the designer's key poses (2026-12-09): `read_poses.py` reads the markers of
+  `surfer_pose_rig_skin_v4.blend` (IK solved) into `poses.json`, `pose_loops.py -- poses.json` rebuilds the clips
+  in `surfer_rigged.blend`: stance and the four leans as 2 s loops in step (a breath; the leans pulse 8% deeper and
+  shallower), the flip through flip_crouch and flip_apex; `Surfer.add` takes (lean clip - stance) at the same time.
+  The designer shortens fingers by bone scale, so SRF3 carries a uniform scale per bone and frame. `Surfer` (pure, `SurferTest`) blends the clips additively,
   re-pins the feet with two-bone IK, swings the JIG- bones on springs driven by the board's acceleration and
-  skins on the CPU; `SurferView` draws it in the theme's suit/skin colours. In flight: lean = the old rider's
-  lean / 20, pitch = the nose's climb rate / 40 deg/s. The menu's IK test page plays one clip, framed close;
+  skins on the CPU; `SurferView` draws it in the theme's suit/skin colours. In flight (2026-12-09, the rates
+  showed nothing in a held turn): lean = sin(bank) / sin 45 + 0.7 x A/D, pitch = the nose's climb / 35 deg
+  (`Surfer.flightLean`/`flightPitch`, eased 6/s). The menu's IK test page plays one clip, framed close; its
+  "Fly, close view" row flies (Free flight unless a flight is on) with the camera held on her in the board's
+  frame, arrows turn it, the wheel zooms, Esc returns to the page;
   captures: `-Pmenu=ik<n>[@<s>]` (clip n of `Surfer.CLIPS`, s seconds in; the capture adds ~1 s).
   Her skin (2026-12-08): the high poly's colour baked onto UVs (`bake_skin.py`, then `fill_texture.py` to fill
   the gutters), `assets/models/surfer_skin.png`; the file (SRF2) carries UVs, split at seams, and `SurferView` draws

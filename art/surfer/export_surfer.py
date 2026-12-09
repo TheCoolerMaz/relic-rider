@@ -10,13 +10,13 @@ Two parts: "suit" (all but the head and hands) and "skin"; the game paints both 
 (textures/surfer_skin.png, bake_skin.py, copied to assets/models/) when the file has UVs, else in the theme's
 suit and skin colours. Vertices are split where a UV seam cuts them (same position, normal and weights).
 Little-endian binary:
-  "SRF2"; int nv; float pos[nv*3]; float nrm[nv*3]; short bone[nv*4]; float weight[nv*4]; float uv[nv*2]
+  "SRF3"; int nv; float pos[nv*3]; float nrm[nv*3]; short bone[nv*4]; float weight[nv*4]; float uv[nv*2]
       (uv: OpenGL's, v up from the image's bottom row, as Blender's)
   int nparts; per part: str name; int n; short idx[n]
   int nbones; per bone: str name; int parent; float restModel[16] (column-major); float length, stiffness, damping
       (a bone's tail is at (-length, 0, 0) in its own game-axes frame)
-  int nclips; per clip: str name; int nframes; float fps; byte loop; float [nframes][nbones][7]
-      (local translation xyz, rotation quaternion xyzw, relative to the parent's pose)
+  int nclips; per clip: str name; int nframes; float fps; byte loop; float [nframes][nbones][8]
+      (local translation xyz, rotation quaternion xyzw, uniform scale, relative to the parent's pose; SRF2 had no scale)
   str = int length + UTF-8 bytes
 """
 import os
@@ -146,13 +146,15 @@ for name in CLIPS:
             L = M[n] if p is None else M[p].inverted() @ M[n]
             t = L.translation
             q = L.to_quaternion().normalized()
-            row.append((t.x, t.y, t.z, q.x, q.y, q.z, q.w))
+            sv = L.to_scale()
+            assert max(sv) - min(sv) < 1e-3, f"{name} frame {f}: {n} is scaled unevenly {tuple(sv)}"
+            row.append((t.x, t.y, t.z, q.x, q.y, q.z, q.w, sum(sv) / 3))
         frames.append(row)
     clips.append((name, frames, float(sc.render.fps), act.use_cyclic))
     print(f"[export] {name}: {len(frames)} frame(s)", flush=True)
 
 # ---------------------------------------------------------------- write
-out = bytearray(b"SRF2")
+out = bytearray(b"SRF3")
 
 
 def i32(n):

@@ -48,7 +48,7 @@ public final class Surfer {
         int frames;
         float fps;
         boolean loop;
-        float[] data;   // [frame][bone][tx ty tz qx qy qz qw]
+        float[] data;   // [frame][bone][tx ty tz qx qy qz qw s]: SRF3; older files are widened with s = 1
 
         float duration() { return frames / fps; }
     }
@@ -56,6 +56,8 @@ public final class Surfer {
     // the pose being built
     private final Vector3[] lt;
     private final Quaternion[] lq;
+    /** Each bone's uniform scale (the designer shortens some fingers). */
+    private final float[] ls;
     /** Each bone's posed matrix in board space. */
     public final Matrix4[] model;
     /** model x restInverse: what skinning applies. */
@@ -71,7 +73,7 @@ public final class Surfer {
         ByteBuffer b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         if (b.get() != 'S' || b.get() != 'R' || b.get() != 'F') throw new IllegalArgumentException("not a surfer file");
         byte version = b.get();
-        if (version != '1' && version != '2') throw new IllegalArgumentException("unknown surfer file version " + (char) version);
+        if (version < '1' || version > '3') throw new IllegalArgumentException("unknown surfer file version " + (char) version);
         vertexCount = b.getInt();
         restPos = floats(b, vertexCount * 3);
         restNrm = floats(b, vertexCount * 3);
@@ -109,13 +111,14 @@ public final class Surfer {
             k.frames = b.getInt();
             k.fps = b.getFloat();
             k.loop = b.get() != 0;
-            k.data = floats(b, k.frames * boneCount * 7);
+            k.data = frames(b, k.frames * boneCount, version >= '3');
             clips[c] = k;
         }
         for (int c = 0; c < CLIPS.length; c++)
             if (c >= clips.length || !clips[c].name.equals(CLIPS[c])) throw new IllegalArgumentException("clip " + c + " should be " + CLIPS[c]);
         lt = new Vector3[boneCount];
         lq = new Quaternion[boneCount];
+        ls = new float[boneCount];
         model = new Matrix4[boneCount];
         skin = new Matrix4[boneCount];
         tipPos = new Vector3[boneCount];
@@ -158,7 +161,7 @@ public final class Surfer {
     private final Quaternion q0 = new Quaternion(), q1 = new Quaternion(), dq = new Quaternion(), id = new Quaternion();
 
     /** Bone i of clip c at time s (looping clips wrap, the others hold their last frame). */
-    private void sample(int c, float s, int i, Vector3 outT, Quaternion outQ) {
+    private float sample(int c, float s, int i, Vector3 outT, Quaternion outQ) {
         Clip k = clips[c];
         float f = s * k.fps;
         int n = k.frames;
@@ -175,21 +178,26 @@ public final class Surfer {
             f1 = Math.min(f0 + 1, n - 1);
             a = f - f0;
         }
-        int o0 = (f0 * boneCount + i) * 7, o1 = (f1 * boneCount + i) * 7;
+        int o0 = (f0 * boneCount + i) * STRIDE, o1 = (f1 * boneCount + i) * STRIDE;
         float[] d = k.data;
         outT.set(d[o0], d[o0 + 1], d[o0 + 2]).lerp(t1.set(d[o1], d[o1 + 1], d[o1 + 2]), a);
         outQ.set(d[o0 + 3], d[o0 + 4], d[o0 + 5], d[o0 + 6]).slerp(q1.set(d[o1 + 3], d[o1 + 4], d[o1 + 5], d[o1 + 6]), a);
+        return d[o0 + 7] + (d[o1 + 7] - d[o0 + 7]) * a;
     }
 
-    /** Add clip c (its first frame, as a change from the stance's first frame) at weight w. */
-    private void add(int c, float w, int i) {
+    /**
+     * Add clip c at time s, as a change from the stance at the same time, at weight w. The lean clips loop in step
+     * with the stance (the same length, the same breath), so what's added is the pose and its own motion.
+     */
+    private void add(int c, float s, float w, int i) {
         if (w <= 0f) return;
-        sample(STANCE, 0f, i, t0, q0);
-        sample(c, 0f, i, dt, dq);
+        float s0 = sample(STANCE, s, i, t0, q0);
+        float sc = sample(c, s, i, dt, dq);
         dt.sub(t0);
         dq.mulLeft(q0.conjugate());           // stance^-1 * clip
         lt[i].mulAdd(dt, w);
         lq[i].mul(id.idt().slerp(dq, Math.min(w, 1f))).nor();
+        ls[i] += (sc - s0) * w;
     }
 
     /**
@@ -200,14 +208,34 @@ public final class Surfer {
         lean = MathUtils.clamp(lean, -1f, 1f);
         pitch = MathUtils.clamp(pitch, -1f, 1f);
         for (int i = 0; i < boneCount; i++) {
-            sample(STANCE, s, i, lt[i], lq[i]);
-            add(RIGHT, lean, i);
-            add(LEFT, -lean, i);
-            add(UP, pitch, i);
-            add(DOWN, -pitch, i);
+            ls[i] = sample(STANCE, s, i, lt[i], lq[i]);
+            add(RIGHT, s, lean, i);
+            add(LEFT, s, -lean, i);
+            add(UP, s, pitch, i);
+            add(DOWN, s, -pitch, i);
         }
         idle(s, 1f);
         finish();
+    }
+
+    /** Bank (deg) at which the turn pose is full; A/D's carve alone gives CARVE_LEAN of it. */
+    public static final float FULL_BANK = 45f, CARVE_LEAN = 0.7f;
+    /** The nose's climb (deg above the horizon, + up) at which the up pose is full, a dive the down pose. */
+    public static final float FULL_CLIMB = 35f;
+
+    /**
+     * How far she leans into the turn in flight (designer 2026-12-09: the poses must show while flying, not only
+     * while the roll changes): from the bank, sin(roll) so it is full from FULL_BANK to past 90 and gone flying
+     * inverted, plus A/D's carve. + = right (over the toes). rollDeg + = banked right, tail +1 = D.
+     */
+    public static float flightLean(float rollDeg, float tail) {
+        float bank = MathUtils.sinDeg(rollDeg) / MathUtils.sinDeg(FULL_BANK);
+        return MathUtils.clamp(bank + CARVE_LEAN * tail, -1f, 1f);
+    }
+
+    /** The flight's pitch pose: the nose's climb angle (deg, + up) over FULL_CLIMB, + = up (weight back). */
+    public static float flightPitch(float climbDeg) {
+        return MathUtils.clamp(climbDeg / FULL_CLIMB, -1f, 1f);
     }
 
     /** One clip on its own at time s (the IK test), feet on the deck, idling by the same clock. */
@@ -215,7 +243,7 @@ public final class Surfer {
 
     /** One clip at time s, with the idle layer at idleTime (a looping clip's clock may wrap; the idle's need not). */
     public void poseClip(int c, float s, float idleTime) {
-        for (int i = 0; i < boneCount; i++) sample(c, s, i, lt[i], lq[i]);
+        for (int i = 0; i < boneCount; i++) ls[i] = sample(c, s, i, lt[i], lq[i]);
         idle(idleTime, c == FLIP ? 0.35f : 1f);
         finish();
     }
@@ -231,8 +259,8 @@ public final class Surfer {
         w = MathUtils.clamp(w, 0f, 1f);
         w = w * w * (3f - 2f * w);
         for (int i = 0; i < boneCount; i++) {
-            sample(a, sa, i, lt[i], lq[i]);
-            sample(b, sb, i, bt, bq);
+            float la = sample(a, sa, i, lt[i], lq[i]);
+            ls[i] = la + (sample(b, sb, i, bt, bq) - la) * w;
             lt[i].lerp(bt, w);
             lq[i].slerp(bq, w);
         }
@@ -242,7 +270,7 @@ public final class Surfer {
     }
 
     private void poseOnly(int c, float s) {
-        for (int i = 0; i < boneCount; i++) sample(c, s, i, lt[i], lq[i]);
+        for (int i = 0; i < boneCount; i++) ls[i] = sample(c, s, i, lt[i], lq[i]);
         idleOn = false;
         models();
     }
@@ -308,6 +336,7 @@ public final class Surfer {
     }
 
     private final Matrix4 tm = new Matrix4();
+    private final Vector3 ts = new Vector3();
     private final Quaternion pq = new Quaternion(), iq = new Quaternion();
 
     private void models() {
@@ -320,7 +349,7 @@ public final class Surfer {
                     lq[i].mulLeft(iq).nor();
                 }
             }
-            tm.set(lt[i], lq[i]);
+            tm.set(lt[i], lq[i], ts.set(ls[i], ls[i], ls[i]));
             if (parent[i] < 0) model[i].set(tm);
             else model[i].set(model[parent[i]]).mul(tm);
         }
@@ -458,6 +487,18 @@ public final class Surfer {
             out[o + 4] = qy;
             out[o + 5] = qz;
         }
+    }
+
+    /** Per frame and bone 8 floats (t, q, scale); an SRF1/2 file has 7 and its scale is 1. */
+    static final int STRIDE = 8;
+
+    private static float[] frames(ByteBuffer b, int n, boolean scaled) {
+        float[] d = new float[n * STRIDE];
+        for (int k = 0; k < n; k++) {
+            for (int j = 0; j < 7; j++) d[k * STRIDE + j] = b.getFloat();
+            d[k * STRIDE + 7] = scaled ? b.getFloat() : 1f;
+        }
+        return d;
     }
 
     private static float[] floats(ByteBuffer b, int n) {

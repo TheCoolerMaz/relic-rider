@@ -75,12 +75,15 @@ public class MainMenuTest {
         m.openIkTest(Surfer.CLIPS.length);
         assertTrue(m.ikPage);
         assertEquals(MainMenu.Item.BACK, m.items.get(0));
-        assertEquals("back, the clips, all of them in turn, the 360 view", 1 + Surfer.CLIPS.length + 2, m.items.size);
+        assertEquals("back, the clips, all of them in turn, the 360 view, fly close", 1 + Surfer.CLIPS.length + 3, m.items.size);
         assertEquals(Surfer.STANCE, m.clipAt(m.selected));
         assertEquals(Surfer.FLIP, m.clipAt(1 + Surfer.FLIP));
         assertTrue("the row after the clips plays them all", m.isSequence(m.clipAt(1 + Surfer.CLIPS.length)));
         assertFalse(m.isSequence(Surfer.FLIP));
-        assertEquals(MainMenu.Item.ORBIT, m.items.peek());
+        assertEquals(MainMenu.Item.ORBIT, m.items.get(m.items.size - 2));
+        // designer, 2026-12-09: fly with mouse and keys while the view stays close on her, its angle changeable
+        assertEquals(MainMenu.Item.IK_FLY, m.items.peek());
+        assertTrue("its click grabs the pointer on the web", m.startsFlight(m.items.size - 1));
         assertTrue(MainMenu.isChoice(MainMenu.Item.ORBIT));
         assertEquals("Off", m.valueLabel(MainMenu.Item.ORBIT));
         m.orbit = true;

@@ -160,4 +160,20 @@ public class SurferTest {
         assertTrue("within 40% of the bone (~22 deg): " + peak, peak < 24f);
         assertTrue("settled after 1.5 s: " + last, last < 1f);
     }
+
+    /**
+     * Designer, 2026-12-09: "it doesn't show in the real flight". The lean and pitch came from the roll and climb
+     * rates, so a held bank or climb showed the plain stance. Now they come from the bank and the climb angle.
+     */
+    @Test public void heldBanksAndClimbsHoldTheirPoses() {
+        assertEquals("level, no keys: the stance", 0f, Surfer.flightLean(0f, 0f), 1e-6f);
+        assertEquals("a 30 deg bank right: most of the turn", 0.71f, Surfer.flightLean(30f, 0f), 0.01f);
+        assertEquals("a 45 deg bank: the full turn", 1f, Surfer.flightLean(45f, 0f), 1e-4f);
+        assertEquals("a 60 deg bank left: the full left turn", -1f, Surfer.flightLean(-60f, 0f), 1e-6f);
+        assertEquals("inverted: no lean", 0f, Surfer.flightLean(180f, 0f), 1e-4f);
+        assertEquals("D alone: the carve", Surfer.CARVE_LEAN, Surfer.flightLean(0f, 1f), 1e-6f);
+        assertEquals("A against a right bank cancels", 0f, Surfer.flightLean(29.6f, -1f), 0.01f);
+        assertEquals("a 20 deg climb", 0.57f, Surfer.flightPitch(20f), 0.01f);
+        assertEquals("a steep dive: the full down pose", -1f, Surfer.flightPitch(-49f), 1e-6f);
+    }
 }

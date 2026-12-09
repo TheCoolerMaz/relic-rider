@@ -13,7 +13,7 @@ public final class MainMenu {
      * The main page offers the campaign and one mode, RACE (labelled "Free flight": the gates at the
      * player's own pace). The other modes stay in GameMode for tunables.json, captures and the levels.
      */
-    public enum Item { RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL, CLIP, ORBIT }
+    public enum Item { RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL, CLIP, ORBIT, IK_FLY }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -190,6 +190,9 @@ public final class MainMenu {
         items.add(Item.ORBIT);
         levelOf.add(-1);
         clipOf.add(-1);
+        items.add(Item.IK_FLY);   // fly with the view close on her (designer, 2026-12-09)
+        levelOf.add(-1);
+        clipOf.add(-1);
         sequenceClip = clips;
         selected = 1;
     }
@@ -291,7 +294,7 @@ public final class MainMenu {
     public boolean startsFlight(int i) {
         if (i < 0 || i >= items.size) return false;
         Item item = items.get(i);
-        return item == Item.RESUME || item == Item.RACE || item == Item.LEVEL && isUnlocked(levelAt(i));
+        return item == Item.RESUME || item == Item.RACE || item == Item.IK_FLY || item == Item.LEVEL && isUnlocked(levelAt(i));
     }
 
     public int itemAt(float x, float y) {

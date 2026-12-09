@@ -113,7 +113,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private Surfer surfer;
     private SurferView surferView;
     /** Clock of the surfer's clips; the pitch it leans into (-1..1, + nose up); the nose's last elevation. */
-    private float surferTime, riderPitch, lastElev = Float.NaN;
+    private float surferTime, riderPitch, surferLean;
     /**
      * The IK test: the row playing (a clip, or Surfer.CLIPS.length for all of them in turn), the clip on screen
      * and its clock, the clip it fades from (-1: none) and where that one stopped, the fade's clock, the idle
@@ -121,6 +121,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
      */
     private int ikClip = -1, ikPlay = Surfer.STANCE, ikFrom = -1, ikStep;
     private float ikTime, ikShotTime, ikFromTime, ikFade, ikIdle, ikOrbit;
+    /**
+     * The IK test's close view in flight (designer, 2026-12-09: fly with mouse and keys, change the angle): the
+     * camera held on the rider in the board's frame, turned round her by the arrow keys (yaw, rise in degrees),
+     * the wheel scaling its distance. Esc goes back to the IK test page.
+     */
+    private boolean ikFly;
+    private float ikFlyYaw, ikFlyRise = 12f, ikFlyDist = 1f;
     /** Cross-fade between clips (s); a flip on its own row waits this long in the stance before it goes again. */
     private static final float IK_FADE = 0.35f, IK_FLIP_GAP = 0.6f;
     /** The run through all clips: clip, seconds held (the flip: its length). */
@@ -335,12 +342,14 @@ public final class RelicRiderGame extends ApplicationAdapter {
             }
             @Override public boolean keyDown(int key) {
                 if (menuOpen) return menuKey(key);
+                if (key == Input.Keys.ESCAPE && ikFly) { endIkFly(); return true; }
                 if (key == Input.Keys.ESCAPE) openMenu();
                 if ((key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) && levelRun != null && levelRun.complete) nextLevel();
                 return true;
             }
             @Override public boolean scrolled(float amountX, float amountY) {
                 if (menuOpen || amountY == 0f) return true;
+                if (ikFly) { ikFlyDist = MathUtils.clamp(ikFlyDist * (1f + 0.12f * amountY), 0.4f, 4f); return true; }
                 chase.zoom = ChaseCamera.zoomed(chase.zoom, amountY);   // wheel toward you: further out
                 if (prefs != null) { prefs.putFloat("viewDistance", chase.zoom); zoomUnsaved = ZOOM_SAVE; }
                 return true;
@@ -699,11 +708,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
             noseV.set(0, 0, -1).mul(drawRot);
             float up = MathUtils.clamp(noseV.dot(lu), -1f, 1f);
             float elev = MathUtils.atan2(up, (float) Math.sqrt(1f - up * up)) * MathUtils.radDeg;
-            float rate = Float.isNaN(lastElev) || delta <= 0f ? 0f : (elev - lastElev) / delta;
-            lastElev = elev;
-            float target = MathUtils.clamp(rate / 40f, -1f, 1f);
-            riderPitch += (target - riderPitch) * (1f - (float) Math.exp(-6f * delta));
-            surfer.poseFlight(surferTime, riderLean / 20f, riderPitch);
+            // held banks and climbs hold their poses (Surfer.flightLean / flightPitch), eased in over ~0.17 s
+            float ease = 1f - (float) Math.exp(-6f * delta);
+            surferLean += (Surfer.flightLean(board.rollDeg, input.tail) - surferLean) * ease;
+            riderPitch += (Surfer.flightPitch(elev) - riderPitch) * ease;
+            surfer.poseFlight(surferTime, surferLean, riderPitch);
             // the board's acceleration, in its own frame
             if (delta > 0f) boardAccel.set(board.vel).sub(lastVel).scl(1f / delta).mul(invRot.set(drawRot).conjugate());
             lastVel.set(board.vel);
@@ -723,6 +732,42 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** A clip's own time at t on the IK test's clock: the flip holds its landing (the stance) after its end. */
     private float ikClipTime(int c, float t) { return c == Surfer.FLIP ? Math.min(t, surfer.duration(c)) : t; }
+
+    /** Fly (Free flight unless a flight is already on) with the IK test's close view. */
+    private void startIkFly() {
+        if (!inGame) startMode(MainMenu.modeOf(MainMenu.Item.RACE));
+        ikFly = true;
+        closeMenu();
+        flash("Close view: arrows turn it, wheel zooms, Esc back to the IK test");
+    }
+
+    /** Back from the close view to the IK test page (the flight paused behind it), its row selected. */
+    private void endIkFly() {
+        ikFly = false;
+        chase.snap();
+        openMenu();
+        menu.openIkTest(Surfer.CLIPS.length);
+        menu.selected = menu.items.indexOf(MainMenu.Item.IK_FLY, true);
+    }
+
+    /**
+     * The close view in flight: from the side she faces and a little ahead (the IK test's angle) turned by
+     * ikFlyYaw about the deck's normal and raised by ikFlyRise, in the board's frame, so she stays put in
+     * the middle of the screen while the world turns round her.
+     */
+    private void frameIkFly() {
+        Matrix4 bt = boardInst.transform;
+        float yaw = MathUtils.atan2(-2.0f, 3.4f) * MathUtils.radDeg + ikFlyYaw, r = 4.0f * ikFlyDist;
+        float cr = MathUtils.cosDeg(ikFlyRise);
+        Vector3 at = new Vector3(0f, 0.75f, -0.2f);
+        Vector3 eye = new Vector3(cr * MathUtils.cosDeg(yaw), MathUtils.sinDeg(ikFlyRise), cr * MathUtils.sinDeg(yaw)).scl(r).add(at).mul(bt);
+        at.mul(bt);
+        Vector3 boardUp = new Vector3(0f, 1f, 0f).mul(invRot.set(drawRot)).nor();   // model-space +Y, the deck's normal
+        chase.cam.position.set(eye);
+        chase.cam.direction.set(at).sub(eye).nor();
+        chase.cam.up.set(boardUp).mulAdd(chase.cam.direction, -boardUp.dot(chase.cam.direction)).nor();
+        chase.cam.update();
+    }
 
     /**
      * The IK test's view: close on the rider from the side she faces and a little ahead, the board level in
@@ -1185,6 +1230,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (menu.isUnlocked(i)) startLevel(i);   // a locked row says what opens it
         }
         else if (item == MainMenu.Item.ORBIT) menu.orbit = !menu.orbit;
+        else if (item == MainMenu.Item.IK_FLY) startIkFly();
         else if (MainMenu.isChoice(item)) setLook(1);
         else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
     }
@@ -1260,6 +1306,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** Fly a mode from its start (picking the mode already flown restarts it). */
     private void startMode(GameMode m) {
+        ikFly = false;
         mode = m;
         level = null;
         showLook(chosenLook);
@@ -1270,6 +1317,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** Fly level i of the campaign (index into Level.ALL) from its start. */
     private void startLevel(int i) {
+        ikFly = false;
         level = Level.ALL[i];
         mode = level.mode();
         showLook(level.look);
@@ -1596,6 +1644,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (menuOpen && menu.ikPage) {
             if (menu.orbit) ikOrbit = (ikOrbit + 30f * delta) % 360f;
             frameIkTest();
+        } else if (ikFly && !menuOpen) {
+            float turn = 90f * delta, rise = 60f * delta;
+            if (Gdx.input.isKeyPressed(Input.Keys.LEFT)) ikFlyYaw -= turn;
+            if (Gdx.input.isKeyPressed(Input.Keys.RIGHT)) ikFlyYaw += turn;
+            if (Gdx.input.isKeyPressed(Input.Keys.UP)) ikFlyRise = Math.min(80f, ikFlyRise + rise);
+            if (Gdx.input.isKeyPressed(Input.Keys.DOWN)) ikFlyRise = Math.max(-40f, ikFlyRise - rise);
+            frameIkFly();
         }
         boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
         if (!paused()) animateRider(delta, boardShown);
@@ -2670,6 +2725,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label
                     : ci >= 0 ? (menu.isSequence(ci) ? "All, with transitions" : Surfer.LABELS[ci])
                     : item == MainMenu.Item.ORBIT ? "360 view"
+                    : item == MainMenu.Item.IK_FLY ? "Fly, close view"
                     : item == MainMenu.Item.IK_TEST ? "IK test" : item == MainMenu.Item.RESUME ? "Resume"
                     : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
                     : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity"
