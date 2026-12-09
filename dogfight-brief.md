@@ -540,3 +540,40 @@ Measured (`PursuerTest`, before -> after):
 Not checked: a fight played by hand (whether the ram reads as it comes in, and whether 0.9 s is a
 fair dodge window).
 
+### Rams on a slow player who aims (2026-12-09)
+
+Designer: "even going 100 m/s the pursuers fail to ram."
+
+Found: the scripted players above fly hands-off. A player in the real flight model at 100 m/s
+keeping their nose on the pursuer (lining up a shot) was rammed 1 of 12 (with a twitchy mouse, 1 of
+12, missing by 13-36 m). In the last 0.3 s the aim turns them 30-40 deg/s after the hunter's own
+final corrections; read 0.35 s late it saw ~5 deg/s and passed 5-9 m off, through its drawn halo,
+which the ram test (a 4 m capsule) didn't include. At a 0.1 s read: 10 of 12; at 0: 12 of 12.
+
+Changed:
+- **A committed ram reads the player `pursuerRamReaction` 0.1 s late** (`Dogfight.updatePursuers`;
+  new tunable). Its guns and everything else still read `pursuerReaction` 0.35 s.
+- **The ram test is the drawn hunter** (`Dogfight.rams`/`hunterDist`): the diamond hull exactly
+  (5 m half-wide, 3 m half-tall, nose 9 m ahead, tail 5 m behind), the 6.5 m halo and the eye, with
+  sizes shared with `Meshes.hunter` (`Pursuer.HULL_*`, `HALO_*`, `EYE*`). The capsule was 1 m short
+  of the hull's sides, left out the halo, and counted a board 4.5 m over its back.
+
+Measured (`PursuerTest`, before -> after):
+
+| Scripted player | Before | After |
+|---|---|---|
+| 100 m/s, flight model, nose kept on it (globe, any bearing) | 1 of 12 | 12 of 12 |
+| the same, aim lagging 0.2 s (a human's) | - | 12 of 12 |
+| 100 m/s, random mouse jinks | 1 of 12 | 0-1 of 12 (jinking dodges) |
+| 60 m/s, hands off; on the globe | 12 of 12; 4 of 4 | 12 of 12; 4 of 4 |
+| charging it | 19 of 20 | 20 of 20 |
+| cruise, it within 30 deg ahead, 60 m above/below | 14 of 14 | 12 of 14 |
+| head-on 183 m/s: 45 deg/s break from 700 / 400 m; 86 deg/s | 5 / 0; 0 | 5 / 0; 0 |
+
+The two cruise misses come from 60 m below 20 deg off: its roll-then-pull steering is still
+swinging ~6 m of sideways error out in the last 0.6 s (it rolls ~220 deg) and the board skims
+~0.4 m over its back; the capsule counted them. A stronger path gain (1.5-3) traded these for
+misses elsewhere (aimers 8-11 of 12, charges 13-15 of 20).
+
+Not checked: played by hand.
+

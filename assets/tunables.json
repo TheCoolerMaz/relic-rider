@@ -59,6 +59,7 @@
   "pursuerMaxTurn": 60.0,
   "pursuerRollRate": 300.0,
   "pursuerReaction": 0.35,
+  "pursuerRamReaction": 0.1,
   "pursuerSight": 1500.0,
   "pursuerCone": 120.0,
   "pursuerGunRate": 8.0,

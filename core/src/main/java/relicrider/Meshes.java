@@ -105,16 +105,19 @@ final class Meshes {
     /**
      * A pursuer (levels-brief.md): no surfer, a geometric hunter. A faceted diamond (nose at -Z,
      * Pursuer.NOSE ahead of its centre, 15 m long, 10 wide, 6 tall: three times the 2.5x board it
-     * replaced) in `body`, with a halo ring round its waist and an eye on the nose in `glow`.
+     * replaced) in `body`, with a halo ring round its waist and an eye on the nose in `glow`; sizes
+     * from Pursuer's HULL_/HALO_/EYE constants, which the ram test (Dogfight.rams) reads too.
      * Part 0 is the body, part 1 the glow.
      */
     static Model hunter(ModelBuilder mb, long attrs, Material body, Material glow) {
         mb.begin();
         MeshPartBuilder b = mb.part("hull", GL20.GL_TRIANGLES, attrs, body);
-        diamond(b, new Vector3(0, 0, -1f), Pursuer.NOSE - 1f, 6f, 5f, 3f);
+        diamond(b, new Vector3(0, 0, -Pursuer.HULL_AHEAD), Pursuer.NOSE - Pursuer.HULL_AHEAD, Pursuer.TAIL + Pursuer.HULL_AHEAD,
+                Pursuer.HULL_W, Pursuer.HULL_H);
         MeshPartBuilder g = mb.part("glow", GL20.GL_TRIANGLES, attrs, glow);
-        torus(g, 6.5f, 0.55f, 8, 4);
-        diamond(g, new Vector3(0, 0.6f, -6.6f), 1.6f, 1.6f, 1.6f, 1.6f);
+        torus(g, Pursuer.HALO_R, Pursuer.HALO_TUBE, 8, 4);
+        float e = Pursuer.EYE;
+        diamond(g, new Vector3(0, Pursuer.EYE_UP, -Pursuer.EYE_AHEAD), e, e, e, e);
         return mb.end();
     }
 

@@ -547,15 +547,77 @@ public class PursuerTest {
 
     /**
      * A player at cruise flying on with it ahead (within 30 deg of the nose, 60 m above or below)
-     * is rammed head-on, ~2.5-3 s in. Before: 0 of 14. Further round it can't meet a player 45 m/s
-     * faster than it, and its guns fight that.
+     * is rammed head-on, ~2.5-3 s in. Before: 0 of 14. The two it misses come from 60 m below 20
+     * deg off and skim ~0.4 m over its back (its roll-then-pull steering still swinging ~6 m of
+     * sideways error out in the last 0.6 s); the 4 m capsule the ram test was before counted them.
+     * Further round it can't meet a player 45 m/s faster than it, and its guns fight that.
      */
     @Test public void aPlayerFlyingOnTowardItIsRammed() {
         int hit = 0;
         for (float brg = -30f; brg <= 30f; brg += 10f)
             for (float dy : new float[]{-60f, 60f}) if (ramTime(LIVE_CRUISE, brg, 1500f, dy, 0f, 0f, 20f) >= 0) hit++;
         System.out.printf("cruise, it within 30 deg of the nose: %d of 14 rammed%n", hit);
-        assertEquals(14, hit);
+        assertTrue("rammed " + hit + " of 14", hit >= 12);
+    }
+
+    /**
+     * Designer 2026-12-08: "even going 100 m/s the pursuers fail to ram". The player in the game's
+     * own flight model, on the globe, held near `hold` m/s on the throttle and keeping their nose on
+     * the pursuer as it was `lagSteps` steps ago (how a player lines up a shot), it starting 1.5 km
+     * off at `bearingDeg`, 40 m above, nose on them. True if it rams them on that first pass.
+     */
+    boolean aimingPlayerRammed(float hold, float bearingDeg, int lagSteps) {
+        setUp();
+        onTheGlobe();
+        arena();
+        Vector3 start = world.planet.pointAbove(new Vector3(0, 1, 0), 400f, new Vector3());
+        board(start, new Vector3(0, 0, -1), hold);
+        Vector3 at = new Vector3(MathUtils.sinDeg(bearingDeg) * 1500f, start.y + 40f, start.z - MathUtils.cosDeg(bearingDeg) * 1500f);
+        Dogfight.Target g = pursuerAt(at, new Vector3(b.pos).sub(at).nor(), 275f);
+        BoardInput in = new BoardInput();
+        Vector3[] seen = new Vector3[lagSteps + 1];
+        for (int i = 0; i < seen.length; i++) seen[i] = new Vector3(g.pos);
+        Vector3 d = new Vector3();
+        float closest = Float.MAX_VALUE;
+        for (int step = 0; step < 20 * 60; step++) {
+            seen[step % seen.length].set(g.pos);   // the oldest slot is next: lagSteps old
+            d.set(seen[(step + 1) % seen.length]).sub(b.pos).nor();
+            float dx = d.dot(b.right), dy = d.dot(b.up), dz = d.dot(b.fwd);
+            float off = (float) Math.atan2(Math.sqrt(dx * dx + dy * dy), dz);
+            float roll = (float) Math.atan2(dx, dy) * MathUtils.clamp(off / (5f * MathUtils.degRad), 0f, 1f);
+            in.clear();
+            in.thrust = b.speed < hold;
+            in.mouseDx = MathUtils.clamp(3f * roll * MathUtils.radDeg * DT / t.mouseRollSens, -6f, 6f);
+            in.mouseDy = MathUtils.clamp(3f * (float) Math.atan2(dy, dz) * MathUtils.radDeg * DT / t.mousePitchSens, -6f, 6f);
+            b.step(in, t, DT);
+            assertFalse("the aiming player crashed", b.crashed);
+            df.step(b, false, t, DT);
+            df.clearEvents();
+            if (df.dead) return true;
+            if (!g.alive) return false;
+            df.hp = t.playerHp;
+            float r = g.pos.dst(b.pos);
+            closest = Math.min(closest, r);
+            if (closest < 100f && r > 400f) return false;   // the pass is over
+        }
+        return false;
+    }
+
+    /**
+     * A 100 m/s player keeping their nose on it is rammed: it commits to the ram and then reads
+     * them pursuerRamReaction (0.1 s) late. At pursuerReaction (0.35 s) it missed them 11 of 12 by
+     * 5-9 m: in the last 0.3 s the player's aim turns them 30-40 deg/s, which it saw as ~5.
+     * Lined up with a human's 0.2 s lag the aim still loses it only a pass or two.
+     */
+    @Test public void aSlowPlayerAimingAtItIsRammed() {
+        int instant = 0, lagged = 0;
+        for (float brg = 0f; brg < 360f; brg += 30f) {
+            if (aimingPlayerRammed(100f, brg, 0)) instant++;
+            if (aimingPlayerRammed(100f, brg, 12)) lagged++;
+        }
+        System.out.printf("100 m/s player aiming at it, rammed of 12: aim instant %d, aim 0.2 s late %d%n", instant, lagged);
+        assertEquals(12, instant);
+        assertTrue("aim 0.2 s late: " + lagged, lagged >= 10);
     }
 
     /**
@@ -587,8 +649,8 @@ public class PursuerTest {
     }
 
     /**
-     * What beats a ram: a late break, or a turn harder than its own. It reads the player 0.35 s
-     * late and turns at 60 deg/s. Head-on at 183 m/s (closing ~460 m/s), a 45 deg/s break from
+     * What beats a ram: a late break, or a turn harder than its own. Committed, it reads the
+     * player 0.1 s late (pursuerRamReaction) and turns at 60 deg/s. Head-on at 183 m/s (closing ~460 m/s), a 45 deg/s break from
      * 700 m is followed round; from 400 m (~0.9 s out) it slips the pass. An 86 deg/s break (out-
      * turning it) is never rammed, however early.
      */
@@ -611,7 +673,7 @@ public class PursuerTest {
 
     /**
      * A pursuer that flies into the player kills them, and goes down itself. Head-on at cruise the
-     * two close at ~595 m/s, 10 m a step, as wide as the contact (hunter 4 m round + board 1 m), so
+     * two close at ~595 m/s, 10 m a step, wider than the contact (the drawn hunter + board 1 m), so
      * the check is swept: here they start 8 m apart and are past each other after one step.
      */
     @Test public void aPursuerFlyingIntoThePlayerKillsThem() {
@@ -627,29 +689,45 @@ public class PursuerTest {
         assertEquals("not a kill", 0, df.pursuerKills);
     }
 
-    /** The same pass 8 m to the side misses (the drawn hunter is 5 m half-wide at its waist). */
+    /** The same pass 9 m to the side misses (the drawn halo reaches 7.05 m from its axis, the board 1 m). */
     @Test public void aCloseMissIsNotARam() {
         arena();
         board(new Vector3(0, 300, 0), new Vector3(0, 0, -1), LIVE_CRUISE);
-        Dogfight.Target g = pursuerAt(new Vector3(8, 300, -8), new Vector3(0, 0, 1), 275f);
+        Dogfight.Target g = pursuerAt(new Vector3(9, 300, -8), new Vector3(0, 0, 1), 275f);
         step(false);
         step(false);
         assertFalse(df.dead);
         assertTrue(g.alive);
     }
 
-    /** The capsule reaches the drawn nose and tail tips (9 m ahead, 5 m behind its centre) and no further. */
+    /**
+     * The ram test is the drawn hunter (Meshes.hunter): the hull's nose 9 m ahead and tail 5 m
+     * behind, 5 m half-wide and 3 m half-tall at its waist, the 6.5 m halo, and no further (the
+     * board 1 m round). The 4 m capsule before it missed a board grazing the hull's side or
+     * through the halo, and hit one 4.5 m over its back.
+     */
     @Test public void ramReachesTheDrawnBody() {
-        Vector3 c = new Vector3(), fwd = new Vector3(0, 0, -1);
-        Vector3 nose = new Vector3(0, 0, -Pursuer.NOSE - Dogfight.RAM_BOARD + 0.05f), past = new Vector3(0, 0, -Pursuer.NOSE - Dogfight.RAM_BOARD - 0.2f);
-        assertTrue("nose", Dogfight.rams(nose, nose, c, c, fwd));
-        assertFalse("past the nose", Dogfight.rams(past, past, c, c, fwd));
-        assertTrue("tail", Dogfight.rams(new Vector3(0, 0, 5.5f), new Vector3(0, 0, 5.5f), c, c, fwd));
-        assertFalse("beside, 6 m", Dogfight.rams(new Vector3(6, 0, 0), new Vector3(6, 0, 0), c, c, fwd));
+        Vector3 c = new Vector3(), fwd = new Vector3(0, 0, -1), up = new Vector3(0, 1, 0);
+        float R = Dogfight.RAM_BOARD;
+        Vector3 nose = new Vector3(0, 0, -Pursuer.NOSE - R + 0.05f), past = new Vector3(0, 0, -Pursuer.NOSE - R - 0.2f);
+        assertTrue("nose", Dogfight.rams(nose, nose, c, c, fwd, up));
+        assertFalse("past the nose", Dogfight.rams(past, past, c, c, fwd, up));
+        assertTrue("tail", Dogfight.rams(new Vector3(0, 0, 5.5f), new Vector3(0, 0, 5.5f), c, c, fwd, up));
+        assertFalse("past the tail", Dogfight.rams(new Vector3(0, 0, 6.2f), new Vector3(0, 0, 6.2f), c, c, fwd, up));
+        Vector3 side = new Vector3(Pursuer.HULL_W + R - 0.05f, 0, -Pursuer.HULL_AHEAD);
+        assertTrue("grazing the hull's side", Dogfight.rams(side, side, c, c, fwd, up));
+        Vector3 halo = new Vector3(0, Pursuer.HALO_R + Pursuer.HALO_TUBE + R - 0.05f, 0);
+        assertTrue("through the halo", Dogfight.rams(halo, halo, c, c, fwd, up));
+        Vector3 over = new Vector3(0, Pursuer.HULL_H + R + 0.5f, -Pursuer.HULL_AHEAD);
+        assertFalse("over its back, inside the halo", Dogfight.rams(over, over, c, c, fwd, up));
+        Vector3 beside = new Vector3(Pursuer.HALO_R + Pursuer.HALO_TUBE + R + 0.2f, 0, 0);
+        assertFalse("beside, past the halo", Dogfight.rams(beside, beside, c, c, fwd, up));
         // Swept: both move 10 m along x in the same step, side by side 3 m apart: no closing, a hit.
-        assertTrue("flying alongside, overlapping", Dogfight.rams(new Vector3(0, 3, 0), new Vector3(10, 3, 0), c, new Vector3(10, 0, 0), fwd));
-        // Crossing: the board sweeps through the hunter's path within one step.
-        assertTrue("crossing", Dogfight.rams(new Vector3(-6, 0, 0), new Vector3(6, 0, 0), c, c, fwd));
+        assertTrue("flying alongside, overlapping", Dogfight.rams(new Vector3(0, 2, 0), new Vector3(10, 2, 0), c, new Vector3(10, 0, 0), fwd, up));
+        // Crossing: the board sweeps through the hunter within one step, from outside the halo to outside it.
+        assertTrue("crossing", Dogfight.rams(new Vector3(-9, 0, 2), new Vector3(9, 0, 2), c, c, fwd, up));
+        // Head-on at 600 m/s closing: 10 m a step, from ahead of the nose to behind the tail.
+        assertTrue("head-on in one step", Dogfight.rams(new Vector3(0, 1, -12), new Vector3(0, 1, 8), c, c, fwd, up));
     }
 
     // ---- Avoid -----------------------------------------------------------------------------------

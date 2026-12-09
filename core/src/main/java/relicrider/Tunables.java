@@ -95,6 +95,7 @@ public final class Tunables {
     public float pursuerMaxTurn = 60f;   // deg/s its pilot holds the path's turn under (player sustains 86 at 183 m/s)
     public float pursuerRollRate = 300f; // deg/s its pilot rolls at, at most
     public float pursuerReaction = 0.35f;// s; it reads the player's position and velocity this late
+    public float pursuerRamReaction = 0.1f; // s; the same once it has committed to a ram (Pursuer.ram), so it follows a player's last-second aim
     public float pursuerSight = 1500f;   // m
     public float pursuerCone = 120f;     // deg, full width of its view while unaware (all round once aware)
     public float pursuerGunRate = 8f;    // rounds/s; same heat rules as the player's gun

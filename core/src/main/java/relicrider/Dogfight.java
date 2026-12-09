@@ -594,6 +594,7 @@ public final class Dogfight {
     // ---- Pursuers ------------------------------------------------------------------------------
 
     private final Vector3 seenPos = new Vector3(), seenVel = new Vector3(), seenTurn = new Vector3(),
+            ramPos = new Vector3(), ramVel = new Vector3(), ramTurn = new Vector3(),
             before = new Vector3(), ramFrom = new Vector3();
 
     /** Steps over which the pursuers read the player's turn (0.2 s at 60 Hz): long enough to steady it. */
@@ -634,6 +635,7 @@ public final class Dogfight {
 
     private void updatePursuers(FlightModel board, Tunables t, float dt) {
         percept(t.pursuerReaction, seenPos, seenVel, seenTurn);
+        percept(t.pursuerRamReaction, ramPos, ramVel, ramTurn);
         // Where the board swept from this step; a jump of over 50 m is a teleport (a respawn or a
         // test placing it), not flight, and sweeps nothing.
         ramFrom.set(boardPrev.dst2(board.pos) > 50f * 50f ? board.pos : boardPrev);
@@ -642,7 +644,11 @@ public final class Dogfight {
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
             boolean wasAware = p.aware;
-            boolean wantFire = p.think(seenPos, seenVel, seenTurn, this, world, t, dt) && !dead && !ceaseFire;
+            // Committed to a ram (last step), it reads the player pursuerRamReaction late, not
+            // pursuerReaction: at 0.35 s a player merely keeping their nose on it turned 30-40 deg/s
+            // in the last 0.3 s, unseen, and it passed 5-9 m off (1 ram in 12 at 100 m/s).
+            boolean wantFire = (p.ramming ? p.think(ramPos, ramVel, ramTurn, this, world, t, dt)
+                    : p.think(seenPos, seenVel, seenTurn, this, world, t, dt)) && !dead && !ceaseFire;
             before.set(p.body.pos);
             p.fly(t, dt);
             g.pos.set(p.body.pos);
@@ -653,7 +659,7 @@ public final class Dogfight {
                 event(EV_DOWN, g.pos, g.up);
                 continue;
             }
-            if (!dead && rams(ramFrom, board.pos, before, p.body.pos, p.body.fwd)) {   // flew into the player: both go down
+            if (!dead && rams(ramFrom, board.pos, before, p.body.pos, p.body.fwd, p.body.up)) {   // flew into the player: both go down
                 g.alive = false;
                 pursuerCrashes++;
                 event(EV_DOWN, g.pos, g.up);
@@ -671,46 +677,79 @@ public final class Dogfight {
     }
 
     /**
-     * The player's board touches a pursuer: its drawn hunter (Meshes.hunter, nose NOSE ahead of its
-     * centre, tail 5 m behind) as a capsule BODY round, the board and rider RAM_BOARD round. Swept
-     * over the step in the pursuer's frame (closing head-on at ~600 m/s is 10 m a step, as wide as
-     * the contact), with the pursuer's axis as it is at the end of the step.
+     * The player's board touches a pursuer: its drawn hunter exactly (Meshes.hunter: the diamond
+     * hull, the halo ring round its waist, the eye on its nose; sizes in Pursuer), the board and
+     * rider a ball RAM_BOARD round. Swept over the step in the pursuer's frame (closing head-on at
+     * ~600 m/s is 10 m a step) in samples RAM_SAMPLE apart, with its axes as they are at the end of
+     * the step. Was a 4 m capsule: 1 m short of the hull's sides and without the 6.5 m halo, so a
+     * board through the halo or grazing the hull flew on.
      */
-    static boolean rams(Vector3 board0, Vector3 board1, Vector3 hunter0, Vector3 hunter1, Vector3 fwd) {
-        float r = Pursuer.BODY + RAM_BOARD;
-        return segmentDist2(
-                board0.x - hunter0.x, board0.y - hunter0.y, board0.z - hunter0.z,
-                board1.x - hunter1.x, board1.y - hunter1.y, board1.z - hunter1.z,
-                fwd.x * RAM_FRONT, fwd.y * RAM_FRONT, fwd.z * RAM_FRONT,
-                -fwd.x * RAM_BACK, -fwd.y * RAM_BACK, -fwd.z * RAM_BACK) <= r * r;
+    static boolean rams(Vector3 board0, Vector3 board1, Vector3 hunter0, Vector3 hunter1, Vector3 fwd, Vector3 up) {
+        float r0x = board0.x - hunter0.x, r0y = board0.y - hunter0.y, r0z = board0.z - hunter0.z;
+        float dx = board1.x - hunter1.x - r0x, dy = board1.y - hunter1.y - r0y, dz = board1.z - hunter1.z - r0z;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        int n = Math.max(1, MathUtils.ceil(len / RAM_SAMPLE));
+        for (int i = 0; i <= n; i++) {
+            float s = (float) i / n, x = r0x + dx * s, y = r0y + dy * s, z = r0z + dz * s;
+            float along = x * fwd.x + y * fwd.y + z * fwd.z, high = x * up.x + y * up.y + z * up.z;
+            float side = (float) Math.sqrt(Math.max(0f, x * x + y * y + z * z - along * along - high * high));
+            if (hunterDist(side, high, along) <= RAM_BOARD) return true;
+        }
+        return false;
+    }
+
+    /** Metres from a point (side, up, ahead of a hunter's centre) to its drawn shapes; 0 inside. */
+    static float hunterDist(float side, float high, float along) {
+        float d = octahedronDist(side, high, along - Pursuer.HULL_AHEAD, Pursuer.HULL_W, Pursuer.HULL_H,
+                Pursuer.NOSE - Pursuer.HULL_AHEAD, Pursuer.TAIL + Pursuer.HULL_AHEAD);
+        float rho = (float) Math.sqrt(side * side + high * high) - Pursuer.HALO_R;
+        d = Math.min(d, (float) Math.sqrt(rho * rho + along * along) - Pursuer.HALO_TUBE);
+        float e = Pursuer.EYE;
+        return Math.min(d, octahedronDist(side, high - Pursuer.EYE_UP, along - Pursuer.EYE_AHEAD, e, e, e, e));
+    }
+
+    /**
+     * Distance from (x, y, z) to a diamond about the origin (half-width w, half-height h, `front`
+     * along +z, `back` along -z), 0 inside: folded into one octant, the distance to that octant's
+     * face triangle.
+     */
+    static float octahedronDist(float x, float y, float z, float w, float h, float front, float back) {
+        x = Math.abs(x); y = Math.abs(y);
+        float c = z >= 0f ? front : back;
+        z = Math.abs(z);
+        if (x / w + y / h + z / c <= 1f) return 0f;
+        // Closest point on the triangle A (w,0,0), B (0,h,0), C (0,0,c) (Ericson, Real-Time Collision Detection 5.1.5).
+        float abx = -w, aby = h, abz = 0f, acx = -w, acy = 0f, acz = c;
+        float apx = x - w, apy = y, apz = z;
+        float d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+        float qx, qy, qz;
+        if (d1 <= 0f && d2 <= 0f) { qx = w; qy = 0f; qz = 0f; }
+        else {
+            float bpx = x, bpy = y - h, bpz = z;
+            float d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+            float cpx = x, cpy = y, cpz = z - c;
+            float d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+            float vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+            if (d3 >= 0f && d4 <= d3) { qx = 0f; qy = h; qz = 0f; }
+            else if (d6 >= 0f && d5 <= d6) { qx = 0f; qy = 0f; qz = c; }
+            else if (vc <= 0f && d1 >= 0f && d3 <= 0f) { float v = d1 / (d1 - d3); qx = w + abx * v; qy = aby * v; qz = 0f; }
+            else if (vb <= 0f && d2 >= 0f && d6 <= 0f) { float v = d2 / (d2 - d6); qx = w + acx * v; qy = 0f; qz = acz * v; }
+            else if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f) {
+                float v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                qx = 0f; qy = h + (0f - h) * v; qz = c * v;
+            } else {
+                float den = 1f / (va + vb + vc), v = vb * den, ww = vc * den;
+                qx = w + abx * v + acx * ww; qy = aby * v; qz = acz * ww;
+            }
+        }
+        float ex = x - qx, ey = y - qy, ez = z - qz;
+        return (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
     }
 
     /** The board and rider, as a ball for ramming (2.4 m board, crouched rider). */
     static final float RAM_BOARD = 1f;
-    /** The hunter's capsule axis: nose and tail ends pulled in by BODY so the caps reach the drawn tips. */
-    static final float RAM_FRONT = Pursuer.NOSE - Pursuer.BODY, RAM_BACK = 5f - Pursuer.BODY;
-
-    /** Squared distance between segments p0-p1 and q0-q1. */
-    static float segmentDist2(float p0x, float p0y, float p0z, float p1x, float p1y, float p1z,
-                              float q0x, float q0y, float q0z, float q1x, float q1y, float q1z) {
-        float ux = p1x - p0x, uy = p1y - p0y, uz = p1z - p0z;
-        float vx = q1x - q0x, vy = q1y - q0y, vz = q1z - q0z;
-        float wx = p0x - q0x, wy = p0y - q0y, wz = p0z - q0z;
-        float a = ux * ux + uy * uy + uz * uz, b = ux * vx + uy * vy + uz * vz, c = vx * vx + vy * vy + vz * vz;
-        float d = ux * wx + uy * wy + uz * wz, e = vx * wx + vy * wy + vz * wz;
-        float den = a * c - b * b, s, tt;
-        if (a < 1e-9f && c < 1e-9f) { s = 0f; tt = 0f; }
-        else if (a < 1e-9f) { s = 0f; tt = MathUtils.clamp(e / c, 0f, 1f); }
-        else if (c < 1e-9f) { tt = 0f; s = MathUtils.clamp(-d / a, 0f, 1f); }
-        else {
-            s = den > 1e-9f ? MathUtils.clamp((b * e - c * d) / den, 0f, 1f) : 0f;
-            tt = (b * s + e) / c;
-            if (tt < 0f) { tt = 0f; s = MathUtils.clamp(-d / a, 0f, 1f); }
-            else if (tt > 1f) { tt = 1f; s = MathUtils.clamp((b - d) / a, 0f, 1f); }
-        }
-        float x = wx + ux * s - vx * tt, y = wy + uy * s - vy * tt, z = wz + uz * s - vz * tt;
-        return x * x + y * y + z * z;
-    }
+    /** Metres between the ram test's samples along the board's path relative to the hunter. */
+    static final float RAM_SAMPLE = 0.5f;
 
     /**
      * One pursuer noticed the player: every pursuer within pursuerSight does too. Indexed: it runs

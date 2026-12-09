@@ -29,6 +29,14 @@ public final class Pursuer {
      */
     public static final float NOSE = 9f, MUZZLE_SIDE = 0.45f, BODY = 4f;
     /**
+     * The drawn hunter's shapes, shared by Meshes.hunter and the ram test (Dogfight.rams): the hull
+     * a diamond HULL_AHEAD ahead of its centre, reaching NOSE ahead and TAIL behind, HULL_W
+     * half-wide and HULL_H half-tall; the halo a ring HALO_R round its centre across its axis,
+     * HALO_TUBE thick; the eye a diamond EYE round, EYE_AHEAD ahead and EYE_UP up.
+     */
+    public static final float HULL_AHEAD = 1f, TAIL = 5f, HULL_W = 5f, HULL_H = 3f, HALO_R = 6.5f, HALO_TUBE = 0.55f,
+            EYE = 1.6f, EYE_AHEAD = 6.6f, EYE_UP = 0.6f;
+    /**
      * It rams (designer 2026-12-08: "fly into you"; a ram downs both, Dogfight.rams): once its own
      * body can meet the player within RAM_TIME s (the player kept on their turn as it last read
      * it), it flies at that meeting point instead of its guns' lead. Head-on that is ~1.4 km out
