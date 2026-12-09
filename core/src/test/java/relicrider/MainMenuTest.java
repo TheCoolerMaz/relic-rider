@@ -45,12 +45,12 @@ public class MainMenuTest {
 
     @Test public void selectionWrapsBothWays() {
         MainMenu m = new MainMenu();
-        m.open(false, GameMode.FREE, false);   // campaign, free flight, sensitivity, volume, music, effects
+        m.open(false, GameMode.FREE, false);   // campaign, free flight, IK test, sensitivity, volume, music, effects
         m.move(-1);
         assertEquals(MainMenu.Item.EFFECTS, m.current());
         m.move(1);
         assertEquals(MainMenu.Item.CAMPAIGN, m.current());
-        m.move(7);
+        m.move(8);
         assertEquals(MainMenu.Item.RACE, m.current());
     }
 
@@ -58,17 +58,49 @@ public class MainMenuTest {
     @Test public void theMainPageIsTheCampaignFreeFlightAndTheSettings() {
         MainMenu m = new MainMenu();
         m.open(true, GameMode.RACE, true);
-        assertEquals("RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
+        assertEquals("RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT", m.items.toString(", "));
         assertEquals("Free flight", GameMode.RACE.label);
         assertEquals("shake runs at half strength", 0.5f, MainMenu.SHAKE, 0f);
         assertEquals("number keys pick levels only", -1, m.indexOfLevel(1));
+    }
+
+    /**
+     * Designer, 2026-12-08: "add a menu for the ik-test": a row after Free flight opens a page of the surfer's clips,
+     * the stance picked first; without the surfer's file there is no row.
+     */
+    @Test public void theIkTestPageListsTheSurfersClips() {
+        MainMenu m = new MainMenu();
+        m.open(false, GameMode.RACE, true);
+        assertEquals(MainMenu.Item.IK_TEST, m.items.get(2));
+        m.openIkTest(Surfer.CLIPS.length);
+        assertTrue(m.ikPage);
+        assertEquals(MainMenu.Item.BACK, m.items.get(0));
+        assertEquals("back, the clips, all of them in turn, the 360 view", 1 + Surfer.CLIPS.length + 2, m.items.size);
+        assertEquals(Surfer.STANCE, m.clipAt(m.selected));
+        assertEquals(Surfer.FLIP, m.clipAt(1 + Surfer.FLIP));
+        assertTrue("the row after the clips plays them all", m.isSequence(m.clipAt(1 + Surfer.CLIPS.length)));
+        assertFalse(m.isSequence(Surfer.FLIP));
+        assertEquals(MainMenu.Item.ORBIT, m.items.peek());
+        assertTrue(MainMenu.isChoice(MainMenu.Item.ORBIT));
+        assertEquals("Off", m.valueLabel(MainMenu.Item.ORBIT));
+        m.orbit = true;
+        assertEquals("On", m.valueLabel(MainMenu.Item.ORBIT));
+        assertEquals("clip rows are not levels", -1, m.levelAt(1));
+        m.layout(1280, 720);
+        assertTrue("the panel sits left of the surfer", m.panelX + m.panelW < 1280 * 0.6f);
+        m.open(true, GameMode.RACE, true);
+        assertFalse(m.ikPage);
+        assertEquals(-1, m.clipAt(1));
+        m.ikTest = false;
+        m.open(false, GameMode.RACE, true);
+        assertFalse(m.items.contains(MainMenu.Item.IK_TEST, true));
     }
 
     /** Designer, 2026-12-07: "the look shouldn't be available in the main menu, only in the free flight". */
     @Test public void lookIsOfferedOnlyInFreeFlight() {
         MainMenu m = new MainMenu();
         m.open(false, GameMode.RACE, true);
-        assertEquals("boot: CAMPAIGN, RACE, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
+        assertEquals("boot: CAMPAIGN, RACE, IK_TEST, SENSITIVITY, VOLUME, MUSIC, EFFECTS, QUIT", "boot: " + m.items.toString(", "));
         m.open(true, GameMode.RACE, 2, true);
         assertFalse("a level flies in its own look", m.items.contains(MainMenu.Item.LOOK, true));
         m.open(true, GameMode.RACE, -1, true);

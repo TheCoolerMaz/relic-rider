@@ -84,6 +84,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private SkyWorld world;
     private ScriptedInput script;
     private String shotPath;
+    private Bench bench;   // -Pbench=<s> / ?bench=<s>: frame time, draw calls and triangles over a scripted flight
     private int shotStep;
 
     private float accumulator;
@@ -105,6 +106,29 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private final Feel feel = new Feel();
     private Texture vignette, white;
     private float riderLean, lastRoll, lastHeading;
+    /**
+     * The surfer (assets/models/surfer.skin, art/surfer/export_surfer.py), drawn on the board in place of
+     * Meshes' code-built rider when its file loads; null otherwise (the old rider stays).
+     */
+    private Surfer surfer;
+    private SurferView surferView;
+    /** Clock of the surfer's clips; the pitch it leans into (-1..1, + nose up); the nose's last elevation. */
+    private float surferTime, riderPitch, lastElev = Float.NaN;
+    /**
+     * The IK test: the row playing (a clip, or Surfer.CLIPS.length for all of them in turn), the clip on screen
+     * and its clock, the clip it fades from (-1: none) and where that one stopped, the fade's clock, the idle
+     * layer's clock, the step of the run through all clips, and the 360 view's angle.
+     */
+    private int ikClip = -1, ikPlay = Surfer.STANCE, ikFrom = -1, ikStep;
+    private float ikTime, ikShotTime, ikFromTime, ikFade, ikIdle, ikOrbit;
+    /** Cross-fade between clips (s); a flip on its own row waits this long in the stance before it goes again. */
+    private static final float IK_FADE = 0.35f, IK_FLIP_GAP = 0.6f;
+    /** The run through all clips: clip, seconds held (the flip: its length). */
+    private static final int[] IK_SEQ = {Surfer.STANCE, Surfer.RIGHT, Surfer.STANCE, Surfer.LEFT, Surfer.STANCE, Surfer.UP,
+            Surfer.DOWN, Surfer.STANCE, Surfer.FLIP, Surfer.STANCE};
+    private static final float[] IK_HOLD = {2f, 1.6f, 1.2f, 1.6f, 1.2f, 1.6f, 1.6f, 1.2f, -1f, 1.5f};
+    private final Vector3 lastVel = new Vector3(), boardAccel = new Vector3(), noseV = new Vector3();
+    private final Quaternion invRot = new Quaternion();
     /** A crash in free flight or a race: the world holds this long on the wreck before the reset. */
     private static final float CRASH_HOLD = 0.75f;
     private float crashHold, fadeIn;
@@ -148,7 +172,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private final Vector3 lu = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3(), gn = new Vector3();
     // Dogfight mode (dogfight-brief.md)
     private Dogfight dogfight;
-    private Model sphereModel, tracerModel, turretModel, barrelModel;
+    private Model sphereModel, tracerModel, turretModel, barrelModel, balloonModel;
     private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>();
     private final Array<ModelInstance> fxDraw = new Array<>(), fxPool = new Array<>();
     private boolean fireArmed;          // the click that grabs the mouse doesn't fire
@@ -158,7 +182,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private static final Color HURT_OUT = new Color(0.8f, 0f, 0f, 0f);
     private static final Color TURRET = new Color(0.55f, 0.14f, 0.1f, 1f), TURRET_DEAD = new Color(0.08f, 0.08f, 0.08f, 1f),
             HUNTER = new Color(0.16f, 0.16f, 0.18f, 1f), HUNTER_GLOW = new Color(0.95f, 0.12f, 0.15f, 1f),
-            BALLOON = new Color(0.9f, 0.25f, 0.2f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
+            BALLOON = new Color(1f, 0.2f, 0.13f, 1f), WARN = new Color(1f, 0.45f, 0.05f, 1f),
+            SHIELD_GLOW = new Color(0.05f, 0.22f, 0.13f, 1f),   // the shield's own emerald light, so it reads at night
             TRACER = new Color(1f, 0.7f, 0.05f, 1f), SHELL = new Color(1f, 0.3f, 0.15f, 1f),
             FIRE = new Color(1f, 0.6f, 0.15f, 1f), MARK = new Color(0.9f, 0.15f, 0.1f, 1f),
             ENEMY_TRACER = new Color(1f, 0.2f, 0.35f, 1f), ENEMY_MARK = new Color(1f, 0.25f, 0.6f, 1f);
@@ -195,6 +220,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
             MENU_TEXT = new Color(0.95f, 0.96f, 0.98f, 1f), MENU_MUTED = new Color(0.66f, 0.71f, 0.79f, 1f);
 
     private ModelInstance ground, boardInst, shadow;
+    /** The hand-made pillars (art-brief.md): kits from art/pillars, merged per cell; null with -Pkit=false. */
+    private KitSet kitSet;
+    /** Each scenery instance's index in world.pillars (its stone: Kit.stonePick). */
+    private final com.badlogic.gdx.utils.IntArray sceneryPillar = new com.badlogic.gdx.utils.IntArray();
+    private KitScenery kitScenery;
     private Texture checker;
     private SpriteBatch batch;
     private Fonts fonts;
@@ -215,6 +245,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
         shotStep = Math.round(Float.parseFloat(System.getProperty("relicrider.shotAt", "3")) / STEP);
         String s = System.getProperty("relicrider.script");
         if (s != null && !s.isEmpty()) script = new ScriptedInput(s);
+        if (!"false".equals(System.getProperty("relicrider.kit"))) kitSet = KitSet.load(Gdx.files.internal("models"));
+        String b = System.getProperty("relicrider.bench");
+        if (b != null) bench = new Bench(Float.parseFloat(b));
 
         reloadTunables();
         if (status.equals("tunables reloaded")) statusTime = 0f;   // that confirms F5; at boot it would sit on the menu or a level's intro card (errors still show)
@@ -248,7 +281,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         fonts = new Fonts();
         // Captures and scripted runs boot straight into flight; -Pmenu=true captures the menu.
         String menuShot = System.getProperty("relicrider.menu", "false");   // -Pmenu=true, or -Pmenu=levels for the campaign page
-        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || (shotPath == null && script == null);
+        menuOpen = menuShot.equals("true") || menuShot.equals("levels") || menuShot.startsWith("ik") || (shotPath == null && script == null);
         inGame = !menuOpen;
         if (menuOpen) menu.open(false, mode, levelIndex(), canQuit());
         // The player's own settings, kept by libGDX (a file in ~/.prefs on desktop, localStorage on
@@ -265,6 +298,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 levelBest[i] = prefs.getFloat("levelBest" + i, -1f);
             }
         } else menu.unlocked = Level.ALL.length;   // captures and scripted runs: every level open
+        if (menuOpen && menuShot.startsWith("ik") && surfer != null) {   // -Pmenu=ik, ik<n> for clip n (Surfer.CLIPS), ik<n>@<s> from s seconds in
+            menu.openIkTest(Surfer.CLIPS.length);
+            String[] a = menuShot.substring(2).split("@");
+            if (!a[0].isEmpty()) menu.selected = 1 + Integer.parseInt(a[0]);
+            if (a.length > 1) ikShotTime = Float.parseFloat(a[1]);
+        }
         if (menuOpen && menuShot.equals("levels")) {   // the page as a player three levels in sees it
             menu.unlocked = 4;
             for (int i = 0; i < 3; i++) { menu.done[i] = true; levelBest[i] = 21.4f + i * 17.3f; }
@@ -429,12 +468,14 @@ public final class RelicRiderGame extends ApplicationAdapter {
         paintBoard(boardModel.materials);
         models.add(boardModel);
         boardInst = new ModelInstance(boardModel);
+        loadSurfer();
         // Pursuers: a dark faceted hunter with a red halo and eye, not a surfer.
         hunterModel = Meshes.hunter(mb, pn, new Material(ColorAttribute.createDiffuse(HUNTER), ColorAttribute.createEmissive(Color.BLACK)),
                 new Material(ColorAttribute.createDiffuse(HUNTER_GLOW), ColorAttribute.createEmissive(HUNTER_GLOW)));
         models.add(hunterModel);
         // Ghost of the best lap: the same board, translucent cyan.
         ghostInst = new ModelInstance(boardModel);
+        if (surfer != null) hideOldRider(ghostInst);
         for (Material m : ghostInst.materials) {
             m.set(ColorAttribute.createDiffuse(0.3f, 0.9f, 1f, 1f));
             m.set(new BlendingAttribute(0.35f));
@@ -457,6 +498,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
         barrelModel = mb.createBox(0.7f, 0.7f, 6f, new Material(ColorAttribute.createDiffuse(TURRET),
                 ColorAttribute.createEmissive(Color.BLACK)), pn);
         models.add(barrelModel);
+        // The art pass's props (art/props/build.py), each standing in for the shape above at its size;
+        // without the kits (-Pkit=false) the plain shapes stay.
+        turretModel = prop("turret", turretModel);
+        barrelModel = prop("barrel", barrelModel);
+        balloonModel = prop("balloon", sphereModel);
 
         // Level rings (healing, relays, the home beacon) and the relic's gyroscope: the scenery ring's torus.
         mb.begin();
@@ -465,15 +511,16 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Meshes.torus(orp, (SkyWorld.RING_OUTER + SkyWorld.RING_INNER) / 2f, (SkyWorld.RING_OUTER - SkyWorld.RING_INNER) / 2f, 40, 10);
         objRingModel = mb.end();
         models.add(objRingModel);
-        coreInst = new ModelInstance(sphereModel);
-        shieldInst = new ModelInstance(sphereModel);
+        coreInst = new ModelInstance(prop("core", sphereModel));
+        shieldInst = new ModelInstance(prop("shield", sphereModel));
         // A column of light over the core (and the heist's beacon): the landmark seen from kilometres out.
         Model beam = mb.createBox(1f, 1f, 1f, new Material(ColorAttribute.createDiffuse(Color.WHITE),
                 ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(0.4f)), pn);
         models.add(beam);
-        beamInst = new ModelInstance(beam);
-        for (int i = 0; i < gyro.length; i++) gyro[i] = new ModelInstance(objRingModel);
-        for (int i = 0; i < homeGyro.length; i++) homeGyro[i] = new ModelInstance(objRingModel);
+        beamInst = new ModelInstance(prop("beam", beam));
+        Model gyroModel = prop("gyro", objRingModel);
+        for (int i = 0; i < gyro.length; i++) gyro[i] = new ModelInstance(gyroModel);
+        for (int i = 0; i < homeGyro.length; i++) homeGyro[i] = new ModelInstance(gyroModel);
 
         // Drop shadow: the cheapest altitude cue there is.
         mb.begin();
@@ -491,6 +538,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         for (Model m : worldModels) m.dispose();
         worldModels.clear();
         scenery.clear();
+        sceneryPillar.clear();
         sceneryCentres.clear();
         sceneryReach.clear();
         builtRadius = tunables.planetRadius;
@@ -515,15 +563,24 @@ public final class RelicRiderGame extends ApplicationAdapter {
         worldModels.add(groundModel);
         ground = new ModelInstance(groundModel);
 
-        // Pillars: rock spires, one unit box placed and scaled per instance (exactly the hitbox),
-        // banded and mossy-topped by the world shader, each a slightly different stone.
+        // Pillars: the kinds with a kit are stacked from hand-made pieces (KitScenery); the rest are
+        // one unit box placed and scaled per instance (exactly the hitbox), banded and mossy-topped
+        // by the world shader, each a slightly different stone.
+        if (kitScenery != null) { kitScenery.dispose(); kitScenery = null; }
+        if (kitSet != null) {
+            long t0 = com.badlogic.gdx.utils.TimeUtils.millis();
+            kitScenery = new KitScenery(kitSet, world.pillars, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)));
+            Gdx.app.log("RelicRider", "kit pillars built in " + com.badlogic.gdx.utils.TimeUtils.timeSinceMillis(t0) + " ms");
+        }
         Model box = mb.createBox(1, 1, 1, new Material("rock", ColorAttribute.createDiffuse(Color.WHITE)), pn);
         worldModels.add(box);
         for (int pj = 0; pj < world.pillars.size; pj++) {
             SkyWorld.Pillar p = world.pillars.get(pj);
+            if (kitSet != null && kitSet.kitFor(p) != null) continue;
             ModelInstance inst = new ModelInstance(box);
             p.transform(inst.transform);
             scenery.add(inst);
+            sceneryPillar.add(KitSet.stoneIndex(world.pillars, world.pillars.indexOf(p, true)));
             sceneryCentres.add(new Vector3(p.base));
             sceneryReach.add(4000f + 4f * p.height);   // a 450 m monolith shows from 5.8 km
         }
@@ -534,7 +591,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         clouds = new Clouds(23L, planet, theme.cloudDensity);
         if (dogfight != null) for (int ti = 0; ti < dogfight.targets.size; ti++) {
             Dogfight.Target g = dogfight.targets.get(ti);
-            ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : sphereModel);
+            ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : g.kind == Dogfight.BALLOON ? balloonModel : sphereModel);
             targetInsts.add(inst);
             barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
         }
@@ -574,6 +631,122 @@ public final class RelicRiderGame extends ApplicationAdapter {
     }
 
     private final float[] pylonDist = new float[WorldShader.PYLONS];
+
+    /** The surfer's baked skin texture (models/surfer_skin.png), or null. */
+    private com.badlogic.gdx.graphics.Texture surferSkin;
+
+    /** The surfer's file, if there is one: it replaces the code-built rider on the board (not the pursuers: they are hunters). */
+    private void loadSurfer() {
+        com.badlogic.gdx.files.FileHandle f = Gdx.files.internal("models/surfer.skin");
+        try {
+            if (!f.exists()) throw new IllegalStateException("no " + f.path());
+            surfer = new Surfer(f.readBytes());
+            // her baked skin (art/surfer/bake_skin.py): drawn in its own colours; without it, the theme's
+            com.badlogic.gdx.files.FileHandle t = Gdx.files.internal("models/surfer_skin.png");
+            if (surfer.uv != null && t.exists()) {
+                surferSkin = new com.badlogic.gdx.graphics.Texture(t, true);
+                surferSkin.setFilter(com.badlogic.gdx.graphics.Texture.TextureFilter.MipMapLinearLinear,
+                        com.badlogic.gdx.graphics.Texture.TextureFilter.Linear);
+            }
+            surferView = new SurferView(surfer, surferSkin);
+            surferView.paint(theme.suit, theme.skin);
+            hideOldRider(boardInst);
+        } catch (RuntimeException e) {
+            Gdx.app.log("RelicRider", "surfer not loaded, the old rider stays: " + e.getMessage());
+            surfer = null;
+            surferView = null;
+        }
+        menu.ikTest = surfer != null;
+    }
+
+    private static void hideOldRider(ModelInstance inst) {
+        for (com.badlogic.gdx.graphics.g3d.model.NodePart np : inst.getNode(Meshes.RIDER).parts) np.enabled = false;
+    }
+
+    /**
+     * Pose the surfer: the IK test's clip while its page is open (even over a paused flight), else in flight
+     * the stance leaning into the turn (the old rider's lean, A/D and the roll rate) and the pitch (the nose's
+     * rate up or down), feet on the deck by IK, the soft parts on springs driven by the board's acceleration.
+     */
+    private void updateSurfer(float delta) {
+        if (surfer == null) return;
+        boolean ik = menuOpen && menu.ikPage;
+        if (ik) {
+            int row = menu.clipAt(menu.selected);
+            boolean first = ikClip < 0;   // the page just opened: no fade in, the jiggle at rest
+            if (first) { surfer.settle(); ikIdle = 0f; ikPlay = Surfer.STANCE; if (row < 0) row = Surfer.STANCE; }
+            if (row >= 0 && row != ikClip) {
+                ikClip = row;
+                ikStep = 0;
+                ikSwitch(menu.isSequence(row) ? IK_SEQ[0] : row);
+                if (first) { ikFrom = -1; ikTime = ikShotTime; }
+            }
+            ikTime += delta;
+            ikFade += delta;
+            ikIdle += delta;
+            if (menu.isSequence(ikClip)) {
+                float hold = IK_HOLD[ikStep] < 0f ? surfer.duration(IK_SEQ[ikStep]) : IK_HOLD[ikStep];
+                if (ikTime >= hold) { ikStep = (ikStep + 1) % IK_SEQ.length; ikSwitch(IK_SEQ[ikStep]); }
+            } else if (ikPlay == Surfer.FLIP && ikTime > surfer.duration(Surfer.FLIP) + IK_FLIP_GAP) ikTime = 0f;
+            float tb = ikClipTime(ikPlay, ikTime);
+            if (ikFrom >= 0 && ikFade < IK_FADE) surfer.poseBlend(ikFrom, ikFromTime, ikPlay, tb, ikFade / IK_FADE, ikIdle);
+            else surfer.poseClip(ikPlay, tb, ikIdle);
+            surfer.jiggle(delta, boardAccel.setZero());
+        } else {
+            if (ikClip >= 0) { ikClip = -1; surfer.settle(); }
+            if (paused()) return;
+            surferTime += delta;
+            noseV.set(0, 0, -1).mul(drawRot);
+            float up = MathUtils.clamp(noseV.dot(lu), -1f, 1f);
+            float elev = MathUtils.atan2(up, (float) Math.sqrt(1f - up * up)) * MathUtils.radDeg;
+            float rate = Float.isNaN(lastElev) || delta <= 0f ? 0f : (elev - lastElev) / delta;
+            lastElev = elev;
+            float target = MathUtils.clamp(rate / 40f, -1f, 1f);
+            riderPitch += (target - riderPitch) * (1f - (float) Math.exp(-6f * delta));
+            surfer.poseFlight(surferTime, riderLean / 20f, riderPitch);
+            // the board's acceleration, in its own frame
+            if (delta > 0f) boardAccel.set(board.vel).sub(lastVel).scl(1f / delta).mul(invRot.set(drawRot).conjugate());
+            lastVel.set(board.vel);
+            surfer.jiggle(delta, boardAccel);
+        }
+        surferView.upload();
+    }
+
+    /** Cross-fade from what is on screen into clip c, from its start. */
+    private void ikSwitch(int c) {
+        ikFrom = ikClip >= 0 ? ikPlay : -1;
+        ikFromTime = ikClipTime(ikPlay, ikTime);
+        ikPlay = c;
+        ikTime = 0f;
+        ikFade = 0f;
+    }
+
+    /** A clip's own time at t on the IK test's clock: the flip holds its landing (the stance) after its end. */
+    private float ikClipTime(int c, float t) { return c == Surfer.FLIP ? Math.min(t, surfer.duration(c)) : t; }
+
+    /**
+     * The IK test's view: close on the rider from the side she faces and a little ahead, the board level in
+     * the frame, the rider in the middle of the space right of the panel.
+     */
+    private void frameIkTest() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        if (w <= 0 || h <= 0) return;
+        Matrix4 bt = boardInst.transform;
+        // the 360 view: round the rider about the deck's normal, a turn every 12 s
+        Vector3 eye = new Vector3(3.4f, 1.5f, -2.2f).sub(0f, 0.75f, -0.2f).rotate(ikOrbit, 0f, 1f, 0f).add(0f, 0.75f, -0.2f).mul(bt);
+        Vector3 at = new Vector3(0f, 0.75f, -0.2f).mul(bt);
+        Vector3 boardUp = new Vector3(0f, 1f, 0f).mul(invRot.set(drawRot)).nor();   // model-space +Y, the deck's normal
+        chase.cam.position.set(eye);
+        chase.cam.direction.set(at).sub(eye).nor();
+        chase.cam.up.set(boardUp).mulAdd(chase.cam.direction, -boardUp.dot(chase.cam.direction)).nor();
+        menu.layout(w, h);
+        float x = (menu.panelX + menu.panelW + w) / 2f;
+        float ndc = MathUtils.clamp(2f * x / w - 1f, 0f, 0.8f);
+        float halfV = chase.cam.fieldOfView * 0.5f * MathUtils.degRad;
+        float tanHalfH = (float) Math.tan(halfV) * w / (float) h;
+        chase.cam.direction.rotate(chase.cam.up, MathUtils.atan2(ndc * tanHalfH, 1f) * MathUtils.radDeg).nor();
+        chase.cam.update();
+    }
 
     /** Board materials 0 deck, 1 accent (nose, stripe, fin, helmet), 2 suit, 3 skin, in the theme's colours. */
     private void paintBoard(Array<Material> ms) {
@@ -729,12 +902,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** Pillars get a stone from the theme's palette each (a fixed pick per pillar). */
     private void tintScenery() {
-        int i = 0;
-        for (ModelInstance inst : scenery) {
-            Material m = inst.materials.get(0);
+        for (int k = 0; k < scenery.size; k++) {
+            Material m = scenery.get(k).materials.get(0);
             if ("rock".equals(m.id)) {
-                float[] stone = theme.stones[(int) ((MathUtils.sin(i * 1.37f + 0.6f) * 0.5f + 0.5f) * theme.stones.length * 0.999f)];
-                float v = 0.92f + 0.08f * MathUtils.sin(i++ * 2.39f);
+                int i = sceneryPillar.get(k);   // the kit pillars (KitScenery) take the same stone by the same rule
+                float[] stone = theme.stones[Kit.stonePick(i)];
+                float v = Kit.stoneShade(i);
                 m.set(ColorAttribute.createDiffuse(stone[0] * v, stone[1] * v, stone[2] * v, 1f));
             }
         }
@@ -765,6 +938,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             paintBoard(boardModel.materials);
             paintBoard(boardInst.materials);
         }
+        if (surferView != null) surferView.paint(t.suit, t.skin);
         if (clouds != null && clouds.density != t.cloudDensity) clouds = new Clouds(23L, board.planet, t.cloudDensity);
         tintScenery();
         if (world != null) buildRings();   // the look's ring shape
@@ -976,12 +1150,13 @@ public final class RelicRiderGame extends ApplicationAdapter {
             case Input.Keys.DOWN: case Input.Keys.S: menu.move(1); break;
             case Input.Keys.ENTER: case Input.Keys.NUMPAD_ENTER: case Input.Keys.SPACE: activate(menu.current()); break;
             case Input.Keys.ESCAPE:
-                if (menu.levelsPage) backToMain();
+                if (menu.levelsPage || menu.ikPage) backToMain();
                 else if (inGame) closeMenu();
                 break;
             case Input.Keys.LEFT: case Input.Keys.A: case Input.Keys.RIGHT: case Input.Keys.D:
                 if (MainMenu.isSlider(menu.current()))
                     setSlider(menu.current(), menu.step(menu.current()) + (key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1));
+                else if (menu.current() == MainMenu.Item.ORBIT) menu.orbit = !menu.orbit;
                 else if (MainMenu.isChoice(menu.current())) setLook(key == Input.Keys.LEFT || key == Input.Keys.A ? -1 : 1);
                 break;
             case Input.Keys.NUM_1: case Input.Keys.NUM_2: case Input.Keys.NUM_3: case Input.Keys.NUM_4: case Input.Keys.NUM_5:
@@ -999,11 +1174,17 @@ public final class RelicRiderGame extends ApplicationAdapter {
         if (item == MainMenu.Item.RESUME) closeMenu();
         else if (item == MainMenu.Item.QUIT) Gdx.app.exit();
         else if (item == MainMenu.Item.CAMPAIGN) menu.openLevels();
+        else if (item == MainMenu.Item.IK_TEST) menu.openIkTest(Surfer.CLIPS.length);
+        else if (item == MainMenu.Item.CLIP && surfer != null && ikClip >= 0) {   // Enter plays the pick again, faded in from where it is
+            ikStep = 0;
+            ikSwitch(menu.isSequence(ikClip) ? IK_SEQ[0] : ikClip);
+        }
         else if (item == MainMenu.Item.BACK) backToMain();
         else if (item == MainMenu.Item.LEVEL) {
             int i = menu.levelAt(menu.selected);
             if (menu.isUnlocked(i)) startLevel(i);   // a locked row says what opens it
         }
+        else if (item == MainMenu.Item.ORBIT) menu.orbit = !menu.orbit;
         else if (MainMenu.isChoice(item)) setLook(1);
         else if (!MainMenu.isSlider(item)) startMode(MainMenu.modeOf(item));
     }
@@ -1052,8 +1233,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** The campaign page back to the main page, with the Campaign row selected. */
     private void backToMain() {
+        boolean fromIk = menu.ikPage;
         menu.open(inGame, mode, levelIndex(), canQuit());
-        menu.selected = menu.items.indexOf(MainMenu.Item.CAMPAIGN, true);
+        menu.selected = menu.items.indexOf(fromIk ? MainMenu.Item.IK_TEST : MainMenu.Item.CAMPAIGN, true);
     }
 
     private int levelIndex() { return level != null ? level.number - 1 : -1; }
@@ -1298,6 +1480,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private static final float ZOOM_SAVE = 0.5f;
 
     @Override public void render() {
+        if (bench != null && bench.frame()) {
+            Gdx.app.log("RelicRider", bench.summary());
+            bench = null;
+            if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) Gdx.app.exit();
+        }
         float delta = Gdx.graphics.getDeltaTime();
         if (zoomUnsaved > 0f && (zoomUnsaved -= delta) <= 0f) { zoomUnsaved = 0f; prefs.flush(); }
         if (menuOpen) {   // no polled keys, mouse motion dropped; a paused flight waits (the boot menu's demo flies on)
@@ -1402,12 +1589,21 @@ public final class RelicRiderGame extends ApplicationAdapter {
         viewTime += delta;
         if (dogfight != null) takeDogfightEvents();
         shakeCamera(delta);
-        if (demoing()) frameDemo(drawPos);
+        if (demoing() && !menu.ikPage) frameDemo(drawPos);
         if (!paused()) particles.update(delta, planet);
 
         boardInst.transform.set(drawPos, drawRot);
+        if (menuOpen && menu.ikPage) {
+            if (menu.orbit) ikOrbit = (ikOrbit + 30f * delta) % 360f;
+            frameIkTest();
+        }
         boolean boardShown = crashHold <= 0f && (dogfight == null || !dogfight.dead);
         if (!paused()) animateRider(delta, boardShown);
+        updateSurfer(delta);
+        if (surferView != null) {
+            surferView.inst.transform.set(boardInst.transform);
+            if (ikClip >= 0) boardInst.transform.mul(surfer.skin[0]);   // the IK test's flip carries the board (the board bone's move from rest)
+        }
         // Shadow on the ground straight below, along local up, facing the board's heading.
         // On a hillside it lies along the slope (the ground's normal), lifted 0.15 m off it.
         float alt = planet.altitude(drawPos);
@@ -1445,7 +1641,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
         modelBatch.begin(chase.cam);
         modelBatch.render(ground, env);
         modelBatch.render(visible, env);
+        if (kitScenery != null) {
+            kitScenery.update(chase.cam);
+            modelBatch.render(kitScenery, env);
+        }
         if (boardShown) modelBatch.render(boardInst, env);
+        if (boardShown && surferView != null) modelBatch.render(surferView.inst, env);
         if (dogfight != null) renderDogfight(delta, alpha);
         if (levelRun != null) renderLevel();
         if (race != null) {
@@ -1501,6 +1702,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
             drawHud(delta);
         }
 
+        if (bench != null) bench.endFrame();
         // A shot due within a second of a crash is taken 0.3 s into the crash hold, to show the wreck.
         boolean wreck = crashHold > 0f && crashHold <= CRASH_HOLD - 0.3f && stepCount >= shotStep - 60;
         if (shotPath != null && (stepCount >= shotStep || wreck || (demoing() ? demoSteps >= shotStep : menuOpen && ++menuFrames > 5))) {
@@ -1593,7 +1795,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                         particles.pop(e.pos, LevelRun.SHIELD_RADIUS, MENU_ACCENT.r, MENU_ACCENT.g, MENU_ACCENT.b);
                         break;
                     }
-                    if (g != null && g.kind == Dogfight.BALLOON) particles.pop(e.pos, g.radius, BALLOON.r, BALLOON.g, BALLOON.b);
+                    if (g != null && g.kind == Dogfight.BALLOON) particles.pop(e.pos, g.radius / Dogfight.BALLOON_REACH, BALLOON.r, BALLOON.g, BALLOON.b);
                     else particles.explosion(e.pos, g != null && g.kind == Dogfight.PURSUER ? tmpV.set(g.body.body.vel).scl(0.3f)
                             : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
                     if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
@@ -1695,11 +1897,17 @@ public final class RelicRiderGame extends ApplicationAdapter {
             ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
             Material mat = inst.materials.get(0);
             Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
-            Color glow = ((ColorAttribute) mat.get(ColorAttribute.Emissive)).color.set(Color.BLACK);
+            Color body = ((ColorAttribute) mat.get(ColorAttribute.Emissive)).color.set(Color.BLACK);
+            // The warning lights the turret's vents (their own material), or all of it on the plain shape.
+            Material vents = inst.getMaterial("turretGlow");
+            Color glow = vents != null ? ((ColorAttribute) vents.get(ColorAttribute.Emissive)).color.set(Color.BLACK) : body;
             if (g.kind == Dogfight.BALLOON) {
                 if (!g.alive) continue;
-                inst.transform.setToTranslationAndScaling(g.pos, tmpV.set(g.radius, g.radius, g.radius));
+                float drawn = g.radius / Dogfight.BALLOON_REACH;   // the hit sphere reaches the gem's tip
+                inst.transform.setToTranslationAndScaling(g.pos, tmpV.set(drawn, drawn, drawn));
                 diffuse.set(BALLOON);
+                Material line = inst.getMaterial("balloonLine");   // its toon outline: a darker red, not black
+                if (line != null) ((ColorAttribute) line.get(ColorAttribute.Emissive)).color.set(BALLOON).mul(0.4f);
             } else {
                 // Upright on the pillar top; the barrel points where the turret is aiming.
                 hf.set(1, 0, 0);
@@ -1709,15 +1917,17 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 Basis.set(inst.transform, sx, g.up, sz, g.pos);
                 diffuse.set(g.alive ? TURRET : TURRET_DEAD);
                 if (g.alive && g.state == Dogfight.WARN)   // the telegraph: ramps up over the glow
-                    glow.set(WARN).mul(1f - g.timer / Math.max(0.01f, tunables.flakWarn));
+                    glow.set(WARN).mul(Math.max(vents != null ? 0.22f : 0f, 1f - g.timer / Math.max(0.01f, tunables.flakWarn)));
                 else if (g.alive && g.state == Dogfight.BURST) glow.set(WARN);
+                else if (g.alive && vents != null) glow.set(WARN).mul(0.22f);   // idle: the vents smoulder (the designer's pick)
             }
-            if (g.hitFlash > 0f) glow.set(Color.WHITE);
+            if (g.hitFlash > 0f) { glow.set(Color.WHITE); body.set(Color.WHITE); }
             modelBatch.render(inst, env);
             if (barrel != null && g.alive) {
-                Material bm = barrel.materials.get(0);
+                Material bm = barrel.materials.get(0), bore = barrel.getMaterial("turretGlow");
                 ((ColorAttribute) bm.get(ColorAttribute.Diffuse)).color.set(TURRET);
-                ((ColorAttribute) bm.get(ColorAttribute.Emissive)).color.set(glow);
+                ((ColorAttribute) bm.get(ColorAttribute.Emissive)).color.set(bore != null ? body : glow);
+                if (bore != null) ((ColorAttribute) bore.get(ColorAttribute.Emissive)).color.set(glow);
                 sz.set(g.aim).scl(-1f);   // the barrel box runs along z; its -z end points out
                 hf.set(Math.abs(sz.dot(g.up)) > 0.95f ? sx : g.up);
                 sx.set(hf).crs(sz).nor();
@@ -1973,17 +2183,19 @@ public final class RelicRiderGame extends ApplicationAdapter {
         ringColour(coreInst, hit ? Color.WHITE : MENU_ACCENT, hit ? 1f : pulse);
         modelBatch.render(coreInst, env);
         for (int i = 0; i < gyro.length; i++) {
-            float sc = 0.8f;   // the gyroscope's rings: 8.4 m, inside the 12 m shield
+            // The gyroscope's rings, inside the 12 m shield: 9.5 m and, the designer's (2026-12-08), 6.1 m.
+            float sc = i == 0 ? 0.8f : 0.511f;
             gyro[i].transform.setToTranslation(at).rotate(lr.coreUp, viewTime * (i == 0 ? 70f : -45f))
                     .rotate(Vector3.X, 90f + i * 60f + viewTime * (i == 0 ? 25f : 40f)).scale(sc, sc, sc);
             ringColour(gyro[i], tmpC.set(theme.ringDiffuse[0], theme.ringDiffuse[1], theme.ringDiffuse[2], 1f), 0f);
             ((ColorAttribute) gyro[i].materials.get(0).get(ColorAttribute.Emissive)).color.set(MENU_ACCENT).mul(0.35f);
             modelBatch.render(gyro[i], env);
         }
-        if (sealed) {   // the shield: a faint shell where it stops rounds
+        if (sealed) {   // the shield: toon cells, clear in the middle, emerald and solid at the edge (their tint)
             shieldInst.transform.setToTranslationAndScaling(lr.core, tmpV.set(1f, 1f, 1f).scl(LevelRun.SHIELD_RADIUS));
-            ringColour(shieldInst, MENU_ACCENT, 0.3f);
-            ((BlendingAttribute) shieldInst.materials.get(0).get(BlendingAttribute.Type)).opacity = 0.16f + 0.05f * MathUtils.sin(viewTime * 2f);
+            ringColour(shieldInst, Color.WHITE, 0f);
+            ((ColorAttribute) shieldInst.materials.get(0).get(ColorAttribute.Emissive)).color.set(SHIELD_GLOW);
+            ((BlendingAttribute) shieldInst.materials.get(0).get(BlendingAttribute.Type)).opacity = 0.62f + 0.08f * MathUtils.sin(viewTime * 2f);
             modelBatch.render(shieldInst, env);
         }
     }
@@ -1998,6 +2210,18 @@ public final class RelicRiderGame extends ApplicationAdapter {
         ringColour(beamInst, c, 1f);
         ((BlendingAttribute) beamInst.materials.get(0).get(BlendingAttribute.Type)).opacity = opacity;
         modelBatch.render(beamInst, env);
+    }
+
+    /** models/<name>.g3db (art/props), or `plain` without the art pass (-Pkit=false) or the file. */
+    private Model prop(String name, Model plain) {
+        com.badlogic.gdx.files.FileHandle f = Gdx.files.internal("models/" + name + ".g3db");
+        if (kitSet == null || !f.exists()) return plain;
+        // Mipmapped and repeating: the detail maps tile over the turret, balloon and gyro, and shimmer unfiltered at range.
+        Model m = new com.badlogic.gdx.graphics.g3d.loader.G3dModelLoader(new com.badlogic.gdx.utils.UBJsonReader()).loadModel(f,
+            new com.badlogic.gdx.graphics.g3d.utils.TextureProvider.FileTextureProvider(Texture.TextureFilter.MipMapLinearLinear,
+                Texture.TextureFilter.Linear, Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat, true));
+        models.add(m);
+        return m;
     }
 
     /** Set an instance's first material to colour c, glowing at `glow` of it. */
@@ -2433,7 +2657,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         float left = menu.panelX + pad, top = menu.panelY + menu.panelH;
         int doneCount = 0;
         for (boolean d : menu.done) if (d) doneCount++;
-        fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : "Relic Rider", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
+        fonts.draw(batch, fonts.display, menu.levelsPage ? "Campaign" : menu.ikPage ? "IK test" : "Relic Rider", left - 2f * k, top - 18f * k, 50f * k, MENU_TEXT, Align.left);
         for (int i = 0; i < menu.items.size; i++) {
             MainMenu.Item item = menu.items.get(i);
             GameMode md = MainMenu.modeOf(item);
@@ -2442,7 +2666,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
             boolean locked = lv != null && !menu.isUnlocked(li);
             float ry = menu.rowY(i) + menu.rowH;
             boolean slider = MainMenu.isSlider(item), sel = i == menu.selected;
-            String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label : item == MainMenu.Item.RESUME ? "Resume"
+            int ci = menu.clipAt(i);
+            String name = lv != null ? lv.number + "   " + lv.name : md != null ? md.label
+                    : ci >= 0 ? (menu.isSequence(ci) ? "All, with transitions" : Surfer.LABELS[ci])
+                    : item == MainMenu.Item.ORBIT ? "360 view"
+                    : item == MainMenu.Item.IK_TEST ? "IK test" : item == MainMenu.Item.RESUME ? "Resume"
                     : item == MainMenu.Item.CAMPAIGN ? "Campaign" : item == MainMenu.Item.BACK ? "Back"
                     : item == MainMenu.Item.SENSITIVITY ? "Mouse sensitivity"
                     : item == MainMenu.Item.LOOK ? "Look" : item == MainMenu.Item.VOLUME ? "Volume"
@@ -2458,6 +2686,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
                     menu.rowY(i) + menu.rowH / 2f + 10f * k, 18f * k, sel ? MENU_ACCENT : MENU_TEXT, Align.right);
             String tag = md != null ? (md == menu.playing ? "flying now" : "")
                     : item == MainMenu.Item.CAMPAIGN ? (menu.playingLevel >= 0 ? "flying now     " : "") + doneCount + "/" + Level.ALL.length + " done"
+                    : ci >= 0 ? (ci == ikClip ? "playing     " : "") + (surfer == null ? ""
+                            : menu.isSequence(ci) ? (ci == ikClip ? Surfer.LABELS[ikPlay].toLowerCase(java.util.Locale.ROOT) : "loop")
+                            : surfer.loops(ci) || ci == Surfer.FLIP ? String.format(java.util.Locale.ROOT, "%.1f s loop", surfer.duration(ci)) : "pose")
                     : lv == null ? ""
                     : locked ? lv.look.label + "     locked"
                     : (li == menu.playingLevel ? "flying now     " : "") + lv.look.label + "     " + (menu.done[li] ? "best " + clock(levelBest[li]) : "new");
@@ -2467,8 +2698,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
         String keys = MainMenu.isSlider(menu.current()) ? "Left/Right to set"
                 : MainMenu.isChoice(menu.current()) ? "Left/Right to change"
                 : menu.levelsPage ? "1-9 or Enter to fly     Esc back"
+                : menu.ikPage ? "Up/Down to pick (it fades across), Enter to replay     Esc back"
                 : "Enter to fly";
-        fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
+        fonts.draw(batch, fonts.ui, keys + (inGame && !menu.levelsPage && !menu.ikPage ? "     Esc to resume" : ""), left, menu.panelY + menu.footerH / 2f + 9f * k, 15f * k, MENU_MUTED, Align.left);
         fonts.outline(0.55f);
         fonts.end(batch);
         batch.end();
@@ -2517,6 +2749,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
         white.dispose();
         for (Model m : models) m.dispose();
         for (Model m : worldModels) m.dispose();
+        if (kitScenery != null) kitScenery.dispose();
+        if (surferView != null) surferView.dispose();
+        if (surferSkin != null) surferSkin.dispose();
         for (Model m : ringModels) m.dispose();
         checker.dispose();
         batch.dispose();

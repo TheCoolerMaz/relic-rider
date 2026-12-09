@@ -13,7 +13,7 @@ public final class MainMenu {
      * The main page offers the campaign and one mode, RACE (labelled "Free flight": the gates at the
      * player's own pace). The other modes stay in GameMode for tunables.json, captures and the levels.
      */
-    public enum Item { RESUME, CAMPAIGN, RACE, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL }
+    public enum Item { RESUME, CAMPAIGN, RACE, IK_TEST, SENSITIVITY, LOOK, VOLUME, MUSIC, EFFECTS, QUIT, BACK, LEVEL, CLIP, ORBIT }
 
     /**
      * Mouse sensitivity, a multiplier on all mouse motion in even steps of 2^(1/4) (19% each), so
@@ -45,7 +45,10 @@ public final class MainMenu {
     }
 
     /** True for rows that pick one of a few values (Left/Right, Enter or a click steps through them). */
-    public static boolean isChoice(Item item) { return item == Item.LOOK; }
+    public static boolean isChoice(Item item) { return item == Item.LOOK || item == Item.ORBIT; }
+
+    /** The IK test's 360 view: the camera circles the surfer (designer, 2026-12-08). */
+    public boolean orbit;
 
     /** The player's volume sliders (Volume, Music, Effects rows). */
     public final Mix mix = new Mix();
@@ -88,11 +91,20 @@ public final class MainMenu {
     public String sliderLabel(Item item) { return item == Item.SENSITIVITY ? label(sensStep) : Mix.label(step(item)); }
 
     /** A choice row's value as the menu shows it. */
-    public String valueLabel(Item item) { return Theme.ALL[look].label; }
+    public String valueLabel(Item item) { return item == Item.ORBIT ? (orbit ? "On" : "Off") : Theme.ALL[look].label; }
 
     public final Array<Item> items = new Array<>();
     /** Per row: the index into Level.ALL of a LEVEL row, else -1. */
     public final IntArray levelOf = new IntArray();
+    /** Per row: the surfer clip (Surfer.CLIPS) of a CLIP row, else -1. */
+    public final IntArray clipOf = new IntArray();
+    /**
+     * True while the menu shows the IK test (designer, 2026-12-08): Back, then one row per surfer clip; the
+     * selected row plays on the surfer, framed close, right of the panel.
+     */
+    public boolean ikPage;
+    /** Whether the IK test row is offered (the surfer's file loaded). */
+    public boolean ikTest = true;
     public int selected;
     /** The mode being flown, shown on its row; null before the first pick. */
     public GameMode playing;
@@ -126,15 +138,19 @@ public final class MainMenu {
      */
     public void open(boolean inGame, GameMode current, int level, boolean canQuit) {
         levelsPage = false;
+        ikPage = false;
         title = !inGame;
         items.clear();
         levelOf.clear();
+        clipOf.clear();
         if (inGame) items.add(Item.RESUME);
-        items.addAll(Item.CAMPAIGN, Item.RACE, Item.SENSITIVITY);
+        items.addAll(Item.CAMPAIGN, Item.RACE);
+        if (ikTest) items.add(Item.IK_TEST);
+        items.add(Item.SENSITIVITY);
         if (inGame && level < 0) items.add(Item.LOOK);
         items.addAll(Item.VOLUME, Item.MUSIC, Item.EFFECTS);
         if (canQuit) items.add(Item.QUIT);
-        for (int i = 0; i < items.size; i++) levelOf.add(-1);
+        for (int i = 0; i < items.size; i++) { levelOf.add(-1); clipOf.add(-1); }
         playing = inGame && level < 0 ? current : null;   // a level shows on the Campaign row, not its mode's (null-safe: a file-only mode has no row)
         playingLevel = inGame ? level : -1;
         selected = inGame ? 0 : items.indexOf(Item.CAMPAIGN, true);
@@ -143,16 +159,49 @@ public final class MainMenu {
     /** The campaign's page: Back, then one row per level; the next level to play is selected. */
     public void openLevels() {
         levelsPage = true;
+        ikPage = false;
         items.clear();
         levelOf.clear();
+        clipOf.clear();
         items.add(Item.BACK);
         levelOf.add(-1);
-        for (int i = 0; i < Level.ALL.length; i++) { items.add(Item.LEVEL); levelOf.add(i); }
+        clipOf.add(-1);
+        for (int i = 0; i < Level.ALL.length; i++) { items.add(Item.LEVEL); levelOf.add(i); clipOf.add(-1); }
         int next = 0;   // the first open level not yet done, else the level flown, else the last open one
         while (next < Math.min(unlocked, Level.ALL.length) - 1 && done[next]) next++;
         if (playingLevel >= 0 && done[next]) next = playingLevel;
         selected = 1 + next;
     }
+
+    /**
+     * The IK test's page: Back, one row per surfer clip (`clips` of them), a row playing them all in turn with
+     * cross-fades (its clip index is `clips`, see {@link #isSequence}), and the 360 view; the stance is selected.
+     */
+    public void openIkTest(int clips) {
+        levelsPage = false;
+        ikPage = true;
+        items.clear();
+        levelOf.clear();
+        clipOf.clear();
+        items.add(Item.BACK);
+        levelOf.add(-1);
+        clipOf.add(-1);
+        for (int i = 0; i <= clips; i++) { items.add(Item.CLIP); levelOf.add(-1); clipOf.add(i); }
+        items.add(Item.ORBIT);
+        levelOf.add(-1);
+        clipOf.add(-1);
+        sequenceClip = clips;
+        selected = 1;
+    }
+
+    /** The clip index of the IK test's "all, with transitions" row. */
+    public int sequenceClip = -1;
+
+    /** True for the row that plays every clip in turn. */
+    public boolean isSequence(int clip) { return clip >= 0 && clip == sequenceClip; }
+
+    /** The clip on row i, or -1. */
+    public int clipAt(int row) { return row >= 0 && row < clipOf.size ? clipOf.get(row) : -1; }
 
     /** True if level i (index into Level.ALL) can be flown. */
     public boolean isUnlocked(int i) { return i >= 0 && i < Math.max(1, unlocked); }
@@ -208,7 +257,7 @@ public final class MainMenu {
             float k = (h - 32f) / panelH;
             scale *= k; rowH *= k; headerH *= k; footerH *= k; panelH = h - 32f;
         }
-        panelX = title ? Math.max(16f, Math.min(w * 0.06f, w - 16f - panelW)) : (w - panelW) / 2f;
+        panelX = title || ikPage ? Math.max(16f, Math.min(w * 0.06f, w - 16f - panelW)) : (w - panelW) / 2f;
         panelY = (h - panelH) / 2f;
         float pad = 24f * scale;
         trackX0 = panelX + panelW * 0.52f;

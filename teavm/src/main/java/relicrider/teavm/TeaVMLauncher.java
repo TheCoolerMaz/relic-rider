@@ -19,6 +19,15 @@ import relicrider.Soundtrack;
 /** Browser entry point, compiled to JavaScript by gdx-teavm (see teavm/build.gradle). */
 public class TeaVMLauncher {
     public static void main(String[] args) {
+        // Capture flags from the page URL, as the desktop's -P flags: ?bench=20&moves=0-30:W&dogfight=false
+        // sets relicrider.bench, relicrider.script (moves), relicrider.dogfight.
+        String query = locationSearch();
+        if (query.length() > 1) for (String kv : query.substring(1).split("&")) {
+            int eq = kv.indexOf('=');
+            if (eq <= 0) continue;
+            String k = kv.substring(0, eq), v = decode(kv.substring(eq + 1));
+            System.setProperty("relicrider." + ("moves".equals(k) ? "script" : k), v);
+        }
         WebApplicationConfiguration config = new WebApplicationConfiguration("canvas");
         config.width = 0;    // 0 x 0 = fill the browser window, or itch's iframe
         config.height = 0;
@@ -64,6 +73,12 @@ public class TeaVMLauncher {
                     @Override public void onFailure(String url) { System.out.println("[RelicRider] music not fetched: " + url); }
                 });
     }
+
+    @JSBody(script = "return window.location.search || '';")
+    private static native String locationSearch();
+
+    @JSBody(params = "s", script = "return decodeURIComponent(s);")
+    private static native String decode(String s);
 
     /**
      * Pointer lock with unadjustedMovement (raw, unaccelerated motion), requested inside the click
