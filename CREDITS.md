@@ -15,15 +15,16 @@ They are in `assets/music`, encoded to OGG from the original WAVs.
 
 ## Art
 
-3D models by **Cansel Temizkan**. Rigs, animations and textures by Nick (TheCoolerMaz). Made in
-[Blender](https://www.blender.org); the build scripts are in `art/`.
+3D modelling, rigging and animation by **Cansel Temizkan**, in [Blender](https://www.blender.org); the build
+scripts are in `art/`.
 
-Some of the art started from images and meshes generated locally with [ComfyUI](https://www.comfy.org):
+The textures are generated, and some of the models started from generated images and meshes, all made locally
+with [ComfyUI](https://www.comfy.org):
 
 - **The surfer** (`assets/models/surfer.skin`, `surfer_skin.png`): her concept image was refined with
   FLUX.2 (Black Forest Labs) and turned into a textured high-poly mesh with Pixal3D and TRELLIS.2 (Microsoft).
-  The game mesh is a hand retopology of it, rigged and animated by hand (her left hand is adapted from Nick's
-  own soldier model); her skin texture is baked from the generated mesh's colours, the jumpsuit painted over it.
+  The game mesh is a hand retopology of it, rigged and animated by hand; her skin texture is baked from the
+  generated mesh's colours, the jumpsuit painted over it.
 - **Her hair** (`surfer.hair`, `surfer_hair.png`): hair cards rendered procedurally in Blender
   (`art/surfer/make_hair_cards.py`), shaped after Nick's sketch.
 - **Props** (turret, balloon, core and their `*_detail.png`, `ring.png`): modelled in Blender after FLUX.2
