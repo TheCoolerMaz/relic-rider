@@ -8,7 +8,8 @@ Axes: Blender (x, y, z) -> game (-y, z, -x): the board's nose (Blender +X) is th
 the rider faces (Blender -Y) the game's +X (the right rail), up is +Y.
 Two parts: "suit" (all but the head and hands) and "skin"; the game paints both with the baked skin texture
 (textures/surfer_skin.png, bake_skin.py, copied to assets/models/) when the file has UVs, else in the theme's
-suit and skin colours. Vertices are split where a UV seam cuts them (same position, normal and weights).
+suit and skin colours. The copy is the bare bake: run paint_suit.py after this to paint her blue jumpsuit back on.
+Vertices are split where a UV seam cuts them (same position, normal and weights).
 Little-endian binary:
   "SRF3"; int nv; float pos[nv*3]; float nrm[nv*3]; short bone[nv*4]; float weight[nv*4]; float uv[nv*2]
       (uv: OpenGL's, v up from the image's bottom row, as Blender's)

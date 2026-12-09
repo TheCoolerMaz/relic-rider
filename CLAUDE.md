@@ -115,7 +115,9 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   Her skin (2026-12-08): the high poly's colour baked onto UVs (`bake_skin.py`, then `fill_texture.py` to fill
   the gutters), `assets/models/surfer_skin.png`; the file (SRF2) carries UVs, split at seams, and `SurferView` draws
   it with material id "painted" (`WorldShader.PAINTED`: the texture is the colour, not a detail map), ignoring the
-  theme's suit/skin. Weights come from the posing file: `take_skin_from.py <pose file>` into `surfer_rigged.blend`,
+  theme's suit/skin. Her blue jumpsuit (designer, 2026-12-09) is painted onto the game's copy by `paint_suit.py` over
+  the file's "suit" part (all but head and hands); `textures/surfer_skin.png` stays the bare bake, so rerun it after
+  `export_surfer.py`. Weights come from the posing file: `take_skin_from.py <pose file>` into `surfer_rigged.blend`,
   then `export_surfer.py` (which copies the texture). Preserve Volume and Corrective Smooth there are Blender only.
   The master character file (designer, 2026-12-09): `art/surfer/surfer_master.blend` is the character in T-pose and
   nothing else: no actions, no markers (`make_master.py` made it from `surfer_pose_rig_skin_v4.blend`, `master_tpose.py`
