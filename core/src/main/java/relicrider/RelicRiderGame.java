@@ -169,6 +169,10 @@ public final class RelicRiderGame extends ApplicationAdapter {
     // Race mode (race-brief.md)
     private RaceTrack track;
     private Race race;
+    /** Free flight's endless run (race-brief.md, "Endless run"); its fight is also {@link #dogfight}. Null otherwise. */
+    private Endless endless;
+    /** The endless run's best score as last saved to the player's Preferences. */
+    private float endlessSaved;
     private final Array<ModelInstance> gateInsts = new Array<>();
     private ModelInstance ghostInst;
     private ShapeRenderer shapes;
@@ -180,7 +184,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     // Dogfight mode (dogfight-brief.md)
     private Dogfight dogfight;
     private Model sphereModel, tracerModel, turretModel, barrelModel, balloonModel;
-    private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>();
+    /** Turrets (with their barrels) and balloons drawn this frame, pooled by kind: the endless run adds and drops targets as it goes. */
+    private final Array<ModelInstance> targetInsts = new Array<>(), barrelInsts = new Array<>(), balloonInsts = new Array<>();
     private final Array<ModelInstance> fxDraw = new Array<>(), fxPool = new Array<>();
     private boolean fireArmed;          // the click that grabs the mouse doesn't fire
     private float viewTime, hurtFlash, hurtAge = 99f;
@@ -282,6 +287,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         buildModels();
         buildWorld();
         if (race != null) spawnAtStart();
+        if (endless != null) startEndless();
         shapes = new ShapeRenderer();
 
         batch = new SpriteBatch();
@@ -301,6 +307,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             for (MainMenu.Item v : VOLUMES) menu.setStep(v, prefs.getInteger(prefKey(v), Mix.STEPS));
             theme = Theme.named(prefs.getString("look", theme.label));
             menu.unlocked = MathUtils.clamp(prefs.getInteger("levelsUnlocked", 1), 1, Level.ALL.length);
+            endlessSaved = prefs.getFloat("endlessBest", 0f);
+            if (endless != null) endless.best = Math.max(endless.best, endlessSaved);
             for (int i = 0; i < Level.ALL.length; i++) {
                 menu.done[i] = prefs.getBoolean("levelDone" + i, false);
                 levelBest[i] = prefs.getFloat("levelBest" + i, -1f);
@@ -464,7 +472,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 snapshot();
                 chase.snap();
                 flash((tunables.planetRadius > 0 ? "globe, radius " + (int) tunables.planetRadius + " m" : "flat world")
-                        + (dogfight != null ? ", dogfight" : race != null ? ", race" : ", free flight"));
+                        + (endless != null ? ", endless run" : dogfight != null ? ", dogfight" : race != null ? ", race" : ", free flight"));
             }
         } catch (Exception e) {
             flash("tunables.json error: " + e.getMessage());
@@ -567,7 +575,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
         world = new SkyWorld(7L, planet);
         builtRace = raceSignature();
         levelRun = level != null ? new LevelRun(level, world) : null;   // first: clears pillars round its rings and core
-        dogfight = tunables.dogfight ? new Dogfight(world, tunables, level) : null;   // clears pillars round its balloons
+        endless = tunables.race && !tunables.dogfight && level == null ? new Endless(world, 11L, tunables) : null;   // places around the pillars, clears none
+        if (endless != null) endless.best = endlessSaved;
+        dogfight = endless != null ? endless.fight : tunables.dogfight ? new Dogfight(world, tunables, level) : null;   // clears pillars round its balloons
         track = tunables.race && dogfight == null ? new RaceTrack(planet, level != null ? level.trackSeed : 11L, tunables) : null;
         race = track != null ? new Race(track) : null;
         levelPar = level != null ? LevelRun.par(level, track) : -1f;
@@ -609,12 +619,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         barrelInsts.clear();
         particles.clear();
         clouds = new Clouds(23L, planet, theme.cloudDensity);
-        if (dogfight != null) for (int ti = 0; ti < dogfight.targets.size; ti++) {
-            Dogfight.Target g = dogfight.targets.get(ti);
-            ModelInstance inst = new ModelInstance(g.kind == Dogfight.TURRET ? turretModel : g.kind == Dogfight.BALLOON ? balloonModel : sphereModel);
-            targetInsts.add(inst);
-            barrelInsts.add(g.kind == Dogfight.TURRET ? new ModelInstance(barrelModel) : null);
-        }
+        balloonInsts.clear();
         buildRings();
 
         // The globe's horizon hides the far side, so the view can reach much further than the
@@ -854,7 +859,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         ringShape = theme.ringShape();
         ModelBuilder mb = new ModelBuilder();
         long pn = Usage.Position | Usage.Normal;
-        if (track == null && levelRun == null) {
+        if (track == null && levelRun == null && endless == null) {
             mb.begin();
             MeshPartBuilder rp = mb.part("ring", GL20.GL_TRIANGLES, pn,
                     new Material("ring", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
@@ -867,7 +872,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 ringInsts.add(inst);
                 ringCentres.add(m.getTranslation(new Vector3()));
             }
-        } else if (track != null) {   // race gates: big upright rings facing the camera, coloured by state each frame
+        } else if (track != null || endless != null) {   // race gates: big upright rings facing the camera, coloured by state each frame
             mb.begin();
             MeshPartBuilder gp = mb.part("gate", GL20.GL_TRIANGLES, pn,
                     new Material("gate", ColorAttribute.createDiffuse(Color.WHITE), ColorAttribute.createEmissive(Color.BLACK)));
@@ -875,7 +880,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             Meshes.ring(gp, ringShape, open + GATE_BAR / 2f, GATE_BAR / 2f, 48, 8);
             Model gateModel = mb.end();
             ringModels.add(gateModel);
-            for (int i = 0; i < track.gates.size; i++) gateInsts.add(new ModelInstance(gateModel));
+            int n = track != null ? track.gates.size : Endless.SLOTS;   // the endless run: one ring per slot, reused as gates are made
+            for (int i = 0; i < n; i++) gateInsts.add(new ModelInstance(gateModel));
         }
         ringAge = new float[ringInsts.size];
         gateAge = new float[gateInsts.size];
@@ -956,11 +962,11 @@ public final class RelicRiderGame extends ApplicationAdapter {
         float turn = ringTurn();
         if (gatePassed >= 0 && gatePassed < gateInsts.size) {
             gateAge[gatePassed] = 0f;
-            Color c = gatePassed == 0 ? GATE_START : GATE_NEXT;
+            Color c = gatePassed == 0 && track != null ? GATE_START : GATE_NEXT;
             rax.set(chase.cam.up).crs(raz.set(chase.cam.direction).scl(-1f)).nor();
             ray.set(raz).crs(rax);
             float open = ringShape.openingWithin(tunables.raceGateRadius, GATE_BAR);
-            particles.ringBurst(track.gates.get(gatePassed).centre, rax, ray, carry, ringShape, open + GATE_BAR / 2f,
+            particles.ringBurst((track != null ? track.gates.get(gatePassed) : endless.slots.get(gatePassed)).centre, rax, ray, carry, ringShape, open + GATE_BAR / 2f,
                     turn, c.r, c.g, c.b);
         }
         gatePassed = -1;
@@ -1093,6 +1099,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
      */
     private void spawnBoard() {
         board.reset(tunables);
+        if (endless != null) { spawnEndless(); return; }
         if (spawnAtSunHeight()) return;
         String at = System.getProperty("relicrider.spawnAt");   // capture runs: -PspawnAt=<metres>,<bearing deg>
         if (at != null) {
@@ -1402,7 +1409,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
             buildWorld();   // also a new planet size or relief from the file: collision must match what is drawn
         crashHold = fadeIn = hurtFlash = 0f;   // a crash's hold mustn't carry into the new run and reset it
 
-        if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
+        saveEndlessBest();
+        if (endless != null) startEndless();
+        else if (dogfight != null) { dogfight.restart(tunables); spawnBoard(); }
         else if (race != null) { race.restart(); spawnAtStart(); }
         else spawnBoard();
         if (levelRun != null) levelRun.restart();
@@ -1553,7 +1562,12 @@ public final class RelicRiderGame extends ApplicationAdapter {
         crashHold = 0f;   // R during a crash's hold resets once, not again when the hold runs out
         if (levelRun != null && restart) { levelRun.restart(); introTime = 0f; }
         else if (levelRun != null) levelRun.onDeath();
-        if (dogfight != null) {
+        if (endless != null) {
+            saveEndlessBest();
+            startEndless();
+            clearEffects();
+            why = "run restarted";
+        } else if (dogfight != null) {
             dogfight.restart(tunables);
             spawnBoard();
             clearEffects();
@@ -1571,13 +1585,58 @@ public final class RelicRiderGame extends ApplicationAdapter {
         Tunables t = tunables;
         return t.race + "/" + t.dogfight + "/" + t.pursuit + "/" + t.dogfightTurrets + "/" + t.dogfightBalloons + "/" + t.targetHitRadius
                 + "/" + t.raceGates + "/" + t.raceLoopRadius + "/" + t.raceWobble + "/" + t.raceMinHeight
-                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius + "/" + (level != null ? level.number : 0);
+                + "/" + t.raceMaxHeight + "/" + t.raceGateRadius + "/" + t.endlessLegMin + "/" + t.endlessLegMax + "/" + t.endlessTurn
+                + "/" + (level != null ? level.number : 0);
     }
 
     /** 300 m before the start/finish gate, lined up with it, at spawn speed. */
     private void spawnAtStart() {
         RaceTrack.Gate g = track.gates.first();
         board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, -300f), g.forward, tunables.spawnSpeed);
+    }
+
+    /**
+     * The endless run: 300 m before its first gate, or after going down just past the last gate
+     * flown by (through it or not), facing the next.
+     */
+    private void spawnEndless() {
+        RaceTrack.Gate g = endless.behind();
+        if (g == null) {
+            g = endless.gate(0);
+            board.resetTo(tunables, new Vector3(g.centre).mulAdd(g.forward, -300f), g.forward, tunables.spawnSpeed);
+        } else {   // facing the next gate: a sharp turn after the last one no longer starts with a miss
+            Vector3 toNext = new Vector3(endless.gate(endless.next).centre).sub(g.centre).nor();
+            board.resetTo(tunables, new Vector3(g.centre).mulAdd(toNext, 20f), toNext, tunables.raceRespawnSpeed);
+        }
+    }
+
+    /** One step of the endless run: the fight, the gates (a pass boosts and bursts its ring like a race gate's), the combo. */
+    private void endlessStep() {
+        int gate = endless.next;
+        int r = endless.step(prevPos, board, input.fire, tunables, STEP);
+        if (r == Endless.NONE) return;
+        if (r == Endless.MISS) flash("Missed a gate");
+        int flown = r == Endless.PASS ? gate : endless.next - 1;   // a skipped gate's miss may come with the next one flown
+        if (r == Endless.PASS || endless.next - gate > 1) {
+            ringBoost(-1 - flown, GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b);
+            gatePassed = flown % Endless.SLOTS;
+        }
+    }
+
+    /** The endless run from its first gate, the board lined up before it. */
+    private void startEndless() {
+        endless.restart(tunables);
+        String skip = System.getProperty("relicrider.endlessGate");   // captures: -PendlessGate=<n> starts n gates into the run
+        if (skip != null) for (int i = Integer.parseInt(skip); i > 0; i--) endless.pass(tunables);
+        spawnBoard();
+    }
+
+    /** The endless run's best into the player's Preferences, if it beat what is there. */
+    private void saveEndlessBest() {
+        if (endless == null || prefs == null || endless.best <= endlessSaved) return;
+        endlessSaved = endless.best;
+        prefs.putFloat("endlessBest", endlessSaved);
+        prefs.flush();
     }
 
     /** Just past the last gate passed (the clock keeps running), or back to the start. */
@@ -1631,7 +1690,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             if (script != null) script.fill(stepCount * STEP, input); else fillLiveInput();
             stepCount++;
             if (dogfight != null && dogfight.dead) {   // shot down: the wreck waits out the pause
-                dogfight.step(board, false, tunables, STEP);
+                if (endless != null) endless.step(prevPos, board, false, tunables, STEP);
+                else dogfight.step(board, false, tunables, STEP);
                 if (dogfight.takeRespawn()) {
                     if (levelRun != null) levelRun.onDeath();
                     spawnBoard();
@@ -1645,7 +1705,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             board.step(input, tunables, STEP);
             boolean crash = board.crashed, pillar = !crash && world.hitsPillarAlong(prevPos, board.pos, 0.6f);
             if (dogfight != null) {
-                if (crash || pillar) dogfight.die(board.pos, Dogfight.DOWN_CRASH);
+                if (crash || pillar) { dogfight.die(board.pos, Dogfight.DOWN_CRASH); saveEndlessBest(); }
+                else if (endless != null) endlessStep();
                 else dogfight.step(board, input.fire, tunables, STEP);
             } else if (crash || pillar) startCrash(crash ? "Crashed" : "Hit a pillar", crash);
             else if (race != null) {
@@ -1657,7 +1718,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 }
                 if (msg != null) flash(msg);
             }
-            if (track == null && levelRun == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
+            if (track == null && levelRun == null && endless == null && !crash && !pillar && (dogfight == null || !dogfight.dead)) {   // scenery rings
                 int ring = world.ringAlong(prevPos, board.pos);
                 if (ring >= 0) {
                     ringBoost(ring, theme.ringSpark[0], theme.ringSpark[1], theme.ringSpark[2]);
@@ -1792,6 +1853,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 modelBatch.render(ghostInst, env);
             }
         }
+        if (endless != null) renderEndlessGates(delta);
         if (boardShown) modelBatch.render(shadow);
         modelBatch.end();
 
@@ -1807,6 +1869,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             float p = 1f - boostFx;
             billboards.glow(drawPos, 4f + 14f * p, boostColor.r, boostColor.g, boostColor.b, 0.6f * boostFx * boostFx);
         }
+        if (endless != null) billboards.glow(endless.gate(endless.next).centre, tunables.raceGateRadius * 2.8f,
+                GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));
         if (race != null) billboards.glow(track.gates.get(race.next).centre, tunables.raceGateRadius * 2.8f,
                 GATE_NEXT.r, GATE_NEXT.g, GATE_NEXT.b, 0.12f + 0.05f * MathUtils.sin(viewTime * 5f));
         if (levelRun != null) levelGlows();
@@ -1815,7 +1879,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         drawScreenFx(delta);
         if (menuOpen) drawMenu();
         else if (hudShown) {
-            if (race != null) drawGateMarker();
+            if (race != null || endless != null) drawGateMarker();
             if (levelRun != null) drawLevelMarkers();
             if (dogfight != null) drawDogfightOverlay(delta);
             drawHud(delta);
@@ -1832,6 +1896,30 @@ public final class RelicRiderGame extends ApplicationAdapter {
     }
 
     private final Vector3 bx = new Vector3(), by = new Vector3(), bz = new Vector3();
+
+    /** The endless run's gates: the one just flown by, the next (green) and those made ahead; a slot's ring follows its gate. */
+    private void renderEndlessGates(float delta) {
+        endlessDrawn.clear();
+        for (int i = Math.max(0, endless.next - 1); i < endless.made; i++) {
+            int k = i % Endless.SLOTS;
+            Color c = i == endless.next ? GATE_NEXT : i < endless.next ? GATE_DONE : GATE_AHEAD;
+            ModelInstance gi = gateInsts.get(k);
+            Material gm = gi.materials.get(0);
+            ((ColorAttribute) gm.get(ColorAttribute.Diffuse)).color.set(c);
+            if (!paused()) gateAge[k] += delta;
+            float flash = ringFlash(gateAge[k]), pop = ringPop(gateAge[k]);
+            ((ColorAttribute) gm.get(ColorAttribute.Emissive)).color.set(c).mul(i == endless.next ? 0.55f : 0.2f)
+                    .add(GATE_NEXT.r * flash, GATE_NEXT.g * flash, GATE_NEXT.b * flash, 0f);
+            billboard(gi, endless.slots.get(k).centre);
+            float turn = ringTurn();
+            if (turn != 0f) gi.transform.rotate(0f, 0f, 1f, turn);
+            if (pop != 1f) gi.transform.scale(pop, pop, pop);
+            endlessDrawn.add(gi);
+        }
+        modelBatch.render(endlessDrawn, env);
+    }
+
+    private final Array<ModelInstance> endlessDrawn = new Array<>();
 
     /**
      * Turn a ring (mesh facing +Z) parallel to the screen. Facing the camera's position instead
@@ -1850,7 +1938,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         shapes.setProjectionMatrix(hudMatrix.setToOrtho2D(0, 0, w, h));
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        drawMarker(track.gates.get(race.next).centre, GATE_NEXT, 8f, 12f);
+        drawMarker((race != null ? track.gates.get(race.next) : endless.gate(endless.next)).centre, GATE_NEXT, 8f, 12f);
         shapes.end();
     }
 
@@ -1919,7 +2007,9 @@ public final class RelicRiderGame extends ApplicationAdapter {
                             : tmpV.setZero(), g != null && g.kind == Dogfight.PURSUER ? 0.8f : 1f);
                     if (dist < 400f) feel.add(0.2f * (1f - dist / 400f));
                     if (wind != null) wind.boom(MathUtils.clamp(1.2f - dist / 900f, 0.25f, 1f));
-                    flash(g != null && g.kind == Dogfight.PURSUER ? "Pursuer down" : g != null && g.kind == Dogfight.BALLOON ? "Balloon down" : "Target down");
+                    String what = g != null && g.kind == Dogfight.PURSUER ? "Pursuer down" : g != null && g.kind == Dogfight.BALLOON ? "Balloon down"
+                            : g != null && g.kind == Dogfight.TURRET && endless != null ? "Turret down" : "Target down";
+                    flash(endless != null ? what + "  " + combo(endless.combo) : what);   // the combo it raised (Endless steps before the view takes events)
                     break;
                 }
                 case Dogfight.EV_SHIELD: {   // rounds on the sealed core: sparks on the shell, and why
@@ -1993,7 +2083,7 @@ public final class RelicRiderGame extends ApplicationAdapter {
 
     /** Targets, rounds, shells and effects. Inside modelBatch.begin/end. */
     private void renderDogfight(float delta, float alpha) {
-        int enemies = 0;
+        int enemies = 0, turrets = 0, balloons = 0;
         for (int i = 0; i < dogfight.targets.size; i++) {
             Dogfight.Target g = dogfight.targets.get(i);
             if (g.kind == Dogfight.PURSUER) {   // added per wave, after the fixed targets
@@ -2010,7 +2100,16 @@ public final class RelicRiderGame extends ApplicationAdapter {
                 continue;
             }
             if (g.kind == Dogfight.CORE) continue;   // drawn with its level (renderLevel)
-            ModelInstance inst = targetInsts.get(i), barrel = barrelInsts.get(i);
+            if (g.kind == Dogfight.BALLOON && !g.alive) continue;
+            ModelInstance inst, barrel = null;
+            if (g.kind == Dogfight.BALLOON) {
+                while (balloonInsts.size <= balloons) balloonInsts.add(new ModelInstance(balloonModel));
+                inst = balloonInsts.get(balloons++);
+            } else {
+                while (targetInsts.size <= turrets) { targetInsts.add(new ModelInstance(turretModel)); barrelInsts.add(new ModelInstance(barrelModel)); }
+                inst = targetInsts.get(turrets);
+                barrel = barrelInsts.get(turrets++);
+            }
             Material mat = inst.materials.get(0);
             Color diffuse = ((ColorAttribute) mat.get(ColorAttribute.Diffuse)).color;
             Color body = ((ColorAttribute) mat.get(ColorAttribute.Emissive)).color.set(Color.BLACK);
@@ -2565,7 +2664,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
             fonts.draw(batch, fonts.ui, "slip " + Math.round(Math.abs(board.slipDeg)) + "°", sx0 - 16f * k, sy0 + 18f * k, 17f * k, HUD_MUTED, Align.right);
 
         if (race != null) drawRacePanel(m, panelY, k);
-        if (dogfight != null) drawDogfightPanel(m, panelY, k);
+        if (endless != null) drawEndlessPanel(m, panelY, k);
+        else if (dogfight != null) drawDogfightPanel(m, panelY, k);
         if (levelRun != null) {
             float oy = panelY - (race != null ? 128f : dogfight != null ? (showMeters() ? 152f : 76f) : 76f) * k;
             if (!levelRun.complete) {   // what to do (accent), then the rings left (green), each on its own short line
@@ -2647,6 +2747,32 @@ public final class RelicRiderGame extends ApplicationAdapter {
         fonts.draw(batch, fonts.display, hero, x, top, 38f * k, heroC, Align.left);
         if (tunables.pursuit && !dogfight.dead && !dogfight.cleared && !dogfight.wavesHeld) sub += "     " + clock(levelRun != null ? levelRun.time : dogfight.time);
         fonts.draw(batch, fonts.ui, sub, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+        drawMeterLabels(x, top, k);
+    }
+
+    /** Score and combo (the hero), the next gate, its distance and the best: top left, the meters under them. */
+    private void drawEndlessPanel(float x, float top, float k) {
+        if (dogfight.dead) {
+            fonts.draw(batch, fonts.display, downWhy(false), x, top, 38f * k, HUD_BAD, Align.left);
+            fonts.draw(batch, fonts.ui, "Combo lost     Score " + (int) endless.score, x, top - 46f * k, 17f * k, HUD_MUTED, Align.left);
+            return;
+        }
+        fonts.draw(batch, fonts.ui, "Score", x, top, 16f * k, HUD_MUTED, Align.left);
+        float sw = fonts.draw(batch, fonts.display, String.valueOf((int) endless.score), x, top - 18f * k, 38f * k, HUD_TEXT, Align.left);
+        if (endless.combo > 1f) fonts.draw(batch, fonts.display, combo(endless.combo), x + sw + 14f * k, top - 18f * k, 38f * k, MENU_ACCENT, Align.left);
+        RaceTrack.Gate g = endless.gate(endless.next);
+        fonts.draw(batch, fonts.ui, "Gate " + (endless.next + 1) + "     " + Math.round(g.centre.dst(board.pos)) + " m     Best " + (int) endless.best,
+                x, top - 64f * k, 17f * k, HUD_MUTED, Align.left);
+        drawMeterLabels(x, top, k);
+    }
+
+    /** "x2.5", "x3": the combo as the panel and the flashes say it. */
+    static String combo(float c) {
+        return Math.abs(c - Math.round(c)) < 0.01f ? "x" + Math.round(c) : String.format(java.util.Locale.ROOT, "x%.1f", c);
+    }
+
+    /** The health and gun meters' labels (the bars are drawn in the shapes pass), while they show. */
+    private void drawMeterLabels(float x, float top, float k) {
         if (!showMeters()) return;
         fonts.draw(batch, fonts.ui, "Health", x, top - 92f * k, 16f * k, HUD_MUTED, Align.left);
         boolean hot = dogfight.gun.overheated();

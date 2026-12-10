@@ -16,7 +16,6 @@ public final class RaceTrack {
     }
 
     public final Array<Gate> gates = new Array<>();
-    private final Vector3 tmp = new Vector3(), hit = new Vector3();
 
     public RaceTrack(Planet planet, long seed, Tunables t) {
         RandomXS128 rng = new RandomXS128(seed);
@@ -77,11 +76,15 @@ public final class RaceTrack {
      * you see" is "close to its centre". The closest point of the whole step counts, so a fast
      * step (46 m at 2.8 km/s) cannot skip over a gate.
      */
-    public boolean crosses(Gate g, Vector3 a, Vector3 b) {
-        hit.set(b).sub(a);
-        float len2 = hit.len2();
-        float f = len2 > 1e-9f ? MathUtils.clamp(tmp.set(g.centre).sub(a).dot(hit) / len2, 0f, 1f) : 0f;
-        return hit.scl(f).add(a).dst(g.centre) <= g.radius;
+    public boolean crosses(Gate g, Vector3 a, Vector3 b) { return crossesGate(g, a, b); }
+
+    /** {@link #crosses} without a track (the endless run's gates). */
+    public static boolean crossesGate(Gate g, Vector3 a, Vector3 b) {
+        float hx = b.x - a.x, hy = b.y - a.y, hz = b.z - a.z, len2 = hx * hx + hy * hy + hz * hz;
+        float cx = g.centre.x - a.x, cy = g.centre.y - a.y, cz = g.centre.z - a.z;
+        float f = len2 > 1e-9f ? MathUtils.clamp((cx * hx + cy * hy + cz * hz) / len2, 0f, 1f) : 0f;
+        float dx = cx - hx * f, dy = cy - hy * f, dz = cz - hz * f;
+        return dx * dx + dy * dy + dz * dz <= g.radius * g.radius;
     }
 
     /** Length of the loop through the gate centres, metres. */

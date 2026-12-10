@@ -21,6 +21,11 @@ import com.badlogic.gdx.utils.Array;
  * Levels (levels-brief.md, built with a Level): turret clusters where the level puts them, turrets
  * alongside pursuers, waves held until the level releases them (the heist), healing, and a cease
  * fire once the level is won.
+ *
+ * Open (the endless run, `Endless`): nothing placed and no waves; the run adds turrets beside its
+ * gates and hunters ahead of the player as it goes, and takes them away once they are behind.
+ * Pursuers hold their post on the player, dying revives in place (the run puts the board back),
+ * and nothing is ever cleared.
  */
 public final class Dogfight {
     public static final int BALLOON = 0, TURRET = 1, PURSUER = 2, CORE = 3;
@@ -42,6 +47,8 @@ public final class Dogfight {
         public int state;                           // turret: IDLE, WARN, BURST, RELOAD
         public float timer, shotTimer;
         public int shellsLeft;
+        /** Free for whoever placed it: the endless run keeps the gate a turret guards here. */
+        public int tag;
         // The read of the player taken when the glow ends; the whole burst is aimed from it, so a
         // change of manoeuvre after the glow dodges every shell (dogfight-brief.md).
         final Vector3 readPos = new Vector3(), readVel = new Vector3(), readOmega = new Vector3();
@@ -83,6 +90,9 @@ public final class Dogfight {
     public float waveTimer;         // s until the pending wave spawns
     public boolean spawnPending;
     public int pursuerCrashes, pursuerKills;   // this wave set: shot down by the player vs flown into something
+    public int turretKills;                    // turrets the player has shot down since the last restart
+    /** No placed targets, no waves, never cleared: the endless run feeds it (see the class comment). */
+    public final boolean open;
 
     // The player as the pursuers perceive them: position and velocity each step, so a pilot can
     // read them pursuerReaction late.
@@ -106,10 +116,16 @@ public final class Dogfight {
 
     public Dogfight(SkyWorld world, Tunables t) { this(world, t, null); }
 
-    public Dogfight(SkyWorld world, Tunables t, Level level) {
+    public Dogfight(SkyWorld world, Tunables t, Level level) { this(world, t, level, false); }
+
+    /** An open dogfight (the endless run's): starts empty, see the class comment. */
+    public static Dogfight open(SkyWorld world, Tunables t) { return new Dogfight(world, t, null, true); }
+
+    private Dogfight(SkyWorld world, Tunables t, Level level, boolean open) {
         this.world = world;
         this.planet = world.planet;
         this.level = level;
+        this.open = open;
         for (int i = 0; i < HIST; i++) { histPos[i] = new Vector3(); histVel[i] = new Vector3(); }
         placeTargets(t);
         restart(t);
@@ -119,7 +135,7 @@ public final class Dogfight {
 
     /** Balloons down the spawn run; turrets on pillar tops in two clusters, so their fire overlaps. */
     private void placeTargets(Tunables t) {
-        if (t.pursuit && level == null) return;   // phase B answers its own question first: pursuers only
+        if (open || (t.pursuit && level == null)) return;   // phase B answers its own question first: pursuers only
         for (int i = 0; i < t.dogfightBalloons; i++) {
             Target g = new Target();
             g.kind = BALLOON;
@@ -214,6 +230,46 @@ public final class Dogfight {
         return n;
     }
 
+    /** Open dogfights: a turret on pillar `p`'s top, armed, `tag` kept on it. */
+    public Target addTurret(SkyWorld.Pillar p, int tag, Tunables t) {
+        Target g = new Target();
+        g.kind = TURRET;
+        g.radius = t.targetHitRadius;
+        g.up.set(p.up);
+        g.pos.set(p.base).mulAdd(p.up, p.height + 2.5f);   // sits on the top, as placeCluster's
+        g.prevPos.set(g.pos);
+        g.aim.set(g.up);
+        g.hp = t.turretHp;
+        g.alive = true;
+        g.timer = rng.nextFloat() * 0.5f;
+        g.tag = tag;
+        targets.add(g);
+        return g;
+    }
+
+    /** Open dogfights: a hunter at `pos`, nose along `dir`, hunting the player from the start. */
+    public Target addPursuer(Vector3 pos, Vector3 dir, long seed, Tunables t) {
+        Pursuer p = new Pursuer(seed);
+        p.spawn(t, pos, dir, 300f);
+        Target g = new Target();
+        g.kind = PURSUER;
+        g.body = p;
+        g.radius = t.pursuerHitRadius;
+        g.hp = t.pursuerHp;
+        g.alive = true;
+        g.pos.set(p.body.pos);
+        g.prevPos.set(g.pos);
+        g.up.set(p.body.up);
+        targets.add(g);
+        return g;
+    }
+
+    /** Take target i away (the run has left it behind); the lock lets go of it. */
+    public void removeTarget(int i) {
+        if (locked == targets.get(i)) locked = null;
+        targets.removeIndex(i);
+    }
+
     // ---- Wave -----------------------------------------------------------------------------------
 
     /** Everything back: full health, every target, timer at zero. */
@@ -231,8 +287,9 @@ public final class Dogfight {
         playerOmega.setZero();
         playerAccel = 0;
         histCount = 0;
-        pursuerCrashes = pursuerKills = 0;
-        if (t.pursuit) { wave = 1; startWave(); }
+        pursuerCrashes = pursuerKills = turretKills = 0;
+        if (open) { targets.clear(); wave = 0; spawnPending = false; }
+        else if (t.pursuit) { wave = 1; startWave(); }
         for (int ti = 0; ti < targets.size; ti++) {
             Target g = targets.get(ti);
             g.alive = true;
@@ -364,7 +421,7 @@ public final class Dogfight {
         if (dead) {
             deadTimer -= dt;
             if (deadTimer <= 0f) {
-                if (ceaseFire) revive(t);   // the level is won: back at spawn, nothing rebuilt or rearmed
+                if (ceaseFire || open) revive(t);   // the level is won, or the endless run: nothing rebuilt or rearmed
                 else if (restartsWhole(t)) restart(t); else restartWave(t);
                 respawn = true;
                 return;
@@ -373,11 +430,11 @@ public final class Dogfight {
             time += dt;
         }
         for (int ti = 0; ti < targets.size; ti++) { Target g = targets.get(ti); g.prevPos.set(g.pos); }
-        if (t.pursuit && spawnPending && !dead && !wavesHeld) {
+        if (t.pursuit && !open && spawnPending && !dead && !wavesHeld) {
             waveTimer -= dt;
             if (waveTimer <= 0f) { spawnWave(board, t); spawnPending = false; }
         }
-        if (t.pursuit) updatePursuers(board, t, dt);
+        if (t.pursuit || open) updatePursuers(board, t, dt);
         // Rounds already in the air move first; rounds fired now leave from where the board is
         // at the end of this step and first move next step (moving them now put flak one step
         // behind its aim, ~5 m at 320 m/s).
@@ -390,7 +447,7 @@ public final class Dogfight {
             g.hitFlash = Math.max(0f, g.hitFlash - dt);
             if (g.kind == TURRET && g.alive) updateTurret(g, board, t, dt);
         }
-        if (t.pursuit && !cleared && !dead && !spawnPending && !wavesHeld && pursuersAlive() == 0) {
+        if (t.pursuit && !open && !cleared && !dead && !spawnPending && !wavesHeld && pursuersAlive() == 0) {
             if (wave >= Math.max(1, t.pursuitWaves)) {
                 cleared = true;
                 lastTime = time;
@@ -405,7 +462,7 @@ public final class Dogfight {
         }
         // Turrets (or, with none, balloons) all down clears a dogfight; pursuit clears on its waves.
         boolean fixedDown = turretCount() > 0 ? turretsAlive() == 0 : balloonCount() > 0 && balloonsAlive() == 0;
-        if (!t.pursuit && !cleared && !dead && fixedDown) {
+        if (!t.pursuit && !open && !cleared && !dead && fixedDown) {
             cleared = true;
             lastTime = time;
             if (best < 0 || time < best) best = time;
@@ -643,6 +700,7 @@ public final class Dogfight {
             Target g = targets.get(ti);
             if (g.kind != PURSUER || !g.alive) continue;
             Pursuer p = g.body;
+            if (open) p.post.set(board.pos);   // the run moves on: a hunter that loses the player comes looking where they are
             boolean wasAware = p.aware;
             // Committed to a ram (last step), it reads the player pursuerRamReaction late, not
             // pursuerReaction: at 0.35 s a player merely keeping their nose on it turned 30-40 deg/s
@@ -666,7 +724,7 @@ public final class Dogfight {
                 die(board.pos, DOWN_RAM);
                 continue;
             }
-            if (level == null) {   // scenery rings boost pursuers by the player's rule; a level neither draws them nor boosts with them
+            if (level == null && !open) {   // scenery rings boost pursuers by the player's rule; a level and the endless run neither draw them nor boost with them
                 int ring = world.ringAlong(before, p.body.pos);
                 if (ring >= 0) p.body.boostThrough(ring, t);
             }
@@ -922,6 +980,7 @@ public final class Dogfight {
             if (hitT.hp <= 0f) {
                 hitT.alive = false;
                 if (hitT.kind == PURSUER) pursuerKills++;
+                else if (hitT.kind == TURRET) turretKills++;
                 event(EV_DOWN, hitT.pos, hitT.up);
             }
             return true;

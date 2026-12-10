@@ -47,6 +47,19 @@ public final class Tunables {
     public float raceGateRadius = 15f;
     public float raceRespawnSpeed = 100f;// m/s after a crash, just past the last gate passed
 
+    // Endless run (race-brief.md, "Endless run"): Free flight's track, generated ahead as you fly,
+    // wandering round the globe; turrets beside its gates, hunters from the second tier. Gates use
+    // raceGateRadius and raceMin/MaxHeight.
+    public float endlessLegMin = 350f;   // m between gates (the loop's measured 352-636)
+    public float endlessLegMax = 600f;
+    public float endlessTurn = 35f;      // deg each leg may turn from the last, either way
+    public int endlessTierGates = 12;    // gates per tier (~20 s at cruise); each tier adds turrets and a hunter
+    public int endlessMaxHunters = 4;    // hunters alive at once, at most (tier n allows n)
+    public float endlessGateHeal = 6f;   // health back per gate flown through (~3.5 hp/s at a gate every 1.7 s)
+    public float endlessTurretCombo = 0.5f; // combo added per turret shot down
+    public float endlessHunterCombo = 1f;   // per hunter down (shot, or flown into the scenery chasing you)
+    public float endlessComboMax = 8f;   // combo cap
+
     // Dogfight mode, phase A (dogfight-brief.md): a gun, target balloons and flak turrets on pillar
     // tops. Wins over race when both are on.
     public boolean dogfight = false;

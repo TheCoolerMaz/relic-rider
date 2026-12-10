@@ -66,3 +66,37 @@ TODO
 ## Decision
 
 Decision: TODO
+
+## Endless run (2026-12-10)
+
+Free flight (the menu's "Free flight", `GameMode.RACE` with no level) is no longer the 20-gate loop:
+it is an endless run (`Endless`, tested in `EndlessTest`). Campaign races keep `RaceTrack` and laps.
+Designer's pick (2026-12-10): a combo that never ends, over a countdown.
+
+- **Track:** gates made as you fly, `AHEAD` 6 past the next, in `SLOTS` 10 reused rings. Each leg
+  turns up to `endlessTurn` 35 deg either way, pulled a third of the way back toward a course that
+  drifts 8 deg a gate, so the track wanders but keeps going round the globe (it reaches the far
+  side, 15.6 km off, within 150 gates). Legs `endlessLegMin`-`Max` 350-600 m, gates
+  `raceMinHeight`-`MaxHeight` above the ground, lifted where the leg would dip within 25 m of a hill.
+  Nothing is cleared: a gate must stand 20 m clear of pillars with a straight leg 8 m clear of them;
+  tries widen the turn until one fits (1 of 1800 gates over 12 seeds had to be placed high instead).
+  The flat world circles its scenery ~1.2 km out.
+- **Score:** each gate adds the combo (x1 to `endlessComboMax` 8). A turret down adds
+  `endlessTurretCombo` 0.5, a pursuer down 1 (shot, or flown into the scenery chasing you). A
+  missed gate (its plane crossed outside the ring, within 800 m) or going down resets it to x1.
+  Best score is the player's own (Preferences `endlessBest`).
+- **Health:** each gate heals `endlessGateHeal` 6 (~3.5 hp/s at a gate every 1.7 s): racing keeps
+  you alive through scattered flak (8 a shell), not through a turret's whole burst or a pursuer
+  on your tail (6 a round at 8 rounds/s). Shot down, rammed or crashed: 2 s, then back just past
+  the last gate, facing the next, full health, combo lost.
+- **Enemies, by tier** (`endlessTierGates` 12 gates, ~20 s): a turret beside a gate (on a perch
+  150-450 m from it that can see it) with chance 0 in the first 4 gates, then 20 % rising 8 points
+  a tier to 60 %; taken away 2 gates behind. Pursuers: none in tier 0; tier n keeps up to n alive
+  (`endlessMaxHunters` 4), one called in per gate flown (not the first 2 gates of a tier), ~2 km
+  ahead on the track and 300 m to a side, nose on the player. Loitering calls in nobody, so the
+  combo can't be farmed off endless pursuers. Pursuers that lose you by 4 km are taken away.
+  Turret placement draws from its own random stream, so retuning enemies leaves the track as it was.
+- Captures: `-PendlessGate=<n>` starts n gates in.
+
+Predicted: a gate every 1.6-1.9 s at 250-320 m/s; a clean tier-0 run scores ~12 per 20 s at x1;
+killing one pursuer and two turrets doubles the rate. Not yet playtested.

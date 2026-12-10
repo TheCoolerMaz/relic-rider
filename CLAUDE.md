@@ -65,6 +65,10 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   ties a structure's boxes (`clearAround` removes whole groups), `perch` marks tops a turret may use.
 - Race mode: `RaceTrack` (gates, crossing), `Race` (laps, timer, ghost), both pure and tested in
   `RaceTest`; the game wires them in `RelicRiderGame`. The racer's own brief is `race-brief.md`.
+- Free flight is the endless run (2026-12-10, `race-brief.md` "Endless run"): `Endless` (pure, `EndlessTest`) makes gates ahead
+  as you fly round the globe (placed clear of pillars, nothing cleared), scores gates x a combo that kills raise and a miss or
+  going down resets, and feeds an open `Dogfight` (`Dogfight.open`: no placed targets or waves) turrets beside its gates and
+  pursuers by tier. The game draws its gates from `Endless.slots`; turret, barrel and balloon instances are pooled by kind.
 - Dogfight mode (`dogfight-brief.md`): phase A built (gun, balloons, flak turrets): `Dogfight`, `Gun`,
   `Rounds`, pure and tested in `DogfightTest`; phase B built (pursuers: `Pursuer`, a pilot writing
   `BoardInput` from a delayed percept, tested in `PursuerTest`; `pursuit` true; on the menu only through the campaign).

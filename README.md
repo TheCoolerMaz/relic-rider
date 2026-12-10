@@ -82,7 +82,8 @@ Capture flags (for checking changes without playing):
 - `-PikTest=true` shows the IK test row on the main menu (hidden in the released game).
 - `-Pmenu=ikfly@<yaw>@<rise>@<zoom>` flies with the IK test's close view on the surfer (e.g. `ikfly@60@5@0.32`
   with `-Pmoves="0-20:W"` shows her hair streaming at cruise).
-- `-Prace=true` race mode for that run; `-Pdebug=true` shows the F3 debug HUD (flight readout,
+- `-Prace=true` Free flight's endless run for that run (`-PendlessGate=<n>` starts n gates in, with that tier's
+  turrets and pursuers); `-Pdebug=true` shows the F3 debug HUD (flight readout,
   mouse readout, every tunable) in the capture.
 - `-Plook=ember` captures in another visual type (`Theme.ALL`: `day`, `ember`, `relic`, `bronze`,
   `eclipse`); `scripts/capture_looks.sh <dir> [look ...]` captures each look in seven scenes plus a montage.

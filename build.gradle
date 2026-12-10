@@ -89,5 +89,7 @@ project(':lwjgl3') {
         if (project.hasProperty('viewDistance')) systemProperty 'relicrider.viewDistance', project.property('viewDistance')
         // -PspawnAt=<metres>,<bearing deg>: spawn that far from the spawn point along that bearing (0 = the spawn run), facing on along it
         if (project.hasProperty('spawnAt')) systemProperty 'relicrider.spawnAt', project.property('spawnAt')
+        // -PendlessGate=<n>: Free flight's endless run starts n gates in (its tier's turrets and pursuers), for captures
+        if (project.hasProperty('endlessGate')) systemProperty 'relicrider.endlessGate', project.property('endlessGate')
     }
 }
