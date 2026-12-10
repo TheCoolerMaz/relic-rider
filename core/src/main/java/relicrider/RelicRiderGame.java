@@ -225,7 +225,6 @@ public final class RelicRiderGame extends ApplicationAdapter {
     private boolean homeMarked, homeBeside;
     private final Vector3 homeRight = new Vector3();
     private final Array<ModelInstance> levelRingInsts = new Array<>();
-    private final Matrix4 tmpM = new Matrix4();
     private static final Color HEAL = new Color(0.3f, 1f, 0.45f, 1f), SPENT = new Color(0.22f, 0.24f, 0.27f, 1f);
     private static final Color MENU_DIM = new Color(0.03f, 0.05f, 0.08f, 0.55f), MENU_PANEL = new Color(0.09f, 0.11f, 0.15f, 0.94f),
             MENU_ROW = new Color(0.17f, 0.21f, 0.28f, 1f), MENU_ACCENT = new Color(1f, 0.72f, 0.2f, 1f),
