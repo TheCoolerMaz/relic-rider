@@ -8,7 +8,13 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
   a check like these, with its reason in the test's doc comment, not into this file.
   `scripts/precommit.sh` is the git pre-commit hook (install: see README).
 - Visual checks: `./gradlew lwjgl3:run -Pshot=/abs/out.png -PshotAt=<s> -Pmoves="<script>"`
-  (see README); the run task refuses a shot under `assets/`.
+  (see README); the run task refuses a shot under `assets/`. A refactor that should change nothing on screen:
+  `scripts/capture_scenes.sh shots/before` first, again into `shots/after`, then
+  `python3 scripts/compare_scenes.py shots/before shots/after shots/diff` (17 scenes: every mode, menus, HUD, IK test).
+- Code layout (2026-12-10 split): `RelicRiderGame` keeps the fixed step, the modes and the switches between them, menu
+  input and the frame order; the views read its state and own their models: `SceneryView` (ground, pillars), `RingView`
+  (rings, gates, ghost), `DogfightView`, `LevelView`, `SurferRig` (rider, hair, IK test views), `HudView`, `MenuView`,
+  over `Overlay` (shapes, batch, fonts, markers); `Palette` holds the UI colours, `MusicPlayer` the stream.
 - Every feel number lives in `Tunables.java`; `assets/tunables.json` holds the values the game
   actually uses and may contain the designer's live tuning. After adding/removing a field run
   `python3 scripts/sync_tunables.py` (`SyncTunablesTest`); to change a default the designer asked
@@ -156,7 +162,7 @@ it holds the question under test, the numbers, playtest notes and the keep/kill 
 - Music (2026-12-08): the designer's five tracks in `assets/music` (by Nick, made with Suno; credited in `CREDITS.md`, keep it current when assets change) (OGG q4, each gained to -16 LUFS;
   sources were WAVs in ~/Downloads), `musicDb` -8 puts them at -24 LUFS. `Soundtrack` (pure,
   `SoundtrackTest`) picks the track: the boot menu's, else the look's (table in `Soundtrack`), a
-  fade out on a change, the next track when one ends, -8 dB while paused; `RelicRiderGame.updateMusic`
+  fade out on a change, the next track when one ends, -8 dB while paused; `MusicPlayer`
   plays it through one libGDX `Music` x `menu.mix.musicGain()`. Web: `teavm/build.gradle` keeps
   `music/` out of the preload and copies it beside it; `TeaVMLauncher.fetchMusic` downloads a track
   when first wanted (and the next one ahead); it is heard from the page's first click (autoplay).

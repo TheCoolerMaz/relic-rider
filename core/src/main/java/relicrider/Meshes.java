@@ -1,8 +1,11 @@
 package relicrider;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
@@ -100,6 +103,12 @@ final class Meshes {
         SphereShapeBuilder.build(h, 0.125f, 0.1f, 0.125f, 8, 4, 0f, 360f, 0f, 90f);   // helmet: half a sphere
         h.setVertexTransform(null);
         return mb.end();
+    }
+
+    /** A sphere of radius 1, white, emissive black, blended (opacity 1): balloons and the core without the art pass, recoloured per instance. */
+    static Model glowSphere(ModelBuilder mb, long attrs) {
+        return mb.createSphere(2f, 2f, 2f, 20, 14, new Material(ColorAttribute.createDiffuse(Color.WHITE),
+                ColorAttribute.createEmissive(Color.BLACK), new BlendingAttribute(1f)), attrs);
     }
 
     /**

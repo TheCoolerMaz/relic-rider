@@ -99,7 +99,8 @@ Capture flags (for checking changes without playing):
 
 Layout: `Planet` (flat or globe: local up, altitude), `FlightModel` (vanilla elytra glide + Do a Barrel Roll thrust/banking; pure maths, tested), `ChaseCamera`, `SkyWorld` (seeded pillars/rings),
 `WindAudio` (noise pitched by speed, plus the gun and flak sounds), `Dogfight`/`Gun`/`Rounds` (dogfight rules;
-pure, tested in `DogfightTest`), `RelicRiderGame` (fixed step, render, HUD, capture). The look: `WorldShader`,
+pure, tested in `DogfightTest`), `RelicRiderGame` (fixed step, modes and menu input, the frame, capture) and its views
+(`SceneryView`, `RingView`, `DogfightView`, `LevelView`, `SurferRig`, `HudView`, `MenuView` over `Overlay`). The look: `WorldShader`,
 `SkyDome`, `Billboards` (`Clouds`, `Particles`), `Trails`, `Feel`, `Meshes`, `Fonts`, `Textures`, `Look`
 (tested in `LookTest`). F3 toggles the debug HUD.
 

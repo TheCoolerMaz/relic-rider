@@ -13,7 +13,7 @@ import org.junit.Test;
 /**
  * The dogfight props (art/props/build.py) against what the game does with them: each stays inside
  * the plain shape it replaces (so hits, which use the radii in Tunables, still land on what is
- * drawn), and its materials come in the order RelicRiderGame recolours them (materials.get(0) is the
+ * drawn), and its materials come in the order DogfightView and LevelView recolour them (materials.get(0) is the
  * one it tints; the turret's warning lights "turretGlow"; the shield and beam fade by opacity).
  */
 public class PropsTest {

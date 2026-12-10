@@ -115,11 +115,11 @@ public class RaceTest {
         java.util.Locale was = java.util.Locale.getDefault();
         try {
             java.util.Locale.setDefault(java.util.Locale.GERMANY);
-            assertEquals("1:05.23", RelicRiderGame.clock(65.23f));
-            assertEquals("0:00.00", RelicRiderGame.clock(0f));
-            assertEquals("1:00.00", RelicRiderGame.clock(59.996f));
-            assertEquals("12:09.05", RelicRiderGame.clock(729.05f));
-            assertEquals("\u2014", RelicRiderGame.clock(-1f));
+            assertEquals("1:05.23", HudView.clock(65.23f));
+            assertEquals("0:00.00", HudView.clock(0f));
+            assertEquals("1:00.00", HudView.clock(59.996f));
+            assertEquals("12:09.05", HudView.clock(729.05f));
+            assertEquals("\u2014", HudView.clock(-1f));
         } finally {
             java.util.Locale.setDefault(was);
         }
