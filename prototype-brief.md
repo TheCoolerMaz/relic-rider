@@ -269,8 +269,6 @@ a 90 deg carve at cruise keeps ~94% (93%: 298 vs the skid's 262 with tailPush 50
 washout, ~30 deg slip). Fixed on the way: slip decayed in the board's tilted frame bent a flat
 skid upward (+67 m in 4 s); it now decays in the un-edged frame.
 
-**Round 21:** TODO
-
 ## Decision
 
 Decision: keep. Designer, rounds 15-16: "this feels great"; moved on to building race and dogfight modes on top of the flight model (racer brief: race-brief.md).

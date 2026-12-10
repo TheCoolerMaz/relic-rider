@@ -61,11 +61,13 @@ stretched edge-of-screen rings into ellipses in the wide view, so they face the 
 
 ## Playtest notes
 
-TODO
+Played by the designer throughout; their asks went straight into the changes above (gates +50 %
+higher, the menu's rename, the endless run) rather than into notes here.
 
 ## Decision
 
-Decision: TODO
+Decision: keep. Races fly in the campaign (itch release, 2026-12-09); free flight became the endless run
+(2026-12-10).
 
 ## Endless run (2026-12-10)
 
@@ -99,4 +101,5 @@ Designer's pick (2026-12-10): a combo that never ends, over a countdown.
 - Captures: `-PendlessGate=<n>` starts n gates in.
 
 Predicted: a gate every 1.6-1.9 s at 250-320 m/s; a clean tier-0 run scores ~12 per 20 s at x1;
-killing one pursuer and two turrets doubles the rate. Not yet playtested.
+killing one pursuer and two turrets doubles the rate. Played by the designer; the predictions not yet
+measured against a recorded run.

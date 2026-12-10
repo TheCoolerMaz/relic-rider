@@ -140,15 +140,14 @@ three levels in sees it.
 
 ## Not checked
 
-- The levels flown by hand start to finish (the objectives are tested headless; the captures are
-  stills).
 - Whether level 5's flak and level 9's heist are fair for a first-timer: that is the playtest.
 - The web build in a browser.
 
 ## Playtest notes
 
-TODO
+Played by the designer; their changes came as direct asks (the core down in 4 rounds, health
+not hull, popup wording, the campaign page's layout) rather than notes here.
 
 ## Decision
 
-Decision: TODO
+Decision: keep: the campaign is the itch release (2026-12-09).

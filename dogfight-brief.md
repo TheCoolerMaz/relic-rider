@@ -437,7 +437,7 @@ stratosphere. Calmer pilot and a 700 m ceiling above (round 3).
 
 ## Decision
 
-Decision: TODO
+Decision: keep. Dogfights, relic levels and pursuers fly in the campaign (itch release, 2026-12-09).
 
 ### Slower, bigger, not surfers (2026-12-07)
 
