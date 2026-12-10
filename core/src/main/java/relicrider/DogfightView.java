@@ -50,7 +50,7 @@ final class DogfightView implements Disposable {
     private float hurtAge = 99f;
     private final Vector3 hurtFrom = new Vector3(), pip = new Vector3(), marker = new Vector3();
     private final Color hurtIn = new Color();
-    private final Vector3 tmpV = new Vector3(), sp = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), by = new Vector3();
+    private final Vector3 tmpV = new Vector3(), up = new Vector3(), sp = new Vector3(), hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), by = new Vector3();
 
     /** `art`: the art pass's props replace the plain shapes (false with -Pkit=false). */
     DogfightView(RelicRiderGame g, boolean art) {
@@ -157,7 +157,7 @@ final class DogfightView implements Disposable {
                     g.flash(g.hud.downWhy(true));   // the panel says what restarts
                     break;
                 case Dogfight.EV_STOP:
-                    if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, g.lu), 1.5f), 2.5f);
+                    if (dist < 1500f) particles.dust(tmpV.set(e.pos).mulAdd(board.planet.upAt(e.pos, up), 1.5f), 2.5f);
                     break;
                 case Dogfight.EV_ENEMY_FIRE:
                     if (dist < 1500f) particles.muzzle(e.pos, tmpV.setZero(), ENEMY_TRACER.r, ENEMY_TRACER.g, ENEMY_TRACER.b, 2f);

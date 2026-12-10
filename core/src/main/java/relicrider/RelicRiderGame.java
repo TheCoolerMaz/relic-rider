@@ -124,8 +124,8 @@ public final class RelicRiderGame extends ApplicationAdapter {
     Endless endless;
     /** The endless run's best score as last saved to the player's Preferences. */
     private float endlessSaved;
-    /** Local up at the drawn board this frame. */
-    final Vector3 lu = new Vector3();
+    /** Local up at the drawn board this frame (the shadow and the rider's pose read it after the views run: theirs alone). */
+    private final Vector3 lu = new Vector3();
     private final Vector3 hf = new Vector3(), sx = new Vector3(), sz = new Vector3(), sp = new Vector3(), gn = new Vector3(), tmpV = new Vector3();
     // Dogfight mode (dogfight-brief.md)
     Dogfight dogfight;
