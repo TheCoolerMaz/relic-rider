@@ -274,6 +274,23 @@ public class DogfightTest {
         assertEquals("rolling out of a turn dodges too", 0f, unturn, 1e-4f);
     }
 
+    /**
+     * The fuse (DT/2) cuts the shell's path to 4 m, and the pillar's face is halfway along it: it
+     * bursts at DT/4, with the board 4.5 m away (blast 5 m). Timed over the whole step it would be
+     * checked at DT/2, 5.5 m away, and miss.
+     */
+    @Test public void aShellStoppedByAPillarInItsLastStepBurstsWhenItGetsThere() {
+        arena(0, 0, pillar(5, 0, 100));
+        df = Dogfight.open(world, t);
+        board(new Vector3(-7.5f, 50, 0), new Vector3(-1, 0, 0), 240f);   // where the step leaves it
+        Rounds.Round shell = df.rounds.spawn(Rounds.FLAK, new Vector3(-2, 50, 0), new Vector3(480, 0, 0));
+        shell.fuse = DT / 2;
+        float start = df.hp;
+        df.step(b, false, t, DT);
+        assertEquals("one shell's damage", 8f, start - df.hp, 1e-4f);
+        assertEquals("the shell is spent", 0, df.rounds.live.size);
+    }
+
     @Test public void aSteadyStrafingPassKillsATurret() {
         arena(1, 0, pillar(0, 0, 60));
         Dogfight.Target turret = first(Dogfight.TURRET);

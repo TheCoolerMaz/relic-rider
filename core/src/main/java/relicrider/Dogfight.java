@@ -1037,7 +1037,8 @@ public final class Dogfight {
     private boolean moveShell(Rounds.Round r, FlightModel board, Tunables t, float dt, float early) {
         r.fuse -= dt;
         float pf = world.segmentHitsPillar(r.prev, r.pos, 0f);
-        if (pf >= 0f) { burst(r, e.set(r.prev).lerp(r.pos, pf), board, t, dt * (1f - pf)); return true; }
+        // pf is a fraction of the path flown, which took dt - early (the fuse may cut the step short).
+        if (pf >= 0f) { burst(r, e.set(r.prev).lerp(r.pos, pf), board, t, dt - (dt - early) * pf); return true; }
         if (planet.altitude(r.pos) < 0f) { burst(r, r.pos, board, t, early); return true; }
         if (r.fuse <= 0f) { burst(r, r.pos, board, t, early); return true; }
         return false;
